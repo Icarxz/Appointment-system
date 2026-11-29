@@ -10,6 +10,7 @@ const AppointmentSchema = new mongoose.Schema({
   requestedTime: { type: String },             // set only when the faculty member approved a different start than the student asked for
   duration: { type: Number, default: 60 },     // consultation length in minutes
   reason: { type: String, required: true },
+  groupId: { type: mongoose.Schema.Types.ObjectId, index: true }, // shared by the (up to 3) students of one group consultation; equals the first starter's _id
   status: { type: String, default: 'PENDING' }, // PENDING, APPROVED, REJECTED, COMPLETED, CANCELLED BY STUDENT / BY FACULTY, MISSED (STUDENT) / (FACULTY)
   cancelReason: { type: String, default: '' }, // why the faculty cancelled an approved consultation
   autoRejected: { type: Boolean },             // true when the system rejected an unanswered request at its start time

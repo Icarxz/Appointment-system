@@ -79,6 +79,8 @@ const { endFromChoice } = require('../utils/statusDuration');
 
 // Booking / cancellation time limits (appointment date + time are Manila time)
 const { findConflict, conflictMessage } = require('../utils/duplicateRequest');
+const { GROUP_CAP, canJoin, joinOffers, starterOf, seatsTaken } = require('../utils/groupRequest');
+const { minutesUntil } = require('../utils/appointmentTime');
 const { consultableFilter } = require('../utils/consultable');
 const { hoursTotalError } = require('../utils/consultationHoursRule');
 const { checkWeeklyLimit, limitMessage, weekBounds, COUNTED_STATUSES } = require('../utils/weeklyLimit');
@@ -270,7 +272,18 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
     // approval may take 8:00-8:30, the next can then be given 8:30 onward. Nothing is declined automatically.
     let movedFrom = null; // the start the student asked for, when the approval gave a different one
     const changes = {};   // time fields an approval may change; written together with the status below
-    if (status === 'APPROVED') {
+    // A group member (up to 3 students share one session) is approved at the starter's time and length: the starter's
+    // own approved appointment is not a clash for him.
+    let groupStarter = null;
+    if (status === 'APPROVED' && targetApt.groupId) {
+      const others = await Appointment.find({ groupId: targetApt.groupId, _id: { $ne: targetApt._id } }).lean();
+      groupStarter = starterOf(others);
+      if (groupStarter && seatsTaken([...others, { status: 'APPROVED' }]) > GROUP_CAP) {
+        return res.status(409).json({ error: 'This group already has the maximum number of students.' });
+      }
+      if (groupStarter) { changes.time = groupStarter.time; changes.duration = groupStarter.duration; }
+    }
+    if (status === 'APPROVED' && !groupStarter) {
       const facultyId = targetApt.facultyId;
       const dayOfWeek = dayOfWeekOf(targetApt.date); // from the date text itself, not the server's timezone
 
@@ -950,6 +963,22 @@ router.delete('/added-hours/:id', requireAuth(['FACULTY', 'DEAN']), async (req, 
 });
 
 // 8. POST ROUTE: Student requests an appointment
+// "Join an approved session instead?" offers: same professor, same day and purpose, a different time, a seat left.
+// Only the time, length and seats left are returned, never other students' names.
+router.get('/group-offers', requireAuth(['STUDENT']), async (req, res) => {
+  try {
+    const { facultyId, date, time, reason } = req.query;
+    if (!mongoose.isValidObjectId(facultyId) || !date) return res.json({ offers: [] });
+    const approved = await Appointment.find({ facultyId, date, status: { $in: ['PENDING', 'APPROVED'] } }).select('facultyId date time duration reason status groupId createdAt').lean();
+    const offers = joinOffers(approved.filter(a => a.status === 'APPROVED' || a.groupId), { facultyId, date, time, reason: String(reason || '') })
+      .filter(o => minutesUntil(date, o.time) > 0);
+    res.json({ offers });
+  } catch (error) {
+    console.error('Group offers error:', error);
+    res.status(500).json({ error: 'Could not check for open group sessions.' });
+  }
+});
+
 router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
   try {
     // Read-only mode: students who haven't completed their profile (incl. a valid ID) can browse but not book.
@@ -968,7 +997,25 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     if (!faculty || ['RESTRICTED', 'ARCHIVED'].includes(faculty.accountStatus)) {
       return res.status(404).json({ error: 'Faculty member not found.' });
     }
-    const slot = (await loadSlots(faculty._id, faculty.flaggedDate)).slots.find(x => x.date === date && x.start === time);
+    // Joining an approved group session (up to 3 students): the date, time, length and purpose come from that session,
+    // and its slot is already taken by the starter, so the open-slot check does not apply.
+    let joinKey = null; let joinStarter = null;
+    if (req.body.joinGroupId) {
+      joinKey = String(req.body.joinGroupId);
+      if (!mongoose.isValidObjectId(joinKey)) return res.status(400).json({ error: 'That group consultation could not be found.' });
+      const members = await Appointment.find({ $or: [{ groupId: joinKey }, { _id: joinKey }] }).lean();
+      joinStarter = starterOf(members);
+      const check = joinStarter && String(joinStarter.facultyId) === String(facultyId)
+        ? canJoin(members, { facultyId, date: joinStarter.date, time: joinStarter.time, reason: joinStarter.reason })
+        : { ok: false, code: 'NO_GROUP' };
+      if (!check.ok || minutesUntil(joinStarter.date, joinStarter.time) <= 0) {
+        const msg = check.code === 'FULL' ? 'This group consultation is already full.' : 'That group consultation is no longer open to join.';
+        return res.status(409).json({ error: msg, code: check.code || 'CLOSED' });
+      }
+    }
+    const slot = joinStarter
+      ? { date: joinStarter.date, start: joinStarter.time, duration: joinStarter.duration }
+      : (await loadSlots(faculty._id, faculty.flaggedDate)).slots.find(x => x.date === date && x.start === time);
     if (!slot) {
       return res.status(400).json({ error: 'That time slot is not available. Please choose one from the faculty\'s consultation hours.' });
     }
@@ -978,7 +1025,9 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     // One student, though, may not repeat himself (same professor + same reason) or double-book himself
     // (same date and hour with two professors). Rules and tests: utils/duplicateRequest.js.
     const mine = await Appointment.find({ studentId, status: { $in: ['PENDING', 'APPROVED'] } }).select('facultyId date time duration reason status');
-    const conflict = findConflict(mine, { facultyId, date, time, duration, reason });
+    const conflict = findConflict(mine, joinStarter
+      ? { facultyId, date: joinStarter.date, time: joinStarter.time, duration, reason: joinStarter.reason }
+      : { facultyId, date, time, duration, reason });
     if (conflict) {
       const f = await User.findById(facultyId).select('name');
       return res.status(409).json({ error: conflictMessage(conflict, f?.name || 'this professor'), code: conflict.code });
@@ -998,12 +1047,23 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
       studentId,
       studentName,
       studentSection,
-      date,
-      time,
+      date: joinStarter ? joinStarter.date : date,
+      time: joinStarter ? joinStarter.time : time,
       duration,
-      reason,
-      status: 'PENDING'
+      reason: joinStarter ? joinStarter.reason : reason,
+      status: 'PENDING',
+      ...(joinStarter ? { groupId: joinKey } : {}),
     });
+    if (joinStarter) {
+      // The starter becomes part of the group, then seats are counted again: two students taking the last seat at the
+      // same moment can both pass the check above, so the later one is undone.
+      await Appointment.updateMany({ _id: joinKey, groupId: { $exists: false } }, { $set: { groupId: joinKey } });
+      const after = await Appointment.find({ groupId: joinKey, status: { $in: ['PENDING', 'APPROVED'] } }).select('_id createdAt').sort({ createdAt: 1, _id: 1 }).lean();
+      if (after.length > GROUP_CAP && after.slice(GROUP_CAP).some(a => String(a._id) === String(newAppointment._id))) {
+        await Appointment.deleteOne({ _id: newAppointment._id });
+        return res.status(409).json({ error: 'This group consultation is already full.', code: 'FULL' });
+      }
+    }
     // Two requests sent at the same moment can both pass the check above: count again and undo this one if it went over.
     if (limitCheck.limit && (await sameWeek()).length > limitCheck.limit) { // this request is already saved, so it is counted too
       await Appointment.deleteOne({ _id: newAppointment._id });
