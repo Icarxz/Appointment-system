@@ -120,17 +120,17 @@ const SERVICES = [
 ];
 
 const STEPS = [
-  { icon: EmailIcon, title: '1. Sign in', text: 'Use your administrator-provisioned university account to log in.' },
-  { icon: CalendarIcon, title: '2. Choose a time & faculty', text: 'Pick a consultant and an open slot that fits your schedule.' },
-  { icon: CheckCircleIcon, title: '3. Get confirmed', text: 'Your faculty approves the request and you get notified in your Mail.' },
+  { icon: EmailIcon, title: '1. Sign in', text: 'Sign in with your university Google account. If it is not registered yet, ask the System Administrator.' },
+  { icon: CalendarIcon, title: '2. Choose a faculty member & time', text: 'Pick a faculty member, choose an open time from their schedule, and state the purpose of your meeting.' },
+  { icon: CheckCircleIcon, title: '3. Wait for the answer', text: 'Your request stays pending until the faculty member approves or declines it. You are notified of the answer, and an approved time may differ slightly from the one you asked for.' },
 ];
 
 const FAQS = [
-  { q: 'Who can use CCIS Sync?', a: 'Students, faculty, Deans and administrators of the College of Computing and Information Sciences need an account created by the System Administrator before they can sign in.' },
-  { q: 'How do I appoint a consultation?', a: 'Log in, choose a faculty member and an available time, then submit your request with a short reason. The faculty member approves or declines it, and you are notified in your Mail.' },
-  { q: 'Can I cancel an appointment?', a: 'Yes. You can cancel your own appointment from your dashboard, and the faculty member is notified.' },
-  { q: 'Why is my account still pending?', a: 'New student and faculty accounts are reviewed by an administrator before access is granted. You will get an email once yours is approved; click the link in it to confirm your email, then log in.' },
-  { q: 'What if a faculty member is on leave?', a: 'When a faculty member declares leave for a date, appointments on that date are cancelled automatically and the affected students are notified.' },
+  { q: 'Who can use CCIS Sync?', a: 'Students, faculty, Deans and administrators of the College of Computing and Information Sciences. You sign in with your university Google account, and the System Administrator must have registered you first.' },
+  { q: 'How do I appoint a consultation?', a: 'Log in, choose a faculty member and an available time, then state your purpose of meeting and submit the request. It stays pending until the faculty member approves or declines it, and you are notified of the answer.' },
+  { q: 'Can I cancel an appointment?', a: 'Yes. You can cancel a pending or approved request from your dashboard up to 1 hour before it starts, and you give a reason. The faculty member is notified.' },
+  { q: 'Why is my account still pending?', a: 'Some accounts must be approved or enabled by the System Administrator before they can sign in. If yours is still waiting, contact the administrator, then try signing in again.' },
+  { q: 'What if a faculty member is on leave?', a: 'When a faculty member posts leave or a meeting, those hours are closed to new requests. Appointments that were already approved are not removed automatically: the faculty member cancels them, and the affected students are notified.' },
 ];
 
 export default function LandingPage() {
