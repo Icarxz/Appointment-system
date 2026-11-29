@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import LandingPage from './components/LandingPage';
 import FacultyDashboard from './components/FacultyDashboard';
+import GroupOffersScreen from './components/GroupOffersScreen';
 import AdminDashboard from './components/AdminDashboard';
 import DeanDashboard from './components/DeanDashboard';
 import StudentDashboard from './components/StudentDashboard';
@@ -35,6 +36,16 @@ export default function App() {
               <FacultyDashboard />
             </ProtectedRoute>
           } 
+        />
+
+        {/* The Faculty Group-Offers View: STRICTLY FACULTY ONLY */}
+        <Route
+          path="/faculty/group-offers"
+          element={
+            <ProtectedRoute allowedRoles={['FACULTY']}>
+              <GroupOffersScreen />
+            </ProtectedRoute>
+          }
         />
 
         {/* The Admin View: STRICTLY ADMIN ONLY */}
