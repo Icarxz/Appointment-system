@@ -20,12 +20,17 @@ interface Props {
   onReasonChange: (value: string) => void;
   isSubmitting: boolean;
   onSubmit: (e: FormEvent) => void;
+  // An approved session for the same purpose, same day, at another time with seats left (never shows names).
+  offers?: { groupId: string; time: string; duration: number; seatsLeft: number }[];
+  onJoin?: (groupId: string) => void;
+  formatTime?: (hhmm: string) => string;
 }
 
 export default function BookingConfirmModal({
-  isOpen, onClose, facultyName, slot, whenLabel, purposeOptions, purpose, onPurposeChange, reason, onReasonChange, isSubmitting, onSubmit,
+  isOpen, onClose, facultyName, slot, whenLabel, purposeOptions, purpose, onPurposeChange, reason, onReasonChange, isSubmitting, onSubmit, offers = [], onJoin, formatTime = (t) => t,
 }: Props) {
   const muted = useColorModeValue('#64748b', '#8fa6c4');
+  const offerBg = useColorModeValue('yellow.50', 'whiteAlpha.100');
   const label = (t: string) => <Text fontSize="xs" fontWeight="700" color={muted} textTransform="uppercase" mb="2px">{t}</Text>;
 
   return (
@@ -56,6 +61,12 @@ export default function BookingConfirmModal({
                   <Textarea mt={2} placeholder="Please specify your purpose..." value={reason} onChange={(e) => onReasonChange(e.target.value)} />
                 )}
               </FormControl>
+              {purpose !== 'Others' && offers.length > 0 && onJoin && offers.map(o => (
+                <Box key={o.groupId} p={3} borderWidth="1px" borderColor="yellow.400" borderRadius="md" bg={offerBg}>
+                  <Text fontSize="sm">A {purpose} session is already approved at {formatTime(o.time)} ({o.seatsLeft} {o.seatsLeft === 1 ? 'seat' : 'seats'} left). You can join it, or keep your own time and submit below.</Text>
+                  <Button mt={2} size="sm" variant="outline" onClick={() => onJoin(o.groupId)} isDisabled={isSubmitting}>Join the {formatTime(o.time)} session</Button>
+                </Box>
+              ))}
             </VStack>
           </ModalBody>
           <ModalFooter>

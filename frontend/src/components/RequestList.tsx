@@ -128,7 +128,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
                 {apt.studentSection && <Text fontSize="xs" color={C.textMid}>{apt.studentSection}</Text>}
               </>
             ))}
-          {field('Reason', <Text fontSize="sm" color={C.text} noOfLines={2} title={apt.reason}>{apt.reason}</Text>, true)}
+          {field('Reason', <Text fontSize="sm" color={C.text} noOfLines={2} title={apt.reason}>{apt.reason}{apt.groupId && <Text as="span" ml={2} fontSize="xs" color={C.textMid}>(Group session)</Text>}</Text>, true)}
           {field('Status', (
             <Box>
               <Badge colorScheme={statusColor(apt.status)} px={2} py={1} borderRadius="md">{statusLabel(apt.status)}</Badge>

@@ -7,6 +7,7 @@ export interface ListItem {
   time: string;      // "HH:MM"
   createdAt?: string; // when the request was submitted (ISO string from the server)
   reason: string;
+  groupId?: string;  // set when this request belongs to a group session (up to 3 students)
   facultyId?: { _id?: string; name: string } | null;
   studentName?: string;
   studentSection?: string;
