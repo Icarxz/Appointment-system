@@ -9,8 +9,9 @@ import { friendlyError, responseError } from '../utils/friendlyError';
 
 // Which statuses each side may appeal (must match the backend).
 const APPEALABLE: Record<string, string[]> = {
-  STUDENT: ['MISSED (STUDENT)', 'CANCELLED BY STUDENT'],
-  FACULTY: ['MISSED (FACULTY)', 'CANCELLED BY FACULTY'],
+  // A cancellation already carries the reason given when it was cancelled, so only missed consultations can get one added.
+  STUDENT: ['MISSED (STUDENT)'],
+  FACULTY: ['MISSED (FACULTY)'],
 };
 
 interface Props {
