@@ -85,6 +85,18 @@ export function sortNewestFirst<T extends ListItem>(items: T[]): T[] {
   });
 }
 
+/**
+ * Open requests first: PENDING ones on top, the OLDEST request first (so a newer request never jumps above one that
+ * has been waiting longer). Everything answered (approved, rejected, cancelled, completed, missed) follows below in the
+ * usual newest-request-day-first order. Pass `reverse` to flip the order inside each part.
+ */
+export function sortPendingFirst<T extends ListItem>(items: T[], reverse = false): T[] {
+  const byAge = (a: T, b: T) => (a.createdAt || '').localeCompare(b.createdAt || '') || a._id.localeCompare(b._id);
+  const pending = items.filter(a => a.status === 'PENDING').sort(byAge);
+  const answered = sortNewestFirst(items.filter(a => a.status !== 'PENDING'));
+  return reverse ? [...[...pending].reverse(), ...[...answered].reverse()] : [...pending, ...answered];
+}
+
 export function paginate<T>(items: T[], page: number, size: number): { rows: T[]; page: number; pages: number } {
   const pages = Math.max(1, Math.ceil(items.length / size));
   const p = Math.min(Math.max(1, page), pages);
