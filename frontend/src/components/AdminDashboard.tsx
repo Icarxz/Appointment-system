@@ -660,10 +660,11 @@ export default function AdminDashboard() {
                           type="text"
                           placeholder="username"
                           value={email}
-                          onChange={(e) => setEmail(e.target.value)}
+                          // Any username on the school domain is accepted (old accounts use other formats, e.g. "eugen.boyonas").
+                          // Only spaces and "@" are removed, because the domain is added after it.
+                          onChange={(e) => setEmail(e.target.value.replace(/[\s@]/g, ''))}
                           color={textColor}
                           borderColor={borderColor}
-                          pattern="[^@\\s]+"
                           required
                         />
                         <InputRightAddon>@{SCHOOL_DOMAIN}</InputRightAddon>
