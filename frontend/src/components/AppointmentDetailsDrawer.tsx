@@ -11,6 +11,12 @@ import { friendlyError, responseError } from '../utils/friendlyError';
 
 const API = import.meta.env.VITE_API_URL;
 
+// End of a consultation: the start plus its length in minutes ("09:00" + 60 = "10:00").
+const endTimeOf = (start: string, minutes: number): string => {
+  const [h, m] = String(start).split(':').map(Number);
+  const total = (h || 0) * 60 + (m || 0) + minutes;
+  return `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
 const fmtTime = (t?: string) => {
   if (!t) return '';
   const [h, m] = t.split(':').map(Number);
@@ -82,7 +88,7 @@ export default function AppointmentDetailsDrawer({ aptId, onClose }: Props) {
               <Field label="Student"><Text>{apt.studentName}{apt.studentSection ? ` (${apt.studentSection})` : ''}</Text></Field>
               {apt.createdAt && <Field label="Requested on"><Text>{formatDateTime(apt.createdAt)}</Text></Field>}
               <Field label="When">
-                <Text>{formatDate(apt.date)} at {fmtTime(apt.time)}</Text>
+                <Text>{formatDate(apt.date)}, {fmtTime(apt.time)} – {fmtTime(endTimeOf(apt.time, apt.duration || 60))}</Text>
                 {apt.requestedTime && apt.requestedTime !== apt.time && <Text fontSize="xs" color={muted}>Requested for {fmtTime(apt.requestedTime)}; the professor approved this time instead.</Text>}
                 <Text fontSize="xs" color={muted}>{apt.duration || 60} minutes (Philippine time)</Text>
               </Field>
