@@ -941,7 +941,7 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     await notify(facultyId, {
       type: 'APPOINTMENT_REQUEST',
       title: 'New consultation request',
-      message: `${studentName} (${studentSection}) requested ${fmtDate(date)} at ${fmtTime(time)}. Reason: ${String(reason).slice(0, 100)}`,
+      message: `${studentName} (${studentSection}) requested ${fmtDate(date)} at ${fmtTime(time)}. Purpose: ${String(reason).slice(0, 100)}`,
       appointmentId: newAppointment._id,
     });
 

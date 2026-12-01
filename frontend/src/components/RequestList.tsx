@@ -60,7 +60,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
 
   const isStudent = role === 'STUDENT';
   const isAdmin = role === 'ADMIN';
-  const purposeLabel = role === 'FACULTY' ? 'Purpose' : 'Reason';
+  const purposeLabel = 'Purpose'; // same word for everyone (the student picks a "Purpose of Meeting" when booking)
   const personKey = isStudent || isAdmin ? professorKey : studentKey; // the one person filter: a student filters by professor, the Admin too
   const actionsOf = (a: ListItem): NextAction[] => (isAdmin ? [] : isStudent ? nextActions(a, canCancelNow, (x) => canMarkMissedNow(x.date, x.time)) : facultyNextActions(a, { canCancel: canCancelNow(a), started: hasStarted(a.date, a.time), missOpen: canMarkMissedNow(a.date, a.time) }));
 
@@ -169,7 +169,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
               options={Array.from(people.entries()).sort((a, b) => a[1].localeCompare(b[1])).map(([key, name]) => ({ value: key, label: name }))} />
           ))}
           {filterBox(purposeLabel, (
-            <SearchableSelect value={filters.reason} onChange={value => set({ reason: value })} placeholder={purposeLabel === 'Purpose' ? 'All Purposes' : 'All Reasons'}
+            <SearchableSelect value={filters.reason} onChange={value => set({ reason: value })} placeholder="All Purposes"
               options={reasons.map(reason => ({ value: reason, label: reason }))} />
           ))}
           {filterBox('Status', (
