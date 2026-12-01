@@ -50,7 +50,7 @@ const startConsultationReminder = () => {
             await notify(apt.facultyId._id, {
               type: 'CONSULTATION_UPCOMING',
               title: `Upcoming consultation in ${REMINDER_MINUTES} minutes`,
-              message: `${apt.studentName} (${apt.studentSection}) — ${fmtTime(apt.time)} today. Reason: ${apt.reason}`,
+              message: `${apt.studentName} (${apt.studentSection}) — ${fmtTime(apt.time)} today. Purpose: ${apt.reason}`,
               appointmentId: apt._id,
             });
             apt.reminderSent = true;

@@ -12,7 +12,7 @@ import SearchableSelect from './SearchableSelect';
 import { GENDER_OPTIONS, matchesGender } from './PeopleUi';
 import {
   NEXT_ACTION_LABELS, NO_FILTERS, applyFilters, distinct, facultyNextActions, groupByRequestedDay, nextActions, paginate,
-  professorKey, sortNewestFirst, studentKey,
+  professorKey, sortPendingFirst, studentKey,
 } from '../utils/requestList';
 import type { Filters, ListItem, NextAction } from '../utils/requestList';
 
@@ -60,7 +60,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
 
   const isStudent = role === 'STUDENT';
   const isAdmin = role === 'ADMIN';
-  const purposeLabel = role === 'FACULTY' ? 'Purpose' : 'Reason';
+  const purposeLabel = 'Purpose'; // same word for everyone (the student picks a "Purpose of Meeting" when booking)
   const personKey = isStudent || isAdmin ? professorKey : studentKey; // the one person filter: a student filters by professor, the Admin too
   const actionsOf = (a: ListItem): NextAction[] => (isAdmin ? [] : isStudent ? nextActions(a, canCancelNow, (x) => canMarkMissedNow(x.date, x.time)) : facultyNextActions(a, { canCancel: canCancelNow(a), started: hasStarted(a.date, a.time), missOpen: canMarkMissedNow(a.date, a.time) }));
 
@@ -69,9 +69,9 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   const reasons = distinct(requests.map(a => a.reason));
   const statuses = distinct(requests.map(a => a.status));
 
-  const newestFirst = sortNewestFirst(applyFilters(requests as ListItem[], filters, actionsOf, personKey)) as any[];
-  const byGender = role === 'FACULTY' && gender ? newestFirst.filter(a => matchesGender(a.studentId?.gender, gender)) : newestFirst;
-  const shown = sortDir === 'asc' ? [...byGender].reverse() : byGender;
+  // Pending requests stay on top (the one waiting longest first); answered ones follow below.
+  const ordered = sortPendingFirst(applyFilters(requests as ListItem[], filters, actionsOf, personKey), sortDir === 'asc') as any[];
+  const shown = role === 'FACULTY' && gender ? ordered.filter(a => matchesGender(a.studentId?.gender, gender)) : ordered;
   const paged = paginate(shown, page, PAGE_SIZE);
   const groups = groupByRequestedDay(paged.rows as ListItem[]) as { day: string; items: any[] }[];
   const filtering = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS) || !!gender || sortDir !== 'desc';
@@ -169,7 +169,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
               options={Array.from(people.entries()).sort((a, b) => a[1].localeCompare(b[1])).map(([key, name]) => ({ value: key, label: name }))} />
           ))}
           {filterBox(purposeLabel, (
-            <SearchableSelect value={filters.reason} onChange={value => set({ reason: value })} placeholder={purposeLabel === 'Purpose' ? 'All Purposes' : 'All Reasons'}
+            <SearchableSelect value={filters.reason} onChange={value => set({ reason: value })} placeholder="All Purposes"
               options={reasons.map(reason => ({ value: reason, label: reason }))} />
           ))}
           {filterBox('Status', (
