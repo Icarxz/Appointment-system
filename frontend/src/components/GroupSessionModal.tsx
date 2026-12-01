@@ -38,7 +38,7 @@ export default function GroupSessionModal({ session, facultyName, isSubmitting, 
                 <Box>{label('Length')}<Text fontSize="sm">{session.duration} minutes</Text></Box>
                 <Box>{label('Purpose of Meeting')}<Text fontSize="sm">{session.reason}</Text></Box>
                 <Box>
-                  {label('Seats left')}
+                  {label('Spots left')}
                   <Text fontSize="sm">{session.seatsLeft > 0 ? `${session.seatsLeft} of 3` : 'None. This consultation is full.'}</Text>
                   <Text fontSize="xs" color={muted}>Students who join share the same time and Purpose of Meeting. The professor approves each request.</Text>
                 </Box>

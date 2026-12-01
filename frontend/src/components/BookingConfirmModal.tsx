@@ -64,7 +64,7 @@ export default function BookingConfirmModal({
               </FormControl>
               {purpose !== 'Others' && offers.length > 0 && onJoin && offers.map(o => (
                 <Box key={o.groupId} p={3} borderWidth="1px" borderColor="yellow.400" borderRadius="md" bg={offerBg}>
-                  <Text fontSize="sm">A consultation for {purpose} is already approved at {formatTime(o.time)} ({o.seatsLeft} {o.seatsLeft === 1 ? 'seat' : 'seats'} left). You can join it, or keep your own time and submit below.</Text>
+                  <Text fontSize="sm">A consultation for {purpose} is already approved at {formatTime(o.time)} ({o.seatsLeft} {o.seatsLeft === 1 ? 'spot' : 'spots'} left). You can join it, or keep your own time and submit below.</Text>
                   <HStack mt={2} spacing={2}>
                     <Button size="sm" variant="outline" onClick={() => onJoin(o.groupId)} isDisabled={isSubmitting}>Join this consultation</Button>
                     {onViewOffer && <Button size="sm" variant="ghost" onClick={() => onViewOffer(o.groupId)} isDisabled={isSubmitting}>View Details</Button>}

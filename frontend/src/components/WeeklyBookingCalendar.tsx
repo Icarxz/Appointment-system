@@ -133,9 +133,9 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
                         return (
                           <Button key={i} variant="unstyled" h="auto" minH="44px" w="100%" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder}
                             fontSize="11px" fontWeight="600" color={text} _hover={{ borderColor: '#2563eb' }}
-                            title="Booked. Click to view the details and join if a seat is left."
+                            title="Booked. Click to view the details and join if a spot is left."
                             onClick={() => onViewSession(sess, d, part.sessionStart || '')}>
-                            Booked<Text as="span" display="block" fontSize="10px" fontWeight="700">{sess.seatsLeft > 0 ? `${sess.seatsLeft} ${sess.seatsLeft === 1 ? 'seat' : 'seats'} left` : 'Full'}</Text>
+                            Booked<Text as="span" display="block" fontSize="10px" fontWeight="700">{sess.seatsLeft > 0 ? `${sess.seatsLeft} ${sess.seatsLeft === 1 ? 'spot' : 'spots'} left` : 'Full'}</Text>
                           </Button>
                         );
                       }
