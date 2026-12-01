@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Button, Grid, HStack, Text, useColorModeValue } from '@chakra-ui/react';
 import { buildWeekGrid, cellKey } from '../utils/weekGrid';
-import type { Busy, Slot } from '../utils/weekGrid';
+import type { Busy, SessionInfo, Slot } from '../utils/weekGrid';
 
 // The student's weekly booking calendar: Monday to Friday x hour. Click a green or dashed cell to request that
 // hour (the parent opens a confirm panel). Class, booked and past hours are shown but cannot be clicked.
@@ -27,9 +27,10 @@ interface Props {
   leadHours: number;     // requests close this long before the start
   selectedKey: string;   // "YYYY-MM-DD|HH:MM" of the chosen slot, or ''
   onPick: (slot: Slot) => void;
+  onViewSession?: (session: SessionInfo, date: string, start: string) => void; // click a booked hour that others may join
 }
 
-export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHours, selectedKey, onPick }: Props) {
+export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHours, selectedKey, onPick, onViewSession }: Props) {
   const text = useColorModeValue('#0f2240', '#e8f0fe');
   const muted = useColorModeValue('#64748b', '#8fa6c4');
   const consultBg = useColorModeValue('#dcfce7', '#14532d');
@@ -126,6 +127,17 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
                       }
                       if (part.state === 'CLASS') {
                         return <Box key={i} minH="44px" borderRadius="md" bg={classBg} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={muted} title="The professor is teaching a class">Class</Box>;
+                      }
+                      if (part.state === 'BOOKED' && part.session && onViewSession) {
+                        const sess = part.session;
+                        return (
+                          <Button key={i} variant="unstyled" h="auto" minH="44px" w="100%" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder}
+                            fontSize="11px" fontWeight="600" color={text} _hover={{ borderColor: '#2563eb' }}
+                            title="Booked. Click to view the details and join if a seat is left."
+                            onClick={() => onViewSession(sess, d, part.sessionStart || '')}>
+                            Booked<Text as="span" display="block" fontSize="10px" fontWeight="700">{sess.seatsLeft > 0 ? `${sess.seatsLeft} ${sess.seatsLeft === 1 ? 'seat' : 'seats'} left` : 'Full'}</Text>
+                          </Button>
+                        );
                       }
                       if (part.state === 'BOOKED') {
                         return <Box key={i} minH="44px" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={text} title="Already booked with another student">Booked</Box>;

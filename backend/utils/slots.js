@@ -4,6 +4,7 @@
 
 const { timeToMinutes } = require('./timeMath');
 const { CONSULTATION_DAYS } = require('./daySettings');
+const { GROUP_CAP, isGroupable, seatsTaken } = require('./groupRequest');
 
 const OPERATING_START = 450; // 7:30 AM: same limits the booking form always had
 const OPERATING_LAST_START = 1110; // 6:30 PM: the last half hour of a block that ends at 7:00 PM
@@ -128,9 +129,19 @@ function buildBusy({ classes, appointments, today, weeks = 4, flaggedDate = '' }
     for (const c of classes.filter(x => x.dayOfWeek === dow)) {
       busy.push({ date, start: c.startTime, end: c.endTime, type: 'CLASS' });
     }
+    const seen = new Set();
     for (const a of appointments.filter(x => x.date === date && x.status === 'APPROVED')) {
       const s = timeToMinutes(a.time);
-      busy.push({ date, start: a.time, end: toHHMM(s + (Number(a.duration) || 60)), type: 'BOOKED' });
+      const entry = { date, start: a.time, end: toHHMM(s + (Number(a.duration) || 60)), type: 'BOOKED' };
+      // A booked hour whose purpose is a normal one can be viewed and joined (up to GROUP_CAP students). Only the
+      // purpose, the length and the seats left are sent, never a name; "Others" (free text) is never shown.
+      const key = a._id ? String(a.groupId || a._id) : '';
+      if (key && !seen.has(key) && isGroupable(a.reason)) {
+        seen.add(key);
+        const members = appointments.filter(x => String(x.groupId || x._id) === key);
+        entry.session = { groupId: key, reason: a.reason, duration: Number(a.duration) || 60, seatsLeft: Math.max(0, GROUP_CAP - seatsTaken(members)) };
+      }
+      busy.push(entry);
     }
   }
   return busy;
