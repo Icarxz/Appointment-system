@@ -12,7 +12,7 @@ import SearchableSelect from './SearchableSelect';
 import { GENDER_OPTIONS, matchesGender } from './PeopleUi';
 import {
   NEXT_ACTION_LABELS, NO_FILTERS, applyFilters, distinct, facultyNextActions, groupByRequestedDay, nextActions, paginate,
-  professorKey, sortNewestFirst, studentKey,
+  professorKey, sortPendingFirst, studentKey,
 } from '../utils/requestList';
 import type { Filters, ListItem, NextAction } from '../utils/requestList';
 
@@ -68,9 +68,9 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   const reasons = distinct(requests.map(a => a.reason));
   const statuses = distinct(requests.map(a => a.status));
 
-  const newestFirst = sortNewestFirst(applyFilters(requests as ListItem[], filters, actionsOf, personKey)) as any[];
-  const byGender = role === 'FACULTY' && gender ? newestFirst.filter(a => matchesGender(a.studentId?.gender, gender)) : newestFirst;
-  const shown = sortDir === 'asc' ? [...byGender].reverse() : byGender;
+  // Pending requests stay on top (the one waiting longest first); answered ones follow below.
+  const ordered = sortPendingFirst(applyFilters(requests as ListItem[], filters, actionsOf, personKey), sortDir === 'asc') as any[];
+  const shown = role === 'FACULTY' && gender ? ordered.filter(a => matchesGender(a.studentId?.gender, gender)) : ordered;
   const paged = paginate(shown, page, PAGE_SIZE);
   const groups = groupByRequestedDay(paged.rows as ListItem[]) as { day: string; items: any[] }[];
   const filtering = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS) || !!gender || sortDir !== 'desc';
