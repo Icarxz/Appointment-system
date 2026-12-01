@@ -72,9 +72,9 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
       <HStack spacing={4} flexWrap="wrap" mb={3} fontSize="xs" color={muted}>
         <HStack spacing={1}>{swatch(consultBg, consultBorder)}<Text>Consultation hours</Text></HStack>
         <HStack spacing={1}>{swatch(vacantBg, vacantBorder, true)}<Text>Vacant hour</Text></HStack>
-        <HStack spacing={1}>{swatch(reqBg, reqBorder)}<Text>Has requests</Text></HStack>
+        <HStack spacing={1}>{swatch(reqBg, reqBorder)}<Text>Has requests or spots left</Text></HStack>
         <HStack spacing={1}>{swatch(classBg, classBg)}<Text>Class</Text></HStack>
-        <HStack spacing={1}>{swatch(redBg, redBorder)}<Text>Booked</Text></HStack>
+        <HStack spacing={1}>{swatch(redBg, redBorder)}<Text>Full</Text></HStack>
         <HStack spacing={1}>{swatch(faintBg, lineColor)}<Text>Not available</Text></HStack>
       </HStack>
 
@@ -131,16 +131,17 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
                       if (part.state === 'BOOKED' && part.session && onViewSession) {
                         const sess = part.session;
                         return (
-                          <Button key={i} variant="unstyled" h="auto" minH="44px" w="100%" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder}
+                          <Button key={i} variant="unstyled" h="auto" minH="44px" w="100%" borderRadius="md"
+                            bg={sess.seatsLeft > 0 ? reqBg : redBg} borderWidth="1px" borderColor={sess.seatsLeft > 0 ? reqBorder : redBorder}
                             fontSize="11px" fontWeight="600" color={text} _hover={{ borderColor: '#2563eb' }}
-                            title="Booked. Click to view the details and join if a spot is left."
+                            title={sess.seatsLeft > 0 ? 'Click to view the details and join.' : 'Full. Click to view the details.'}
                             onClick={() => onViewSession(sess, d, part.sessionStart || '')}>
-                            Booked<Text as="span" display="block" fontSize="10px" fontWeight="700">{sess.seatsLeft > 0 ? `${sess.seatsLeft} ${sess.seatsLeft === 1 ? 'spot' : 'spots'} left` : 'Full'}</Text>
+                            {sess.seatsLeft > 0 ? 'Booked' : 'Full'}<Text as="span" display="block" fontSize="10px" fontWeight="700" color={sess.seatsLeft > 0 ? reqText : undefined}>{sess.seatsLeft > 0 ? `${sess.seatsLeft} ${sess.seatsLeft === 1 ? 'spot' : 'spots'} left` : ''}</Text>
                           </Button>
                         );
                       }
                       if (part.state === 'BOOKED') {
-                        return <Box key={i} minH="44px" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={text} title="Already booked with another student">Booked</Box>;
+                        return <Box key={i} minH="44px" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={text} title="Full: already booked with another student">Full</Box>;
                       }
                       const why = part.state === 'PAST' ? 'This time has already started' : part.state === 'SOON' ? `Requests close ${leadHours} hour before the start time` : 'Not available';
                       return <Box key={i} minH="44px" borderRadius="md" bg={faintBg} title={why} />;
