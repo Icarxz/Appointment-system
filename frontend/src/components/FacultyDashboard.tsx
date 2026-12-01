@@ -928,9 +928,7 @@ const saveConsultationHours = async () => {
     const w = apt.availableWindow;
     return (
       <HStack spacing={3} flexWrap="wrap">
-        {w && (w.minutes > 0
-          ? <Text fontSize="xs" color={mutedText}>Available window: {w.label}</Text>
-          : <Badge colorScheme="orange">No time left</Badge>)}
+        {w && w.minutes > 0 && <Text fontSize="xs" color={mutedText}>Available window: {w.label}</Text>}
         <HStack spacing={2} flexWrap="wrap">
           {w && w.minutes > 0 && (
             <>

@@ -388,7 +388,8 @@ export default function ProfilePage() {
         }}
       />
       <PrivacyPolicyModal isOpen={privacyOpen} onClose={onPrivacyClose} />
-      <PersonalHistoryPanel />
+      {/* History is hidden while the account details are still being confirmed. */}
+      {!credentialReviewRequired && <PersonalHistoryPanel />}
     </Box>
   );
 }

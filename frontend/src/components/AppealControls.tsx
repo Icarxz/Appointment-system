@@ -33,7 +33,9 @@ export default function AppealControls({ apt, role, onChanged }: Props) {
 
   const base = `${import.meta.env.VITE_API_URL}/api/faculty/appointment/${apt._id}/appeal`;
   const appeal = apt.appeal && apt.appeal.status ? apt.appeal : null;
-  const canAppeal = !appeal && role !== 'DEAN' && APPEALABLE[role].includes(apt.status);
+  // A cancellation already carries the reason that was given when it was cancelled, so "Add reason" is only for missed ones.
+  const cancelledWithReason = String(apt.status).startsWith('CANCELLED') && !!String(apt.cancelReason || '').trim();
+  const canAppeal = !appeal && role !== 'DEAN' && APPEALABLE[role].includes(apt.status) && !cancelledWithReason;
 
   const send = async (url: string, method: string, body: object, okTitle: string) => {
     setBusy(true);
