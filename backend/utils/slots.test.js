@@ -234,3 +234,18 @@ test('the operating limits are exported so the added-hours route uses the very s
   assert.strictEqual(OPERATING_LAST_START, 18 * 60 + 30);
   assert.strictEqual(OPERATING_LAST_END, 19 * 60);
 });
+
+test('buildBusy: a booked hour with a normal purpose carries only purpose, length and seats left; "Others" does not', () => {
+  const busy = buildBusy({
+    classes: [],
+    appointments: [
+      { _id: 'a1', date: '2026-10-27', time: '09:00', duration: 60, status: 'APPROVED', reason: 'OJT', studentName: 'Maria' },
+      { _id: 'a2', groupId: 'a1', date: '2026-10-27', time: '09:00', duration: 60, status: 'PENDING', reason: 'OJT', studentName: 'Juan' },
+      { _id: 'b1', date: '2026-10-27', time: '11:00', duration: 60, status: 'APPROVED', reason: 'Others', studentName: 'Ana' },
+    ],
+    today: '2026-10-26', weeks: 1,
+  });
+  assert.deepStrictEqual(busy[0].session, { groupId: 'a1', reason: 'OJT', duration: 60, seatsLeft: 1 });
+  assert.equal(busy[1].session, undefined);
+  assert.ok(!JSON.stringify(busy).includes('Maria') && !JSON.stringify(busy).includes('Juan'));
+});

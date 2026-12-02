@@ -11,9 +11,10 @@
 //   NONE     faint grey nothing to book (leave day, or outside the 4-week window)
 
 export interface Slot { date: string; start: string; end: string; duration: number; kind: 'OFFICIAL' | 'ADDED' | 'VACANT'; pending: number }
-export interface Busy { date: string; start: string; end: string; type: 'CLASS' | 'BOOKED' }
+export interface SessionInfo { groupId: string; reason: string; duration: number; seatsLeft: number }
+export interface Busy { date: string; start: string; end: string; type: 'CLASS' | 'BOOKED'; session?: SessionInfo }
 export type PartState = 'CONSULT' | 'VACANT' | 'CLASS' | 'BOOKED' | 'PAST' | 'SOON' | 'NONE';
-export interface Part { state: PartState; slot?: Slot }
+export interface Part { state: PartState; slot?: Slot; session?: SessionInfo; sessionStart?: string }
 export interface Cell { date: string; hour: number; parts: Part[] }
 export interface WeekGrid { dates: string[]; hours: number[]; cells: Record<string, Cell> }
 
@@ -67,7 +68,8 @@ export function buildWeekGrid({ slots, busy, weekStart, nowMs, leadHours }: {
         else if (startMs < nowMs) state = 'PAST';
         else if (startMs - nowMs < leadHours * 36e5) state = 'SOON';
         else state = 'NONE';
-        parts = [{ state }];
+        const viewable = hit.find(b => b.type === 'BOOKED' && b.session);
+        parts = [state === 'BOOKED' && viewable ? { state, session: viewable.session, sessionStart: viewable.start } : { state }];
       }
       cells[cellKey(date, hour)] = { date, hour, parts };
     }

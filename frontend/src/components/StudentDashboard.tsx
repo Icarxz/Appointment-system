@@ -30,6 +30,8 @@ import { manilaToday, addDaysIso, mondayOf, weeksBetween, weekLabel } from '../u
 import WeeklyBookingCalendar from './WeeklyBookingCalendar';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import BookingConfirmModal from './BookingConfirmModal';
+import GroupSessionModal from './GroupSessionModal';
+import type { SessionView } from './GroupSessionModal';
 import HistoryPage from './HistoryPage';
 import { usePersistentPage } from '../utils/usePersistentPage';
 
@@ -275,7 +277,22 @@ export default function StudentDashboard() {
     return null;
   };
 
-  const handleAppointmentSubmit = async (e: React.FormEvent) => {
+  // Approved sessions for the same purpose that the student could join instead (shown inside the booking dialog).
+  const [viewSession, setViewSession] = useState<(SessionView & { date: string; time: string }) | null>(null);
+  const [groupOffers, setGroupOffers] = useState<{ groupId: string; time: string; duration: number; seatsLeft: number }[]>([]);
+  useEffect(() => {
+    setGroupOffers([]);
+    if (!confirmOpen || !chosenSlot || !selectedFaculty || !aptPurpose || aptPurpose === 'Others') return;
+    let cancelled = false;
+    const q = new URLSearchParams({ facultyId: selectedFaculty, date: chosenSlot.date, time: chosenSlot.start, reason: aptPurpose });
+    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/group-offers?${q}`)
+      .then(r => (r.ok ? r.json() : { offers: [] }))
+      .then(d => { if (!cancelled) setGroupOffers(Array.isArray(d.offers) ? d.offers : []); })
+      .catch(() => { /* offers are optional: the normal request still works */ });
+    return () => { cancelled = true; };
+  }, [confirmOpen, selectedSlot, selectedFaculty, aptPurpose]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleAppointmentSubmit = async (e: React.FormEvent, joinGroupId?: string, joinInfo?: { date: string; time: string }) => {
     e.preventDefault();
     if (!profileComplete) {
       toast({ title: 'Read-only mode', description: 'Complete your profile details and ID verification to unlock consultation requests.', status: 'warning', position: 'top' });
@@ -288,12 +305,12 @@ export default function StudentDashboard() {
       return;
     }
 
-    if (!chosenSlot) {
+    if (!chosenSlot && !joinGroupId) {
       toast({ title: 'Choose a time', description: 'Select an available consultation slot.', status: 'warning', position: 'top' });
       return;
     }
 
-    if (!aptReason.trim()) {
+    if (!aptReason.trim() && !joinGroupId) {
       toast({
         title: 'Purpose of Meeting required',
         description: aptPurpose === 'Others'
@@ -309,7 +326,7 @@ export default function StudentDashboard() {
     try {
       const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointment`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentName: userName, studentSection, facultyId: selectedFaculty, date: chosenSlot.date, time: chosenSlot.start, reason: aptReason })
+        body: JSON.stringify({ studentName: userName, studentSection, facultyId: selectedFaculty, date: chosenSlot?.date ?? joinInfo?.date, time: chosenSlot?.start ?? joinInfo?.time, reason: aptReason, ...(joinGroupId ? { joinGroupId } : {}) })
       });
 
       // 1. We must parse the JSON to read the custom error message from the backend
@@ -330,6 +347,7 @@ export default function StudentDashboard() {
         isClosable: true
       });
       
+      setViewSession(null);
       setConfirmOpen(false);
       setSelectedFaculty(''); setSelectedSlot(''); setAptReason(''); setAptPurpose('');
       setActivePage('requests'); 
@@ -595,6 +613,7 @@ export default function StudentDashboard() {
                     <WeeklyBookingCalendar
                       slots={slots} busy={busy} weekStart={weekStart} leadHours={leadHours}
                       selectedKey={selectedSlot} onPick={pickSlot}
+                      onViewSession={(sess, date, start) => setViewSession({ groupId: sess.groupId, date, time: start, duration: sess.duration, reason: sess.reason, seatsLeft: sess.seatsLeft, whenLabel: `${formatDatePreview(date)} · ${formatTime(start)}` })}
                     />
                   </VStack>
                 )}
@@ -705,6 +724,20 @@ export default function StudentDashboard() {
         onReasonChange={setAptReason}
         isSubmitting={isSubmitting}
         onSubmit={handleAppointmentSubmit}
+        offers={groupOffers}
+        formatTime={formatTime}
+        onJoin={(groupId) => { const o = groupOffers.find(x => x.groupId === groupId); handleAppointmentSubmit({ preventDefault: () => {} } as React.FormEvent, groupId, o && chosenSlot ? { date: chosenSlot.date, time: o.time } : undefined); }}
+        onViewOffer={(groupId) => {
+          const o = groupOffers.find(x => x.groupId === groupId);
+          if (o && chosenSlot) setViewSession({ groupId, date: chosenSlot.date, time: o.time, duration: o.duration, reason: aptPurpose, seatsLeft: o.seatsLeft, whenLabel: `${formatDatePreview(chosenSlot.date)} · ${formatTime(o.time)}` });
+        }}
+      />
+      <GroupSessionModal
+        session={viewSession}
+        facultyName={selectedFacultyObj ? selectedFacultyObj.name : ''}
+        isSubmitting={isSubmitting}
+        onClose={() => setViewSession(null)}
+        onJoin={(groupId) => viewSession && handleAppointmentSubmit({ preventDefault: () => {} } as React.FormEvent, groupId, { date: viewSession.date, time: viewSession.time })}
       />
       <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} />
       <FacultyScheduleModal faculty={masterFaculty} isOpen={isMasterOpen} onClose={onMasterClose} />

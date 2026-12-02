@@ -926,12 +926,16 @@ const saveConsultationHours = async () => {
     if (apt.status !== 'PENDING') return null;
     if (hasStarted(apt.date, apt.time)) return <Text fontSize="xs" color={mutedText}>This request expired because the requested time has started.</Text>;
     const w = apt.availableWindow;
+    const inGroup = !!(apt as any).groupId;
     return (
       <HStack spacing={3} flexWrap="wrap">
-        {w && (w.minutes > 0
-          ? <Text fontSize="xs" color={mutedText}>Available window: {w.label}</Text>
-          : <Badge colorScheme="orange">No time left</Badge>)}
+        {w && w.minutes > 0 && <Text fontSize="xs" color={mutedText}>Available window: {w.label}</Text>}
+        {inGroup && <Text fontSize="xs" color={mutedText}>Joins the approved consultation at {formatTime(apt.time)}.</Text>}
         <HStack spacing={2} flexWrap="wrap">
+          {inGroup && w && w.minutes <= 0 && (
+            // A student joining an approved group consultation takes its time and length, so there is nothing to choose.
+            <ChakraButton size="xs" colorScheme="green" onClick={() => updateAppointmentStatus(apt, 'APPROVED')}>Approve</ChakraButton>
+          )}
           {w && w.minutes > 0 && (
             <>
               <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Start time" placeholder="Start time" value={startChoice(apt)}
