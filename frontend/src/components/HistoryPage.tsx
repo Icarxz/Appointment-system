@@ -1,3 +1,5 @@
+import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
+import FacultyScheduleModal from './FacultyScheduleModal';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Badge, Box, Button, Flex, Heading, HStack, Input, Select, SimpleGrid, Spinner, Text, VStack,
@@ -204,6 +206,10 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   }), [terms]);
   const statusCounts = consultations?.statusCounts || {};
   const currentRole = localStorage.getItem('userRole') || '';
+  // Click a consultation to see its details; faculty and Dean can also open their schedule as a read-only calendar.
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const ownId = localStorage.getItem('userId') || '';
   const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY'])].sort();
   const scheduleEvents = (personalHistory?.events || []).filter((event) =>
     event.eventType.startsWith('CLASS_SCHEDULE_')
@@ -326,6 +332,9 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
             ].filter(Boolean);
             return (
               <HistoryCard key={appointment._id}>
+                <Box role="button" tabIndex={0} cursor="pointer" aria-label={`View details of the consultation on ${displayDate(appointment.date)}`}
+                  onClick={() => setDetailsId(appointment._id)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailsId(appointment._id); } }}>
                 <Flex justify="space-between" align="start" gap={2} flexWrap="wrap">
                   <Heading size="sm" color={heading}>{displayDate(appointment.date)}</Heading>
                   <HStack spacing={2} flexWrap="wrap">
@@ -339,6 +348,8 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
                 {appointment.reason && <Text mt={2}><b>Purpose:</b> {appointment.reason}</Text>}
                 {appointment.academicYear && appointment.term && <Text fontSize="sm" color={muted}>{appointment.term} · {appointment.academicYear}</Text>}
                 {!!notes.length && <Text fontSize="sm" mt={2} whiteSpace="pre-wrap">{notes.join(' · ')}</Text>}
+                <Text fontSize="xs" color={muted} mt={2}>Click to view details</Text>
+                </Box>
               </HistoryCard>
             );
           })}
@@ -354,6 +365,11 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
 
       {activeTab === 'schedule' && showScheduleAccount && (
         <VStack align="stretch" spacing={4}>
+          <HistoryCard>
+            <Heading size="sm" color={heading} mb={2}>My schedule</Heading>
+            <Text fontSize="sm" color={muted} mb={3}>Your classes and consultation hours as a weekly calendar. This view cannot be edited.</Text>
+            <Button size="sm" colorScheme="blue" variant="outline" onClick={() => setCalendarOpen(true)} isDisabled={!ownId}>View calendar</Button>
+          </HistoryCard>
           <HistoryCard>
             <Heading size="sm" color={heading} mb={3}>Schedule imports</Heading>
             {!personalHistory?.schedule.imports.length
@@ -387,6 +403,8 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
           </HistoryCard>
         </VStack>
       )}
+      <AppointmentDetailsDrawer aptId={detailsId} onClose={() => setDetailsId(null)} />
+      <FacultyScheduleModal faculty={calendarOpen && ownId ? { _id: ownId, name: localStorage.getItem('userName') || 'My schedule' } : null} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
     </Box>
   );
 }
