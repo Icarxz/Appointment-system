@@ -13,7 +13,6 @@ import { EMPLOYMENT_OPTIONS } from '../utils/employment';
 import { IdTray, isIdComplete, idRawOf } from './IdTray';
 import { cohortConfig, FACULTY_POSITIONS } from '../data/cohortConfig';
 import { parseCohort } from './PeopleUi';
-import PersonalHistoryPanel from './PersonalHistoryPanel';
 import { normalizePersonName } from '../utils/personName';
 import { friendlyError, responseError } from '../utils/friendlyError';
 
@@ -388,7 +387,6 @@ export default function ProfilePage() {
         }}
       />
       <PrivacyPolicyModal isOpen={privacyOpen} onClose={onPrivacyClose} />
-      <PersonalHistoryPanel />
     </Box>
   );
 }
