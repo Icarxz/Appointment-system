@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
   Alert, AlertIcon, Badge, Box, Button, Checkbox, Flex, FormControl, FormLabel, HStack, Input, Modal, ModalBody,
   ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalOverlay, Select, Spinner, Text, Tooltip, VStack,
@@ -8,7 +9,8 @@ import { authFetch } from './authFetch';
 import type { ImportIssue, ImportRow } from '../context/ImportSessionContext';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import {
-  CALENDAR_SLOT_COUNT, CALENDAR_STEP_MINUTES, calendarEventPosition, calendarTimeAtSlot, findOverlappingIds, timeToMinutes,
+  CALENDAR_SLOT_COUNT, CALENDAR_STEP_MINUTES, calendarEventPosition, calendarTimeAtSlot, findOverlappingIds, moveInterval,
+  resizeInterval, timeToMinutes, type CalendarPlacement,
 } from '../utils/calendarMath';
 import { CLASS_DAYS, CONSULTATION_DAYS, DAY_LONG, DAY_SHORT, visibleDays } from '../utils/daySettings';
 import {
@@ -29,6 +31,21 @@ type CalendarView = 'current' | 'imported' | 'both';
 interface CalendarItem extends ImportRow {
   type: EventType;
 }
+
+// A drag in progress. dx and dy are pixels moved since the pointer went down. The row is only saved when the pointer is released.
+interface DragState {
+  id: string;
+  type: EventType;
+  mode: 'move' | 'resize';
+  startX: number;
+  startY: number;
+  columnWidth: number;
+  dx: number;
+  dy: number;
+  moved: boolean;
+}
+
+const DRAG_THRESHOLD_PX = 4;
 
 interface CurrentScheduleItem {
   id: string;
@@ -118,6 +135,8 @@ export default function ScheduleDraftCalendar() {
   const [view, setView] = useState<CalendarView>('imported');
   const [editor, setEditor] = useState<EditorDraft | null>(null);
   const [current, setCurrent] = useState<CurrentSchedule | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const suppressClick = useRef(false);
   const [currentError, setCurrentError] = useState('');
   const border = useColorModeValue('#cbd5e1', '#334155');
   const muted = useColorModeValue('#64748b', '#8fa6c4');
@@ -281,7 +300,63 @@ export default function ScheduleDraftCalendar() {
     ];
   };
 
-  const renderImported = (item: CalendarItem, split: boolean) => {
+  // Where a dragged event would land. Pure math lives in calendarMath; this only maps pixels to minutes and day columns.
+  const dragPlacement = (item: CalendarItem, state: DragState): CalendarPlacement | null => {
+    const minutes = (state.dy / SLOT_HEIGHT) * CALENDAR_STEP_MINUTES;
+    if (state.mode === 'resize') {
+      const end = timeToMinutes(item.endTime);
+      return end === null ? null : resizeInterval(item, 'end', end + minutes);
+    }
+    const moved = moveInterval(item, minutes, 0);
+    if (!moved) return null;
+    const index = draftDays.indexOf(displayDay(item.dayOfWeek));
+    const target = index < 0 || state.columnWidth <= 0
+      ? undefined
+      : draftDays[Math.min(Math.max(index + Math.round(state.dx / state.columnWidth), 0), draftDays.length - 1)];
+    const allowed = item.type === 'class'
+      ? CLASS_DAYS as readonly number[]
+      : CONSULTATION_DAYS as readonly number[];
+    return target !== undefined && allowed.includes(target) ? { ...moved, dayOfWeek: target } : moved;
+  };
+
+  const startDrag = (event: ReactPointerEvent<HTMLElement>, item: CalendarItem, mode: DragState['mode']) => {
+    if (event.button !== 0) return;
+    if (mode === 'resize') event.stopPropagation();
+    const column = event.currentTarget.closest('[data-day-column]');
+    event.currentTarget.setPointerCapture(event.pointerId);
+    suppressClick.current = false;
+    setDrag({
+      id: item.id, type: item.type, mode, startX: event.clientX, startY: event.clientY,
+      columnWidth: column instanceof HTMLElement ? column.offsetWidth : 0, dx: 0, dy: 0, moved: false,
+    });
+  };
+
+  const moveDrag = (event: ReactPointerEvent<HTMLElement>, item: CalendarItem) => {
+    if (!drag || drag.id !== item.id || drag.type !== item.type) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    setDrag({ ...drag, dx, dy, moved: drag.moved || Math.hypot(dx, dy) > DRAG_THRESHOLD_PX });
+  };
+
+  const endDrag = (item: CalendarItem) => {
+    if (!drag || drag.id !== item.id || drag.type !== item.type) return;
+    const placement = drag.moved ? dragPlacement(item, drag) : null;
+    suppressClick.current = drag.moved;
+    setDrag(null);
+    if (!placement) return;
+    if (placement.dayOfWeek === item.dayOfWeek && placement.startTime === item.startTime && placement.endTime === item.endTime) return;
+    const patch: Partial<ImportRow> = { dayOfWeek: placement.dayOfWeek, startTime: placement.startTime, endTime: placement.endTime };
+    if (item.type === 'class') actions.editClass(item.id, patch);
+    else actions.editHour(item.id, patch);
+  };
+
+  const renderImported = (rawItem: CalendarItem, split: boolean) => {
+    const dragging = drag && drag.moved && drag.id === rawItem.id && drag.type === rawItem.type ? drag : null;
+    const preview = dragging ? dragPlacement(rawItem, dragging) : null;
+    const item: CalendarItem = preview ? { ...rawItem, ...preview } : rawItem;
+    const columnShift = dragging && preview && dragging.mode === 'move' && dragging.columnWidth > 0
+      ? (draftDays.indexOf(preview.dayOfWeek) - draftDays.indexOf(displayDay(rawItem.dayOfWeek))) * dragging.columnWidth
+      : 0;
     const position = calendarEventPosition(item.startTime, item.endTime, SLOT_HEIGHT) || { top: 0, height: SLOT_HEIGHT - 2 };
     const messages = eventMessages(item);
     const hasError = overlapIds.has(item.id) || eventIssues(item).errors.length > 0;
@@ -298,7 +373,10 @@ export default function ScheduleDraftCalendar() {
           top={`${position.top}px`}
           height={`${position.height}px`}
           minH="14px"
-          zIndex={2}
+          zIndex={dragging ? 5 : 2}
+          transform={columnShift ? `translateX(${columnShift}px)` : undefined}
+          cursor={dragging ? 'grabbing' : 'grab'}
+          style={{ touchAction: 'none' }}
           overflow="hidden"
           whiteSpace="normal"
           justifyContent="flex-start"
@@ -312,12 +390,34 @@ export default function ScheduleDraftCalendar() {
           borderStyle={hasWarning && !hasError ? 'dashed' : 'solid'}
           _hover={{ filter: 'brightness(0.96)' }}
           aria-label={`${eventName(item)}, ${DAY_LONG[item.dayOfWeek]}, ${formatClock(item.startTime)} to ${formatClock(item.endTime)}${messages.length ? `. ${messages.join(' ')}` : ''}`}
-          onClick={() => openEdit(item)}
+          onPointerDown={event => startDrag(event, rawItem, 'move')}
+          onPointerMove={event => moveDrag(event, rawItem)}
+          onPointerUp={() => endDrag(rawItem)}
+          onPointerCancel={() => setDrag(null)}
+          onClick={() => {
+            if (suppressClick.current) { suppressClick.current = false; return; }
+            openEdit(rawItem);
+          }}
         >
           <Box minW={0} textAlign="left">
             <Text fontSize="10px" fontWeight="700" noOfLines={1}>{eventName(item)}</Text>
             <Text fontSize="9px" noOfLines={1}>{formatClock(item.startTime)}–{formatClock(item.endTime)}</Text>
           </Box>
+          <Box
+            as="span"
+            position="absolute"
+            left={0}
+            right={0}
+            bottom={0}
+            h="6px"
+            cursor="ns-resize"
+            aria-hidden="true"
+            onPointerDown={(event: ReactPointerEvent<HTMLElement>) => startDrag(event, rawItem, 'resize')}
+            onPointerMove={(event: ReactPointerEvent<HTMLElement>) => moveDrag(event, rawItem)}
+            onPointerUp={(event: ReactPointerEvent<HTMLElement>) => { event.stopPropagation(); endDrag(rawItem); }}
+            onPointerCancel={() => setDrag(null)}
+            onClick={(event: ReactMouseEvent<HTMLElement>) => event.stopPropagation()}
+          />
         </Button>
       </Tooltip>
     );
@@ -455,6 +555,7 @@ export default function ScheduleDraftCalendar() {
             return (
               <Box
                 key={day}
+                data-day-column
                 flex="1"
                 minW={view === 'both' ? '190px' : '130px'}
                 borderRightWidth={day !== draftDays[draftDays.length - 1] ? '1px' : 0}
@@ -511,7 +612,7 @@ export default function ScheduleDraftCalendar() {
         <HStack><Box w="12px" h="12px" bg={warningBg} borderWidth="1px" borderStyle="dashed" borderColor="orange.500" borderRadius="sm" /><Text>Double check (you can still submit)</Text></HStack>
         <HStack><Box w="12px" h="12px" bg={currentClassBg} opacity={0.5} borderWidth="1px" borderColor={border} borderRadius="sm" /><Text>Current schedule (faint)</Text></HStack>
       </HStack>
-      <Text fontSize="xs" color={muted}>Click an event to edit it. Click an empty 30-minute slot to add a class or consultation block.</Text>
+      <Text fontSize="xs" color={muted}>Click an event to edit it, drag it to move it, or drag its bottom edge to change its length. Click an empty 30-minute slot to add a class or consultation block.</Text>
 
       <Modal isOpen={!!editor} onClose={() => setEditor(null)} size="lg" isCentered>
         <ModalOverlay />
