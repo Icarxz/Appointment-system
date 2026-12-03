@@ -11,6 +11,10 @@ test('describes account changes without exposing event details', () => {
   assert.equal(describeEvent({ eventType: 'SIGN_IN_BLOCKED', details: { accountStatus: 'ARCHIVED' } }), 'Sign-in blocked for an archived account.');
 });
 
+test('describes administrator history views', () => {
+  assert.equal(describeEvent({ eventType: 'ADMIN_VIEWED_HISTORY' }), 'An administrator viewed this history.');
+});
+
 test('distinguishes system appointment outcomes from people actions', () => {
   assert.equal(describeEvent({
     eventType: 'APPOINTMENT_STATUS_CHANGED',

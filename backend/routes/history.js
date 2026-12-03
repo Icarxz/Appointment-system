@@ -15,6 +15,7 @@ const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/
 const { buildCsv } = require('../utils/csvExport');
 const { describeEvent } = require('../utils/eventDescription');
 const { formatManilaDateTime } = require('../utils/manilaTime');
+const { appendHistoryEvent } = require('../utils/historyEvents');
 
 const router = express.Router();
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
@@ -124,6 +125,19 @@ async function loadConsultations(userId, query) {
     : termFiltered;
   const academicYears = [...new Set(termFiltered.map((appointment) => appointment.academicYear).filter(Boolean))].sort().reverse();
   return { records, statusCounts, academicYears };
+}
+
+function consultationsPage(result, pagination) {
+  const start = pagination.skip;
+  return {
+    appointments: result.records.slice(start, start + pagination.limit),
+    page: pagination.page,
+    limit: pagination.limit,
+    total: result.records.length,
+    pages: Math.ceil(result.records.length / pagination.limit),
+    statusCounts: result.statusCounts,
+    academicYears: result.academicYears,
+  };
 }
 
 async function resolveUserIds(value) {
@@ -259,6 +273,46 @@ router.get('/me', requireAuth(ALL_ROLES), async (req, res) => {
   }
 });
 
+router.get('/user/:userId', requireAuth(['ADMIN']), async (req, res) => {
+  const { userId } = req.params;
+  if (!mongoose.isValidObjectId(userId)) return res.status(400).json({ error: 'Invalid user ID.' });
+  try {
+    const user = await User.findById(userId)
+      .select('_id name role accountStatus activatedAt programPosition')
+      .lean();
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    const history = await loadPersonalHistory(userId);
+    if (!history) return res.status(404).json({ error: 'User not found.' });
+    await appendHistoryEvent({
+      userId,
+      eventType: 'ADMIN_VIEWED_HISTORY',
+      actorId: req.user.userId,
+      actorRole: 'ADMIN',
+    });
+    res.json({ ...history, user });
+  } catch (error) {
+    console.error('Admin personal history load failed:', error.message);
+    res.status(500).json({ error: 'Could not load user history.' });
+  }
+});
+
+router.get('/user/:userId/consultations', requireAuth(['ADMIN']), async (req, res) => {
+  const { userId } = req.params;
+  if (!mongoose.isValidObjectId(userId)) return res.status(400).json({ error: 'Invalid user ID.' });
+  try {
+    const userExists = await User.exists({ _id: userId });
+    if (!userExists) return res.status(404).json({ error: 'User not found.' });
+    const pagination = parsePagination(req.query, 20, 100);
+    if (pagination.error) return res.status(400).json({ error: pagination.error });
+    const result = await loadConsultations(userId, req.query);
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.json(consultationsPage(result, pagination));
+  } catch (error) {
+    console.error('Admin consultation history load failed:', error.message);
+    res.status(500).json({ error: 'Could not load user consultation history.' });
+  }
+});
+
 router.get('/me/export.csv', requireAuth(ALL_ROLES), async (req, res) => {
   try {
     const history = await loadPersonalHistory(req.user.userId);
@@ -300,16 +354,7 @@ router.get('/consultations', requireAuth(ALL_ROLES), async (req, res) => {
     if (pagination.error) return res.status(400).json({ error: pagination.error });
     const result = await loadConsultations(req.user.userId, req.query);
     if (result.error) return res.status(400).json({ error: result.error });
-    const start = pagination.skip;
-    res.json({
-      appointments: result.records.slice(start, start + pagination.limit),
-      page: pagination.page,
-      limit: pagination.limit,
-      total: result.records.length,
-      pages: Math.ceil(result.records.length / pagination.limit),
-      statusCounts: result.statusCounts,
-      academicYears: result.academicYears,
-    });
+    res.json(consultationsPage(result, pagination));
   } catch (error) {
     console.error('Consultation history load failed:', error.message);
     res.status(500).json({ error: 'Could not load your consultation history.' });

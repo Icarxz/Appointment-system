@@ -25,6 +25,8 @@ function describeEvent(event = {}) {
     }
     case 'PROFILE_UPDATED':
       return 'Account profile updated.';
+    case 'ADMIN_VIEWED_HISTORY':
+      return 'An administrator viewed this history.';
     case 'SCHEDULE_IMPORT_STAGED':
       return 'Schedule import confirmed and scheduled.';
     case 'SCHEDULE_IMPORT_ACTIVATED':
