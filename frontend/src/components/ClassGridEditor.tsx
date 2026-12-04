@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
   Box, Button, Flex, FormControl, FormLabel, HStack, Input, Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter,
   ModalHeader, ModalOverlay, Select, Text, useColorModeValue, useToast,
@@ -7,9 +7,11 @@ import {
 import { authFetch } from './authFetch';
 import { visibleDays, DAY_SHORT, DAY_LONG } from '../utils/daySettings';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import { findClashes, moveInterval, resizeInterval } from '../utils/calendarMath';
 
 // The admin's class schedule editor: an empty weekly grid with a line every 30 minutes (7:00 AM to 7:00 PM,
 // Monday to Friday, plus Saturday / Sunday when needed). Click an empty spot to add a class, click a class to change or delete it.
+// Drag a class to move it (to another time or day) or drag its bottom edge to change its length; it snaps to 30 minutes.
 // Every save goes to the server, which checks the times (30-minute steps, no overlap with another class, no clash
 // with an approved consultation) and answers with a plain message when it refuses.
 
@@ -53,6 +55,94 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
   const DAY_NAMES = DAY_VALUES.map(d => DAY_LONG[d]);
   const weekendHasClass = blocks.some(b => b.dayOfWeek === 0 || b.dayOfWeek === 6);
 
+  // ---- Drag to move / resize ----------------------------------------------------------------------------------
+  // A press that moves less than DRAG_PX is a click (opens the editor). Touch screens keep click-to-edit only, so that
+  // scrolling still works. The server stays the judge: a refused move snaps back and shows its message.
+  const DRAG_PX = 4;
+  interface DragState { id: string; mode: 'move' | 'resize'; x: number; y: number; colWidth: number; colIndex: number; moved: boolean; preview: { dayOfWeek: number; startTime: string; endTime: string } | null; clash: boolean }
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const suppressClick = useRef(false);
+  const [dragNote, setDragNote] = useState('');
+  dragRef.current = drag;
+
+  const asInterval = (b: ClassBlock) => ({ id: b._id, dayOfWeek: b.dayOfWeek, startTime: b.startTime, endTime: b.endTime });
+
+  const startDrag = (e: ReactPointerEvent<HTMLElement>, b: ClassBlock, mode: 'move' | 'resize', colIndex: number) => {
+    if (e.pointerType === 'touch' || e.button !== 0 || saving) return;
+    const column = (e.currentTarget.closest('[data-grid-column]') as HTMLElement | null);
+    const colWidth = column ? column.getBoundingClientRect().width : 92;
+    e.stopPropagation();
+    setDragNote('');
+    setDrag({ id: b._id, mode, x: e.clientX, y: e.clientY, colWidth, colIndex, moved: false, preview: null, clash: false });
+  };
+
+  const previewFor = useCallback((d: DragState, clientX: number, clientY: number) => {
+    const b = blocks.find(x => x._id === d.id);
+    if (!b) return null;
+    const dy = clientY - d.y;
+    const deltaMinutes = Math.round(dy / ROW_PX) * STEP;
+    if (d.mode === 'resize') return resizeInterval(asInterval(b), 'end', toMin(b.endTime) + deltaMinutes);
+    const deltaCols = Math.round((clientX - d.x) / d.colWidth);
+    const targetIndex = Math.min(DAY_VALUES.length - 1, Math.max(0, d.colIndex + deltaCols));
+    const moved = moveInterval(asInterval(b), deltaMinutes, 0);
+    return moved ? { ...moved, dayOfWeek: DAY_VALUES[targetIndex] } : null;
+  }, [blocks, DAY_VALUES]);
+
+  const commitMove = useCallback(async (id: string, placement: { dayOfWeek: number; startTime: string; endTime: string }) => {
+    const original = blocks.find(x => x._id === id);
+    if (!original) return;
+    setBlocks(list => list.map(x => (x._id === id ? { ...x, ...placement } : x))); // show it at once
+    setSaving(true);
+    try {
+      const res = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/schedule/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ facultyId, subject: original.subject, room: original.room, dayOfWeek: placement.dayOfWeek, startTime: placement.startTime, endTime: placement.endTime }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw responseError(res, data.error || 'Could not save the class. Please try again.');
+      toast({ title: 'Class moved', description: 'This class changes every week.', status: 'success', duration: 2500 });
+    } catch (e: any) {
+      setBlocks(list => list.map(x => (x._id === id ? original : x))); // snap back
+      toast({ title: 'Not saved', description: friendlyError(e, 'Could not save the class. Please try again.'), status: 'error', duration: 7000 });
+    }
+    setSaving(false);
+  }, [blocks, facultyId, toast]);
+
+  useEffect(() => {
+    if (!drag) return;
+    const onMove = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const moved = d.moved || Math.abs(ev.clientX - d.x) > DRAG_PX || Math.abs(ev.clientY - d.y) > DRAG_PX;
+      if (!moved) return;
+      const preview = previewFor(d, ev.clientX, ev.clientY);
+      const clash = !!preview && findClashes({ id: d.id, ...preview }, blocks.map(asInterval)).length > 0;
+      setDrag({ ...d, moved: true, preview, clash });
+    };
+    const onUp = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      setDrag(null);
+      if (!d || !d.moved) return;
+      suppressClick.current = true;
+      window.setTimeout(() => { suppressClick.current = false; }, 0);
+      const preview = previewFor(d, ev.clientX, ev.clientY);
+      const original = blocks.find(x => x._id === d.id);
+      if (!preview || !original) return;
+      if (preview.dayOfWeek === original.dayOfWeek && preview.startTime === original.startTime && preview.endTime === original.endTime) return;
+      if (findClashes({ id: d.id, ...preview }, blocks.map(asInterval)).length) {
+        setDragNote('That time overlaps another class, so nothing was changed.');
+        return;
+      }
+      void commitMove(d.id, preview);
+    };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setDrag(null); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('keydown', onKey); };
+  }, [drag, blocks, previewFor, commitMove]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -78,6 +168,7 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
   };
 
   const onColumnClick = (day: number, e: ReactMouseEvent<HTMLDivElement>) => {
+    if (suppressClick.current) return; // the release of a drag must not open "Add class"
     const rect = e.currentTarget.getBoundingClientRect();
     const row = Math.min(ROWS - 1, Math.max(0, Math.floor((e.clientY - rect.top) / ROW_PX)));
     openNew(day, FIRST + row * STEP);
@@ -127,7 +218,8 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
       <Flex justify="space-between" align="center" mb={3} gap={3} wrap="wrap">
         <Box>
           <Text fontWeight="700" color={text}>{facultyName}</Text>
-          <Text fontSize="xs" color={muted}>Click an empty spot to add a class. Click a class to change or delete it.</Text>
+          <Text fontSize="xs" color={muted}>Click an empty spot to add a class. Click a class to change or delete it. Drag a class to move it, or drag its bottom edge to change the length (changes every week).</Text>
+          {dragNote && <Text fontSize="xs" color="red.500" role="alert">{dragNote}</Text>}
         </Box>
         <HStack spacing={2}>
           <Button size="sm" variant={showWeekend ? 'solid' : 'outline'} colorScheme="blue" aria-pressed={showWeekend}
@@ -150,25 +242,31 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
           {DAYS.map((day, i) => (
             <Box key={day} flex="1" minW="0" borderRightWidth={i < DAYS.length - 1 ? '1px' : 0} borderColor={border}>
               <Text h="28px" lineHeight="28px" textAlign="center" fontSize="xs" fontWeight="700" color={text} borderBottomWidth="1px" borderColor={border}>{day}</Text>
-              <Box position="relative" h={`${ROWS * ROW_PX}px`} cursor="cell" onClick={(e) => onColumnClick(DAY_VALUES[i], e)} aria-label={`${day} column`}>
+              <Box data-grid-column position="relative" h={`${ROWS * ROW_PX}px`} cursor="cell" onClick={(e) => onColumnClick(DAY_VALUES[i], e)} aria-label={`${day} column`}>
                 {rowLabels.map((min, r) => (
                   <Box key={min} position="absolute" left={0} right={0} top={`${r * ROW_PX}px`} borderTopWidth={r ? '1px' : 0}
                     borderTopStyle={min % 60 === 0 ? 'solid' : 'dashed'} borderColor={border} opacity={min % 60 === 0 ? 0.9 : 0.5} pointerEvents="none" />
                 ))}
-                {blocks.filter(b => b.dayOfWeek === DAY_VALUES[i]).map(b => {
+                {blocks.map(b => (drag && drag.moved && drag.preview && drag.id === b._id ? { ...b, ...drag.preview } : b)).filter(b => b.dayOfWeek === DAY_VALUES[i]).map(b => {
                   const top = ((toMin(b.startTime) - FIRST) / STEP) * ROW_PX;
                   const height = Math.max(ROW_PX - 2, ((toMin(b.endTime) - toMin(b.startTime)) / STEP) * ROW_PX - 2);
+                  const dragging = !!drag && drag.moved && drag.id === b._id;
                   return (
                     <Box
                       as="button" key={b._id} position="absolute" left="2px" right="2px" top={`${top + 1}px`} h={`${height}px`}
-                      bg={classBg} color={classFg} borderRadius="sm" px={1} py="1px" overflow="hidden" textAlign="left" cursor="pointer"
+                      bg={dragging && drag?.clash ? 'red.200' : classBg} color={dragging && drag?.clash ? 'red.900' : classFg} borderRadius="sm" px={1} py="1px" overflow="hidden" textAlign="left"
+                      cursor={dragging ? 'grabbing' : 'grab'} opacity={dragging ? 0.85 : 1} zIndex={dragging ? 2 : 1} style={{ userSelect: 'none' }}
                       _hover={{ boxShadow: '0 0 0 2px #2563eb' }}
-                      onClick={(e: ReactMouseEvent) => { e.stopPropagation(); openEdit(b); }}
+                      onPointerDown={(e: ReactPointerEvent<HTMLElement>) => startDrag(e, b, 'move', i)}
+                      onClick={(e: ReactMouseEvent) => { e.stopPropagation(); if (suppressClick.current) return; openEdit(b); }}
                       title={`${b.subject} · ${b.room} · ${clock(toMin(b.startTime))} to ${clock(toMin(b.endTime))}`}
                       aria-label={`${b.subject}, ${DAYS[i]} ${clock(toMin(b.startTime))} to ${clock(toMin(b.endTime))}. Edit`}
                     >
                       <Text fontSize="10px" fontWeight="700" lineHeight="1.2" noOfLines={2}>{b.subject}</Text>
                       {height > 34 && <Text fontSize="9px" lineHeight="1.1">{b.room}</Text>}
+                      <Box position="absolute" left={0} right={0} bottom={0} h="6px" cursor="ns-resize" bg="blackAlpha.200"
+                        title="Drag to change the length" aria-hidden="true"
+                        onPointerDown={(e: ReactPointerEvent<HTMLElement>) => startDrag(e, b, 'resize', i)} />
                     </Box>
                   );
                 })}
