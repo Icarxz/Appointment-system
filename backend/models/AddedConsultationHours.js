@@ -11,7 +11,11 @@ const AddedConsultationHoursSchema = new mongoose.Schema({
   dayOfWeek: { type: Number, required: true, min: 0, max: 6 }, // 0=Sun ... 6=Sat; for a one-time entry, its date's day
   startTime: { type: String, required: true }, // "13:00"
   endTime:   { type: String, required: true }, // "15:00"
-  // Doc 1: the semester (e.g. 2026-2027-S1) and the Set A / Set B week of the row.
+  // Doc 4: the schedule tab of an "Every week" row (models/ScheduleSet.js). "This week only" rows belong to their date
+  // and have none (they apply on that date whichever schedule is active). Rows written before
+  // scripts/migrateScheduleSets.js have none either and are read as the faculty's "Schedule 1".
+  scheduleSetId: { type: mongoose.Schema.Types.ObjectId, ref: 'ScheduleSet', default: null },
+  // Doc 1-3 (in use until Doc 4's callers move to tabs): the semester and Set A / Set B week of the row.
   semesterKey: { type: String, default: null },
   weekSet: { type: String, enum: ['ALL', 'A', 'B'], default: 'ALL' },
   repeat: { type: Boolean, default: true },
@@ -21,6 +25,7 @@ const AddedConsultationHoursSchema = new mongoose.Schema({
 
 AddedConsultationHoursSchema.index({ facultyId: 1, dayOfWeek: 1 });
 
+AddedConsultationHoursSchema.index({ facultyId: 1, scheduleSetId: 1 });
 AddedConsultationHoursSchema.index({ facultyId: 1, semesterKey: 1 });
 AddedConsultationHoursSchema.index({ repeat: 1, expiredNotifiedAt: 1, date: 1 }); // the expiry notice sweep
 

@@ -27,6 +27,15 @@ test('added hours: every week by default, this week only takes the day from its 
   assert.equal(isExpired(once.value, '2026-12-13'), false);
 });
 
+// Doc 4 target behaviour. Skipped until the editor, utils/scheduleBatch.js and utils/datedSchedule.js move to schedule
+// tabs (utils/scheduleSets.js): while they still use Set A / Set B, dropping weekSet would turn every Set A/B row into
+// "Every week" on its next save.
+test.skip('a stray weekSet from an old client is dropped', () => {
+  const r = validateEntryShape('consultation', { dayOfWeek: 2, startTime: '13:00', endTime: '15:00', weekSet: 'B' });
+  assert.equal(r.ok, true);
+  assert.equal('weekSet' in r.value, false);
+});
+
 test('findConflicts lists each clashing pair once, across entry types', () => {
   const list = [
     { type: 'class', dayOfWeek: 1, startTime: '09:00', endTime: '10:00' },
