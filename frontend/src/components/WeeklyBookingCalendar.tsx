@@ -3,8 +3,10 @@ import { Box, Button, Grid, HStack, Text, useColorModeValue } from '@chakra-ui/r
 import { buildWeekGrid, cellKey } from '../utils/weekGrid';
 import type { Busy, SessionInfo, Slot } from '../utils/weekGrid';
 
-// The student's weekly booking calendar: Monday to Friday x hour. Click a green or dashed cell to request that
-// hour (the parent opens a confirm panel). Class, booked and past hours are shown but cannot be clicked.
+// The student's weekly booking calendar: Monday to Friday x hour (plus a Saturday / Sunday with added hours). Click an
+// open cell to request that hour (the parent opens a confirm panel). Class, booked and past hours are shown but cannot be
+// clicked. Doc 3 Q3: students do not see which open hours are the faculty member's consultation hours; every open hour
+// looks the same (the consultation-hours indicator is for the owner only).
 // Not the read-only master schedule (WeeklyCalendar.tsx); this one is for booking.
 
 const hourLabel = (h: number) => `${((h + 11) % 12) + 1} ${h >= 12 ? 'PM' : 'AM'}`;
@@ -33,10 +35,8 @@ interface Props {
 export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHours, selectedKey, onPick, onViewSession }: Props) {
   const text = useColorModeValue('#0f2240', '#e8f0fe');
   const muted = useColorModeValue('#64748b', '#8fa6c4');
-  const consultBg = useColorModeValue('#dcfce7', '#14532d');
-  const consultBorder = useColorModeValue('#16a34a', '#4ade80');
-  const vacantBg = useColorModeValue('#ffffff', 'transparent');
-  const vacantBorder = useColorModeValue('#94a3b8', '#64748b');
+  const openBg = useColorModeValue('#ffffff', 'transparent');
+  const openBorder = useColorModeValue('#2563eb', '#60a5fa');
   const classBg = useColorModeValue('#cbd5e1', '#334155');
   const redBg = useColorModeValue('#fee2e2', '#7f1d1d');
   const redBorder = useColorModeValue('#ef4444', '#f87171');
@@ -70,8 +70,7 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
   return (
     <Box ref={wrapRef}>
       <HStack spacing={4} flexWrap="wrap" mb={3} fontSize="xs" color={muted}>
-        <HStack spacing={1}>{swatch(consultBg, consultBorder)}<Text>Consultation hours</Text></HStack>
-        <HStack spacing={1}>{swatch(vacantBg, vacantBorder, true)}<Text>Vacant hour</Text></HStack>
+        <HStack spacing={1}>{swatch(openBg, openBorder)}<Text>Open: you can request</Text></HStack>
         <HStack spacing={1}>{swatch(reqBg, reqBorder)}<Text>Has requests or spots left</Text></HStack>
         <HStack spacing={1}>{swatch(classBg, classBg)}<Text>Class</Text></HStack>
         <HStack spacing={1}>{swatch(redBg, redBorder)}<Text>Full</Text></HStack>
@@ -101,7 +100,6 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
                     {cell.parts.map((part, i) => {
                       const slot = part.slot;
                       if (slot && (part.state === 'CONSULT' || part.state === 'VACANT')) {
-                        const consult = part.state === 'CONSULT';
                         const selected = `${slot.date}|${slot.start}` === selectedKey;
                         const spots = `${slot.pending} ${slot.pending === 1 ? 'request' : 'requests'} so far`;
                         return (
@@ -111,13 +109,13 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
                             h="auto" minH="44px" w="100%" px={compact ? '2px' : 1} py={1}
                             display="flex" flexDirection="column" alignItems="center" justifyContent="center"
                             fontWeight="600" fontSize={compact ? '10px' : '11px'} lineHeight="1.25" whiteSpace="normal" color={text}
-                            bg={slot.pending > 0 ? reqBg : consult ? consultBg : vacantBg}
-                            borderWidth={slot.pending > 0 ? '2px' : '1px'} borderStyle={consult || slot.pending > 0 ? 'solid' : 'dashed'} borderColor={slot.pending > 0 ? reqBorder : consult ? consultBorder : vacantBorder}
+                            bg={slot.pending > 0 ? reqBg : openBg}
+                            borderWidth={slot.pending > 0 ? '2px' : '1px'} borderStyle="solid" borderColor={slot.pending > 0 ? reqBorder : openBorder}
                             boxShadow={selected ? '0 0 0 2px #2563eb' : 'none'}
                             _hover={{ borderColor: '#2563eb' }}
                             onClick={() => onPick(slot)}
-                            title={`${clockAmPm(slot.start)} to ${clockAmPm(slot.end)}. ${spots}.${slot.kind === 'ADDED' ? ' Added consultation hours.' : ''}`}
-                            aria-label={`${dayLong(slot.date)}, ${clockAmPm(slot.start)} to ${clockAmPm(slot.end)}, ${consult ? 'consultation hours' : 'vacant hour'}, ${spots}`}
+                            title={`${clockAmPm(slot.start)} to ${clockAmPm(slot.end)}. ${spots}.`}
+                            aria-label={`${dayLong(slot.date)}, ${clockAmPm(slot.start)} to ${clockAmPm(slot.end)}, open, ${spots}`}
                             aria-pressed={selected}
                           >
                             <span>{range(slot.start, slot.end)}</span>

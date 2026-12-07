@@ -5,16 +5,14 @@ const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const HistoryEvent = require('../models/HistoryEvent');
 const Term = require('../models/Term');
-const Schedule = require('../models/Schedule');
-const ConsultationHours = require('../models/ConsultationHours');
-const AddedConsultationHours = require('../models/AddedConsultationHours');
+const { loadDatedSchedule } = require('../utils/scheduleResolver');
 const ScheduleImport = require('../models/ScheduleImport');
 const StatusHistory = require('../models/StatusHistory');
 const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv } = require('../utils/personalHistory');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
 const { describeEvent } = require('../utils/eventDescription');
-const { formatManilaDateTime } = require('../utils/manilaTime');
+const { formatManilaDateTime, manilaNow } = require('../utils/manilaTime');
 
 const router = express.Router();
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
@@ -218,7 +216,20 @@ async function loadActivity(query, pagination) {
 }
 
 async function loadPersonalHistory(userId) {
-  const [user, appointments, events, classes, consultationHours, addedHours, imports, statuses] = await Promise.all([
+  // Doc 1: the schedule shown is the semester in effect today (every set; each row carries weekSet).
+  const today = manilaNow().dateStr;
+  const semesterRows = (async () => {
+    const dated = await loadDatedSchedule(userId, { from: today });
+    const rows = dated.forSemester(dated.weekFor(today).semesterKey);
+    const keep = (list, fields) => list.map(r => Object.fromEntries(['_id', ...fields, 'weekSet'].map(f => [f, f === 'weekSet' ? (r.weekSet || 'ALL') : r[f]])))
+      .sort((a, b) => (a.dayOfWeek - b.dayOfWeek) || String(a.startTime).localeCompare(String(b.startTime)));
+    return [
+      keep(rows.classes, ['dayOfWeek', 'startTime', 'endTime', 'subject', 'room']),
+      keep(rows.official, ['dayOfWeek', 'startTime', 'endTime']),
+      keep(rows.added, ['dayOfWeek', 'startTime', 'endTime', 'repeat', 'date']), // Doc 3: one-time hours stay in the history
+    ];
+  })();
+  const [user, appointments, events, [classes, consultationHours, addedHours], imports, statuses] = await Promise.all([
     User.findById(userId).select('activatedAt').lean(),
     Appointment.find(personalAppointmentFilter(userId))
       .select('studentId facultyId studentName studentSection date time duration reason status casePresented interventionTaken remarks completedAt appeal createdAt updatedAt')
@@ -226,10 +237,8 @@ async function loadPersonalHistory(userId) {
       .populate('studentId', 'name')
       .sort({ createdAt: -1 }).lean(),
     HistoryEvent.find(personalHistoryFilter(userId)).sort({ occurredAt: -1 }).lean(),
-    Schedule.find({ facultyId: userId }).select('dayOfWeek startTime endTime subject room').sort({ dayOfWeek: 1, startTime: 1 }).lean(),
-    ConsultationHours.find({ facultyId: userId }).select('dayOfWeek startTime endTime').sort({ dayOfWeek: 1, startTime: 1 }).lean(),
-    AddedConsultationHours.find({ facultyId: userId }).select('dayOfWeek startTime endTime').sort({ dayOfWeek: 1, startTime: 1 }).lean(),
-    ScheduleImport.find({ facultyId: userId }).select('status effectivityDate term academicYear createdAt activatedAt classes consultationHours').sort({ createdAt: -1 }).lean(),
+    semesterRows,
+    ScheduleImport.find({ facultyId: userId }).select('status effectivityDate semesterKey term academicYear createdAt activatedAt classes consultationHours').sort({ createdAt: -1 }).lean(),
     StatusHistory.find({ facultyId: userId }).select('status note timestamp').sort({ timestamp: -1 }).lean(),
   ]);
   if (!user) return null;

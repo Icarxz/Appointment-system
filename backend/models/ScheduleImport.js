@@ -14,6 +14,7 @@ const ScheduleImportSchema = new mongoose.Schema({
   term: { type: String, default: '' },
   academicYear: { type: String, default: '' },
   effectivityDate: { type: String, required: true }, // YYYY-MM-DD, Manila calendar date
+  semesterKey: { type: String, default: null }, // Doc 1: the semester this import fills
   identityConfirmedByReviewer: { type: Boolean, default: false },
   classes: [Row],
   consultationHours: [Hour],

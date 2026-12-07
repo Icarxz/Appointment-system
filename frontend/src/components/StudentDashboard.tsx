@@ -102,6 +102,7 @@ export default function StudentDashboard() {
   const [confirmOpen, setConfirmOpen] = useState(false); // the "Request this consultation" panel
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState(''); // "YYYY-MM-DD|HH:MM"
+  const [partTime, setPartTime] = useState(false); // Doc 3 Q5: the chosen faculty member is part-time
   const [weekOffset, setWeekOffset] = useState(0); // 0 = the current week; the booking window is 4 weeks ahead
   const [movedNote, setMovedNote] = useState(false); // true when the calendar jumped ahead by itself
   const [aptReason, setAptReason] = useState('');
@@ -160,6 +161,7 @@ export default function StudentDashboard() {
     setConfirmOpen(false);
     setWeekOffset(0);
     setMovedNote(false);
+    setPartTime(false);
     if (!selectedFaculty) { setSlots([]); setBusy([]); return; }
     let alive = true;
     const load = (first: boolean) => {
@@ -170,6 +172,7 @@ export default function StudentDashboard() {
           if (alive && Array.isArray(data.slots)) {
             setSlots(data.slots); setBusy(Array.isArray(data.busy) ? data.busy : []);
             setLeadHours(data.leadHours || BOOKING_LEAD_HOURS);
+            setPartTime(Boolean(data.partTime));
             // First load only (never on the 15-second refresh, so the student is not moved while looking):
             // if this week has nothing left to request, open the first week that does.
             if (first) {
@@ -198,13 +201,16 @@ export default function StudentDashboard() {
   const chosenSlot = slots.find(sl => slotKey(sl) === selectedSlot);
 
   // Clicking a calendar cell: choose that hour and open the confirm panel (read-only mode cannot book).
+  // Doc 3 Q5: the last open slot of a part-time faculty member's day asks first (they may have left campus by then).
+  const [lastSlotWarn, setLastSlotWarn] = useState<any>(null);
+  const openConfirm = (sl: any) => { setSelectedSlot(slotKey(sl)); setConfirmOpen(true); };
   const pickSlot = (sl: any) => {
     if (!profileComplete) {
       toast({ title: 'Read-only mode', description: 'Complete your profile details and ID verification to unlock consultation requests.', status: 'warning', position: 'top' });
       return;
     }
-    setSelectedSlot(slotKey(sl));
-    setConfirmOpen(true);
+    if (sl.lastOfDay) { setLastSlotWarn(sl); return; }
+    openConfirm(sl);
   };
 
   // If the chosen hour is taken or closes while the panel is open (the list refreshes every 15 seconds), say so.
@@ -610,6 +616,9 @@ export default function StudentDashboard() {
                     {movedNote && (
                       <Text fontSize="xs" color={mutedText} textAlign="center">Nothing is left to request in the current week, so the calendar moved to the first week with open hours.</Text>
                     )}
+                    {partTime && (
+                      <Text fontSize="xs" color={mutedText} textAlign="center">This faculty member is part-time, so you can only request on the days they have classes.</Text>
+                    )}
                     <WeeklyBookingCalendar
                       slots={slots} busy={busy} weekStart={weekStart} leadHours={leadHours}
                       selectedKey={selectedSlot} onPick={pickSlot}
@@ -710,6 +719,21 @@ export default function StudentDashboard() {
         }}
       />
       <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={onPrivacyClose} />
+      <Modal isOpen={!!lastSlotWarn} onClose={() => setLastSlotWarn(null)} isCentered>
+        <ModalOverlay />
+        <ModalContent>
+          <ModalHeader>Last hour of the day</ModalHeader>
+          <ModalCloseButton />
+          <ModalBody>
+            <Text fontSize="sm">This faculty may no longer be on campus. Do you still want to request?</Text>
+            {lastSlotWarn && <Text fontSize="xs" color="gray.500" mt={2}>{slotLabel(lastSlotWarn)}. This is the last open hour of a part-time faculty member's day.</Text>}
+          </ModalBody>
+          <ModalFooter>
+            <ChakraButton variant="ghost" mr={3} onClick={() => setLastSlotWarn(null)}>Back</ChakraButton>
+            <ChakraButton colorScheme="blue" onClick={() => { const sl = lastSlotWarn; setLastSlotWarn(null); if (sl) openConfirm(sl); }}>Continue</ChakraButton>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
       <BookingConfirmModal
         isOpen={confirmOpen && !!chosenSlot}
         onClose={() => { setConfirmOpen(false); setSelectedSlot(''); }}

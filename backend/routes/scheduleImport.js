@@ -17,7 +17,9 @@ const ScheduleImport = require('../models/ScheduleImport');
 const { notify } = require('../utils/notify');
 const { fingerprint, replaceSchedule } = require('../utils/scheduleSwap');
 const { checkEffectivityDate, revalidate, applyImport, checkRestore } = require('../utils/scheduleImportService');
-const { mongoStore } = require('../utils/scheduleStore');
+const { storeFor } = require('../utils/scheduleStore');
+const { importSemesterFor, editableSemesterFor, touchSemester } = require('../utils/scheduleResolver');
+const { isValidDateString } = require('../utils/termCalendar');
 const { manilaNow } = require('../utils/manilaTime');
 const rateLimit = require('express-rate-limit');
 const { fromOcrDraft, validateDraft, importAccess, toScheduleRecord } = require('../utils/scheduleDraft');
@@ -85,7 +87,10 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
       approved: mine.filter(a => a.status === 'APPROVED'),
       pending: mine.filter(a => a.status === 'PENDING'),
     });
-    const current = await mongoStore.load(facultyId);
+    // Doc 1: the fingerprint is of the semester the import will fill (from the sheet's effectivity date, else today).
+    const md = rows.metadata || {};
+    const previewKey = await importSemesterFor(facultyId, isValidDateString(md.effectivityDate) ? md.effectivityDate : today);
+    const current = await storeFor(previewKey).load(facultyId);
     res.json({ ...report, classes: rows.classes, consultationHours: rows.consultationHours, metadata: rows.metadata, workload: rows.workload,
       scheduleFingerprint: fingerprint(current.classes, current.hours) }); // the confirm step sends this back to prove the schedule did not change meanwhile
   } catch (error) {
@@ -124,6 +129,10 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
     const when = checkEffectivityDate(effectivityDate, today);
     if (!when.ok) return res.status(400).json({ error: when.error });
 
+    // Doc 1: an import fills the semester of its effectivity date and leaves the other semesters alone.
+    const semesterKey = await importSemesterFor(facultyId, effectivityDate);
+    const store = storeFor(semesterKey);
+
     return await withLock(facultyId, res, async () => {
       // Check everything again on the server, against the appointments as they are right now
       const { approved, pending } = await upcoming(facultyId);
@@ -135,7 +144,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
         facultyId, uploadedBy: req.user.userId, uploaderRole: req.user.role,
         fileHash: typeof fileHash === 'string' && /^[0-9a-f]{64}$/.test(fileHash) ? fileHash : '',
         parserVersion: String((rows.metadata && rows.metadata.parserVersion) || ''), term: String((rows.metadata && rows.metadata.term) || ''), academicYear: String((rows.metadata && rows.metadata.academicYear) || ''),
-        effectivityDate, identityConfirmedByReviewer: identityConfirmed === true,
+        effectivityDate, semesterKey, identityConfirmedByReviewer: identityConfirmed === true,
         classes: toRows(rows.classes.map(c => toScheduleRecord(c))),
         consultationHours: toRows(rows.consultationHours), warnings: check.warnings.map(w => ({ code: w.code, message: w.message })),
         baseFingerprint: typeof scheduleFingerprint === 'string' ? scheduleFingerprint : '',
@@ -151,7 +160,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
         return res.json({ status: 'SCHEDULED', importId: staged._id, effectivityDate, warnings: check.warnings });
       }
 
-      const applied = await applyImport({ facultyId, classes: rows.classes, consultationHours: rows.consultationHours, baseFingerprint: record.baseFingerprint }, { store: mongoStore, enforceBase: true });
+      const applied = await applyImport({ facultyId, classes: rows.classes, consultationHours: rows.consultationHours, baseFingerprint: record.baseFingerprint }, { store, enforceBase: true });
       if (!applied.ok) {
         const failed = await ScheduleImport.create({ ...record, status: 'FAILED', failureReason: applied.message });
         await appendHistoryEvent({
@@ -161,7 +170,8 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
         return res.status(applied.code === 'STALE' ? 409 : 500).json({ error: applied.message, code: applied.code });
       }
       scheduleChanged = true;
-      await ScheduleImport.updateMany({ facultyId, status: 'ACTIVE' }, { $set: { status: 'SUPERSEDED' } });
+      await touchSemester(facultyId, semesterKey);
+      await ScheduleImport.updateMany({ facultyId, status: 'ACTIVE', semesterKey }, { $set: { status: 'SUPERSEDED' } });
       const done = await ScheduleImport.create({ ...record, status: 'ACTIVE', previousSnapshot: { classes: toRows(applied.snapshot.classes), hours: toRows(applied.snapshot.hours) }, activatedAt: new Date() });
       await appendHistoryEvent({
         userId: facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorId: req.user.userId, actorRole: req.user.role,
@@ -218,18 +228,21 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
     const facultyId = imp.facultyId;
     return await withLock(facultyId, res, async () => {
       if (imp.status !== 'ACTIVE') return res.status(409).json({ error: 'Only the schedule that is currently applied from an import can be undone.' });
-      const cur = await mongoStore.load(facultyId);
+      const rollbackKey = imp.semesterKey || (await editableSemesterFor(facultyId)).semesterKey;
+      const store = storeFor(rollbackKey);
+      const cur = await store.load(facultyId);
       if (fingerprint(cur.classes, cur.hours) !== fingerprint(imp.classes, imp.consultationHours)) {
         return res.status(409).json({ error: 'The schedule was changed after this import, so it cannot be undone automatically (that would erase the newer changes).' });
       }
       const { approved } = await upcoming(facultyId);
       const ok = checkRestore(imp.previousSnapshot, approved);
       if (!ok.ok) return res.status(409).json({ error: ok.message });
-      try { await replaceSchedule(mongoStore, facultyId, imp.previousSnapshot.classes, imp.previousSnapshot.hours); }
+      try { await replaceSchedule(store, facultyId, imp.previousSnapshot.classes, imp.previousSnapshot.hours); }
       catch (e) {
         console.error('Schedule import rollback failed:', e);
         return res.status(500).json({ error: 'Something went wrong on our side. Please try again. If it keeps happening, tell your administrator.' });
       }
+      await touchSemester(facultyId, rollbackKey);
       await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ROLLED_BACK' } });
       await appendHistoryEvent({
         userId: facultyId, eventType: 'SCHEDULE_IMPORT_ROLLED_BACK', actorId: req.user.userId, actorRole: req.user.role,

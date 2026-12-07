@@ -10,7 +10,8 @@
 //   SOON     faint grey inside the lead time (requests close 1 hour before the start)
 //   NONE     faint grey nothing to book (leave day, or outside the 4-week window)
 
-export interface Slot { date: string; start: string; end: string; duration: number; kind: 'OFFICIAL' | 'ADDED' | 'VACANT'; pending: number }
+// lastOfDay: a part-time faculty member's last open slot of that day (Doc 3 Q5: the student is warned before requesting it).
+export interface Slot { date: string; start: string; end: string; duration: number; kind: 'OFFICIAL' | 'ADDED' | 'VACANT'; pending: number; lastOfDay?: boolean }
 export interface SessionInfo { groupId: string; reason: string; duration: number; seatsLeft: number }
 export interface Busy { date: string; start: string; end: string; type: 'CLASS' | 'BOOKED'; session?: SessionInfo }
 export type PartState = 'CONSULT' | 'VACANT' | 'CLASS' | 'BOOKED' | 'PAST' | 'SOON' | 'NONE';
@@ -41,8 +42,8 @@ export function buildWeekGrid({ slots, busy, weekStart, nowMs, leadHours }: {
   const weekDates = Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i));
   const inWeek = slots.filter(s => weekDates.includes(s.date));
 
-  // Monday to Friday always; Saturday only when a professor has bookable hours that day.
-  const dates = weekDates.filter(d => { const w = dowOf(d); return (w >= 1 && w <= 5) || (w === 6 && inWeek.some(s => s.date === d)); });
+  // Monday to Friday always; Saturday or Sunday only when the professor has bookable (added) hours that day (Doc 3 Q4).
+  const dates = weekDates.filter(d => { const w = dowOf(d); return (w >= 1 && w <= 5) || inWeek.some(s => s.date === d); });
 
   // 8 AM to 5 PM rows, plus any earlier row a consultation slot needs (e.g. a 7:30 AM start).
   const startHours = inWeek.map(s => Math.floor(toMin(s.start) / 60));

@@ -5,7 +5,8 @@ const User = require('../models/User');
 const { notify } = require('../utils/notify');
 const { manilaNow } = require('../utils/manilaTime');
 const { revalidate, applyImport } = require('../utils/scheduleImportService');
-const { mongoStore } = require('../utils/scheduleStore');
+const { storeFor } = require('../utils/scheduleStore');
+const { importSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { appendHistoryEvent } = require('../utils/historyEvents');
 
 // Every hour (and once at startup, to catch up after downtime): a staged schedule whose effectivity date has arrived is applied.
@@ -27,7 +28,7 @@ async function activateDueImports() {
       await notify([imp.facultyId, imp.uploadedBy], { type: 'SCHEDULE_IMPORT', title: 'Scheduled class schedule was not applied', message: `The schedule effective ${imp.effectivityDate} could not be applied: ${reason} Your current schedule was not changed.`, page: 'schedule' });
     };
     try {
-      const target = await User.findOne({ _id: imp.facultyId, role: 'FACULTY' }).select('name').lean();
+      const target = await User.findOne({ _id: imp.facultyId, role: { $in: ['FACULTY', 'DEAN'] } }).select('name').lean();
       if (!target) { await fail('The faculty account no longer exists.'); continue; }
       const mine = await Appointment.find({ facultyId: imp.facultyId, status: { $in: ['APPROVED', 'PENDING'] }, date: { $gte: today } }).select('date time duration status').lean();
       const stored = imp.toObject();
@@ -35,10 +36,13 @@ async function activateDueImports() {
         { classes: stored.classes, consultationHours: stored.consultationHours, metadata: { term: imp.term, academicYear: imp.academicYear, effectivityDate: imp.effectivityDate } },
         { identityConfirmed: imp.identityConfirmedByReviewer, targetName: target.name, approved: mine.filter(a => a.status === 'APPROVED'), pending: mine.filter(a => a.status === 'PENDING') });
       if (!check.ok) { await fail(check.errors.map(e => e.message).join(' ')); continue; }
-      const r = await applyImport({ facultyId: imp.facultyId, classes: check.rows.classes, consultationHours: check.rows.consultationHours }, { store: mongoStore, enforceBase: false });
+      // Doc 1: staged imports made before semesters existed get their semester from the effectivity date now.
+      const semesterKey = imp.semesterKey || await importSemesterFor(imp.facultyId, imp.effectivityDate);
+      const r = await applyImport({ facultyId: imp.facultyId, classes: check.rows.classes, consultationHours: check.rows.consultationHours }, { store: storeFor(semesterKey), enforceBase: false });
       if (!r.ok) { await fail(r.message); continue; }
-      await ScheduleImport.updateMany({ facultyId: imp.facultyId, status: 'ACTIVE' }, { $set: { status: 'SUPERSEDED' } });
-      await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ACTIVE', failureReason: '', activatedAt: new Date(), previousSnapshot: { classes: r.snapshot.classes, hours: r.snapshot.hours } } });
+      await touchSemester(imp.facultyId, semesterKey);
+      await ScheduleImport.updateMany({ facultyId: imp.facultyId, status: 'ACTIVE', semesterKey }, { $set: { status: 'SUPERSEDED' } });
+      await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ACTIVE', semesterKey, failureReason: '', activatedAt: new Date(), previousSnapshot: { classes: r.snapshot.classes, hours: r.snapshot.hours } } });
       try {
         await appendHistoryEvent({
           userId: imp.facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorRole: 'SYSTEM',

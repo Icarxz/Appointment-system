@@ -23,8 +23,10 @@ const rangeLabel = (monday: string, lastOffset: number) => {
 
 interface Props { faculty: { _id: string; name?: string } | null; isOpen: boolean; onClose: () => void }
 
-// One faculty member's schedule: classes, consultation hours, added hours, plus accepted ("Occupied") and
-// "Completed" consultations for the week shown. Pending requests are not shown. Used by Student and Admin.
+// One faculty member's schedule: classes, plus accepted ("Occupied") and "Completed" consultations for the week shown.
+// Pending requests are not shown. Used by Student and Admin. Doc 3 Q3: the consultation hours (official and added) are
+// shown to the faculty member themselves only, so this view leaves them out for everyone else; students still book
+// every open hour in the booking calendar as usual.
 export default function FacultyScheduleModal({ faculty, isOpen, onClose }: Props) {
   const muted = useColorModeValue('#64748b', '#8fa6c4');
   const [data, setData] = useState<{ classes: any[]; official: any[]; added: any[] }>({ classes: [], official: [], added: [] });
@@ -32,6 +34,7 @@ export default function FacultyScheduleModal({ faculty, isOpen, onClose }: Props
   const [loading, setLoading] = useState(false);
   const [weekStart, setWeekStart] = useState(() => mondayOf(manilaToday()));
   const id = faculty?._id;
+  const isOwner = !!id && id === (localStorage.getItem('userId') || '');
   // Saturday / Sunday columns: staff viewers only (never students), and only when this faculty has a class that day.
   const allowWeekend = canSeeWeekend(localStorage.getItem('userRole'));
   const lastOffset = Math.max(...visibleDays({ classDays: data.classes.map((c: any) => c.dayOfWeek), allowWeekend }).map(columnOfDay));
@@ -44,12 +47,13 @@ export default function FacultyScheduleModal({ faculty, isOpen, onClose }: Props
     setLoading(true);
     const base = `${API}/api/faculty`;
     const get = (path: string) => authFetch(`${base}/${path}`).then(r => r.json()).then(j => (Array.isArray(j) ? j : []));
-    Promise.all([get(`my-schedule/${id}`), get(`consultation-hours/${id}`), get(`added-hours/of/${id}`)])
+    const none = () => Promise.resolve([]);
+    Promise.all([get(`my-schedule/${id}`), isOwner ? get(`consultation-hours/${id}`) : none(), isOwner ? get(`added-hours/of/${id}`) : none()])
       .then(([classes, official, added]) => { if (!cancelled) setData({ classes, official, added }); })
       .catch(() => { if (!cancelled) setData({ classes: [], official: [], added: [] }); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [isOpen, id]);
+  }, [isOpen, id, isOwner]);
 
   // Accepted and completed consultations of the shown week
   useEffect(() => {

@@ -60,6 +60,8 @@ export default function DeanDashboard() {
   // Notification links: ?page= switches page, ?apt= opens that appointment's details
   const { aptId, closeApt } = useDeepLink(credentialReviewRequired ? ['profile'] as const : deanPages, setActivePage);
   useEffect(() => { if (credentialReviewRequired) closeApt(); }, [credentialReviewRequired, closeApt]);
+  // Doc 2: consultation hours are edited in Master Schedule > Edit Schedule now; the old page opens Master Schedule.
+  useEffect(() => { if (activePage === 'hours') setActivePage('schedule'); }, [activePage, setActivePage]);
   
   // Shared navy palette (same colours in every portal)
   const C = useNavPalette();
@@ -178,7 +180,6 @@ export default function DeanDashboard() {
           { key: 'schedule', section: 'My Consultations', icon: 'calendar' as const, label: 'Master Schedule', active: activePage === 'schedule', onClick: () => setActivePage('schedule') },
           { key: 'requests', section: 'My Consultations', icon: 'inbox' as const, label: 'Requests', badge: pendingCount, active: activePage === 'requests', onClick: () => setActivePage('requests') },
           { key: 'log', section: 'My Consultations', icon: 'clipboard' as const, label: 'My Consultation Log', active: activePage === 'log', onClick: () => setActivePage('log') },
-          { key: 'hours', section: 'My Consultations', icon: 'clock' as const, label: 'Consultation Hours', active: activePage === 'hours', onClick: () => setActivePage('hours') },
           { key: 'status', section: 'My Consultations', icon: 'activity' as const, label: 'Status & Notices', active: activePage === 'status', onClick: () => setActivePage('status') },
           { key: 'analytics', section: 'Insights', icon: 'chart' as const, label: 'My Analytics', active: activePage === 'analytics', onClick: () => setActivePage('analytics') },
         ] : []),

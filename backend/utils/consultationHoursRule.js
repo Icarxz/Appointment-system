@@ -1,22 +1,15 @@
-// How many official consultation minutes a person must set per week.
-//   Faculty: exactly 4 hours (240 min), the university rule.
-//   Dean:    any amount from 30 minutes up to 4 hours. He is not held to the four-hour rule; this is a draft decision
-//            that still needs the adviser's confirmation (see docs/dean-consultations-status.md).
+// How many official consultation minutes a person must set per week: exactly 4 hours (240 min), the university rule.
+// The Dean is held to the same rule as full-time faculty (owner decision, Dec 6 2026, CCIS SYNC Doc 3 Q1; it replaces
+// the earlier draft that let the Dean set 30 minutes to 4 hours).
 const FACULTY_MINUTES = 240;
-const DEAN_MIN_MINUTES = 30;
 
-// Returns an error message, or null when the total is acceptable.
-function hoursTotalError(role, totalMinutes) {
-  if (role === 'DEAN') {
-    if (totalMinutes < DEAN_MIN_MINUTES || totalMinutes > FACULTY_MINUTES) {
-      return `Consultation hours must be between 30 minutes and 4 hours per week. Currently: ${(totalMinutes / 60).toFixed(1)} hours.`;
-    }
-    return null;
-  }
+// Returns an error message, or null when the total is acceptable. The role stays in the signature for the callers;
+// every role has the same rule now.
+function hoursTotalError(_role, totalMinutes) {
   if (totalMinutes !== FACULTY_MINUTES) {
     return `Consultation hours must total exactly 4 hours per week. Currently: ${(totalMinutes / 60).toFixed(1)} hours.`;
   }
   return null;
 }
 
-module.exports = { FACULTY_MINUTES, DEAN_MIN_MINUTES, hoursTotalError };
+module.exports = { FACULTY_MINUTES, hoursTotalError };
