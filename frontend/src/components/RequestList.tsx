@@ -10,6 +10,8 @@ import { statusColor, statusLabel, isBeforeCutoff, hasStarted, canMarkMissedNow,
 import { useNavPalette } from '../utils/uiTokens';
 import SearchableSelect from './SearchableSelect';
 import { GENDER_OPTIONS, matchesGender } from './PeopleUi';
+import OfferAnswer from './OfferAnswer';
+import { currentStart, offerBadge } from '../utils/offers';
 import {
   NEXT_ACTION_LABELS, NO_FILTERS, applyFilters, distinct, facultyNextActions, groupByRequestedDay, nextActions, paginate,
   professorKey, sortPendingFirst, studentKey,
@@ -24,10 +26,11 @@ import type { Filters, ListItem, NextAction } from '../utils/requestList';
 
 const PAGE_SIZE = 10;
 const dayHeading = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-const canCancelNow = (a: ListItem) => isBeforeCutoff(a.date, a.time);
+// While an offer waits, the 1-hour cancel cutoff counts from the offered start (as on the server).
+const canCancelNow = (a: ListItem) => isBeforeCutoff(a.date, currentStart(a));
 
 const ACTION_OPTIONS: Record<'STUDENT' | 'FACULTY', NextAction[]> = { // the Admin list has no actions, so no Action filter
-  STUDENT: ['CAN_CANCEL', 'CAN_REPORT_FACULTY_MISSED', 'CAN_APPEAL', 'HAS_ACCOMPLISHMENT'],
+  STUDENT: ['NEEDS_ANSWER', 'CAN_CANCEL', 'CAN_REPORT_FACULTY_MISSED', 'CAN_APPEAL', 'HAS_ACCOMPLISHMENT'],
   FACULTY: ['NEEDS_ANSWER', 'CAN_CANCEL', 'CAN_MARK_NO_SHOW', 'CAN_APPEAL'],
 };
 
@@ -132,7 +135,8 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
           {field(purposeLabel, <Text fontSize="sm" color={C.text} noOfLines={2} title={apt.reason}>{apt.reason}{apt.groupId && <Text as="span" ml={2} fontSize="xs" color={C.textMid}>(Group session)</Text>}</Text>, true)}
           {field('Status', (
             <Box>
-              <Badge colorScheme={statusColor(apt.status)} px={2} py={1} borderRadius="md">{statusLabel(apt.status)}</Badge>
+              <Badge colorScheme={offerBadge(apt, role) ? 'purple' : statusColor(apt.status)} px={2} py={1} borderRadius="md">{offerBadge(apt, role) || statusLabel(apt.status)}</Badge>
+              {isStudent && <OfferAnswer apt={apt} onChanged={onChanged} muted={C.textMid} />}
               {cancelClosed && <Text fontSize="xs" color={C.textMid} mt={1}>Cancellation closed (less than {CANCEL_CUTOFF_HOURS} hour before).</Text>}
               {role === 'FACULTY' && canCorrectMissNow(apt) && <Text fontSize="xs" color={C.textMid} mt={1}>If it did take place, open the Consultation Log (Pending consultations) within 24 hours of the miss to correct it.</Text>}
               {!isAdmin && reasonLine(apt, role) && <Text fontSize="xs" color={C.textMid} mt={1}>{reasonLine(apt, role)}</Text>}

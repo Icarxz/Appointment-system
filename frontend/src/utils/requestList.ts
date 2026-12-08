@@ -1,4 +1,6 @@
-// Logic for the student's "My Requests" list: filters, date groups and pages. No imports, so it can be checked on its own.
+// Logic for the student's "My Requests" list: filters, date groups and pages. Only a pure helper import, so it can be checked on its own.
+import { isOfferOpen } from './offers.ts';
+import type { Offer } from './offers.ts';
 
 export interface ListItem {
   _id: string;
@@ -12,6 +14,8 @@ export interface ListItem {
   studentName?: string;
   studentSection?: string;
   appeal?: { status?: string } | null;
+  duration?: number;
+  offer?: Offer | null; // Doc 5: a different time the professor offered, waiting for the student's answer
 }
 
 /** What the student can do next with a request. */
@@ -30,6 +34,7 @@ const STUDENT_APPEALABLE = ['MISSED (STUDENT)', 'CANCELLED BY STUDENT'];
 
 export function nextActions(apt: ListItem, canCancelNow: (a: ListItem) => boolean, missOpen: (a: ListItem) => boolean = () => false): NextAction[] {
   const out: NextAction[] = [];
+  if (isOfferOpen(apt)) out.push('NEEDS_ANSWER'); // Doc 5: the professor offered another time; the student accepts or declines
   if ((apt.status === 'PENDING' || apt.status === 'APPROVED') && canCancelNow(apt)) out.push('CAN_CANCEL');
   if (apt.status === 'APPROVED' && missOpen(apt)) out.push('CAN_REPORT_FACULTY_MISSED'); // the instructor did not show (30 minutes after the start)
   if (STUDENT_APPEALABLE.includes(apt.status) && !(apt.appeal && apt.appeal.status)) out.push('CAN_APPEAL');
@@ -43,7 +48,7 @@ const FACULTY_APPEALABLE = ['MISSED (FACULTY)', 'CANCELLED BY FACULTY'];
 /** What the faculty member can do next with a request. `started`: the requested time has already begun. `missOpen`: the 30-minute grace period after the start is over. */
 export function facultyNextActions(apt: ListItem, o: { canCancel: boolean; started: boolean; missOpen: boolean }): NextAction[] {
   const out: NextAction[] = [];
-  if (apt.status === 'PENDING' && !o.started) out.push('NEEDS_ANSWER');
+  if (apt.status === 'PENDING' && !o.started && !isOfferOpen(apt)) out.push('NEEDS_ANSWER'); // an open offer waits for the student, not the professor
   if (apt.status === 'APPROVED' && o.canCancel) out.push('CAN_CANCEL');
   if (apt.status === 'APPROVED' && o.missOpen) out.push('CAN_MARK_NO_SHOW');
   if (FACULTY_APPEALABLE.includes(apt.status) && !(apt.appeal && apt.appeal.status)) out.push('CAN_APPEAL');

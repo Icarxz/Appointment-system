@@ -31,6 +31,7 @@ import type { ConfirmConfig } from './ConfirmAction';
 import { PAGE_PAD, useNavPalette } from '../utils/uiTokens';
 import { visibleDays } from '../utils/daySettings';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import { answerButton, facultyWaitingLine, isOfferOpen, takenLine, waitingForFaculty } from '../utils/offers';
 import ExportBar from './ExportBar';
 import SearchableSelect from './SearchableSelect';
 import { useImportSession } from '../context/ImportSessionContextCore';
@@ -689,31 +690,53 @@ const saveConsultLogChanges = async (apt: any) => {
   };
   const lengthText = (m: number) => (m % 60 === 0 ? `${m / 60} hour${m > 60 ? 's' : ''}` : m > 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`);
 
+  // Doc 5 (F1, F2): Approve only ever approves exactly what the student asked for, so it sends just the status.
+  // A different start or length goes through offerTime below.
   const updateAppointmentStatus = async (targetApt: RequestRow, newStatus: string) => {
     try {
-      const body: { status: string; time?: string; duration?: number } = { status: newStatus };
-      let chosenTime = targetApt.time;
-      if (newStatus === 'APPROVED' && targetApt.availableWindow) {
-        chosenTime = startChoice(targetApt);
-        const length = lengthChoice(targetApt);
-        if (chosenTime !== targetApt.time) body.time = chosenTime;
-        if (length !== targetApt.duration) body.duration = length;
-      }
       const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointment/${targetApt._id}`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify({ status: newStatus })
       });
       const data = await response.json();
       if (!response.ok) throw responseError(response, data.error || 'Could not process the appointment. Please try again.');
 
-      toast({ title: newStatus === 'APPROVED' && chosenTime !== targetApt.time ? `Approved for ${formatTime(chosenTime)}` : `Appointment ${newStatus}`, status: 'success' });
-      fetchData(); 
+      toast({ title: `Appointment ${newStatus}`, status: 'success' });
+      fetchData();
     } catch (error: any) {
       toast({
         title: "Scheduling Conflict Blocked", description: friendlyError(error, 'Could not process the appointment. Please try again.'),
-        status: "error", duration: 7000, isClosable: true, position: "top", 
+        status: "error", duration: 7000, isClosable: true, position: "top",
       });
     }
+  };
+
+  // Doc 5 (Q1 B): a different start or length is offered to the student. The request stays Pending, and the offered
+  // time is held, until the student accepts or declines (or the offer closes 1 hour before the offered start).
+  const offerTime = async (apt: RequestRow, time: string, duration: number) => {
+    try {
+      const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointment/${apt._id}/offer`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ time, duration })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw responseError(response, data.error || 'Could not offer this time. Please try again.');
+      toast({ title: `Offered ${formatTime(time)} to ${apt.studentName || 'the student'}`, description: 'The request stays Pending until the student accepts or declines.', status: 'success' });
+      fetchData();
+    } catch (error) {
+      toast({
+        title: 'Could not offer this time', description: friendlyError(error, 'Could not offer this time. Please try again.'),
+        status: 'error', duration: 7000, isClosable: true, position: 'top',
+      });
+    }
+  };
+
+  // The one button under a pending request: Approve for exactly what was asked, otherwise "Offer 3:30 PM".
+  const answerRequest = (apt: RequestRow) => {
+    const start = startChoice(apt);
+    const length = lengthChoice(apt);
+    if (answerButton(apt, start, length).offer) offerTime(apt, start, length);
+    else updateAppointmentStatus(apt, 'APPROVED');
   };
 
   // Cancel an approved consultation (asks for a reason the student will see)
@@ -856,11 +879,26 @@ const saveConsultLogChanges = async (apt: any) => {
   // a start and a length to choose from, then Approve or Reject. Other rows get no bar.
   const answerBar = (apt: RequestRow) => {
     if (apt.status !== 'PENDING') return null;
+    const rejectButton = (
+      <ChakraButton size="xs" colorScheme="red" onClick={() => { setCancelReason(''); setCancelMode('reject'); setCancelTarget(apt); }}>Reject</ChakraButton>
+    );
+    // Doc 5: an offered time waits for the student's answer; the professor can still reject the request.
+    if (isOfferOpen(apt)) {
+      return (
+        <HStack spacing={3} flexWrap="wrap">
+          <Text fontSize="xs" color={mutedText}>{facultyWaitingLine(apt)}</Text>
+          {rejectButton}
+        </HStack>
+      );
+    }
+    if (apt.offer?.time) return <Text fontSize="xs" color={mutedText}>The student did not answer the offered time. The request is being closed.</Text>;
     if (hasStarted(apt.date, apt.time)) return <Text fontSize="xs" color={mutedText}>This request expired because the requested time has started.</Text>;
     const w = apt.availableWindow;
     const inGroup = !!(apt as any).groupId;
+    const taken = w && w.minutes > 0 && !inGroup ? takenLine(apt, w.start) : '';
     return (
       <HStack spacing={3} flexWrap="wrap">
+        {taken && <Text fontSize="xs" color={mutedText} fontWeight="600">{taken}</Text>}
         {w && w.minutes > 0 && <Text fontSize="xs" color={mutedText}>Available window: {w.label}</Text>}
         {inGroup && <Text fontSize="xs" color={mutedText}>Joins the approved consultation at {formatTime(apt.time)}.</Text>}
         <HStack spacing={2} flexWrap="wrap">
@@ -876,10 +914,13 @@ const saveConsultLogChanges = async (apt: any) => {
               <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Consultation length" placeholder="Length" value={String(lengthChoice(apt))}
                 onChange={(v) => setApproveDuration({ ...approveDuration, [apt._id]: Number(v) })}
                 options={lengthOptions(apt).map(m => ({ value: String(m), label: lengthText(m) }))} />
-              <ChakraButton size="xs" colorScheme="green" onClick={() => updateAppointmentStatus(apt, 'APPROVED')}>Approve</ChakraButton>
+              {(() => {
+                const choice = answerButton(apt, startChoice(apt), lengthChoice(apt));
+                return <ChakraButton size="xs" colorScheme={choice.offer ? 'blue' : 'green'} onClick={() => answerRequest(apt)}>{choice.label}</ChakraButton>;
+              })()}
             </>
           )}
-          <ChakraButton size="xs" colorScheme="red" onClick={() => { setCancelReason(''); setCancelMode('reject'); setCancelTarget(apt); }}>Reject</ChakraButton>
+          {rejectButton}
         </HStack>
       </HStack>
     );
@@ -905,7 +946,7 @@ const saveConsultLogChanges = async (apt: any) => {
       extras={<ProfileGate role="FACULTY" />}
       nav={([
         { page: "schedule",  section: "Consultations", icon: "calendar",  label: "Master Schedule" },
-        { page: "requests",  section: "Consultations", icon: "inbox",     label: "Requests", badge: myAppointments.filter(a => a.status === 'PENDING').length },
+        { page: "requests",  section: "Consultations", icon: "inbox",     label: "Requests", badge: waitingForFaculty(myAppointments) },
         { page: "log",       section: "Consultations", icon: "clipboard", label: "Consultation Log" },
         { page: "status",    section: "Availability",  icon: "activity",  label: "Status & Notices" },
         { page: "analytics", section: "Insights",      icon: "chart",     label: "My Analytics" },

@@ -29,6 +29,7 @@ import { GENDER_OPTIONS, matchesGender, GenderBadge, PersonCell, FilterField, Fi
 import { manilaToday, addDaysIso, mondayOf, weeksBetween, weekLabel } from '../utils/weekUtils';
 import WeeklyBookingCalendar from './WeeklyBookingCalendar';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import { waitingForStudent } from '../utils/offers';
 import BookingConfirmModal from './BookingConfirmModal';
 import GroupSessionModal from './GroupSessionModal';
 import type { SessionView } from './GroupSessionModal';
@@ -437,7 +438,7 @@ export default function StudentDashboard() {
       nav={[
         { key: 'home', section: 'Find & Book', icon: 'users', label: 'Faculty Status', active: activePage === 'home', onClick: () => setActivePage('home') },
         { key: 'appointments', section: 'Find & Book', icon: 'calendarPlus', label: 'Consultation', active: activePage === 'appointments', onClick: () => setActivePage('appointments') },
-        { key: 'requests', section: 'My Activity', icon: 'inbox', label: 'My Requests', badge: myRequests.filter(r => r.status === 'PENDING').length, active: activePage === 'requests', onClick: () => setActivePage('requests') },
+        { key: 'requests', section: 'My Activity', icon: 'inbox', label: 'My Requests', badge: waitingForStudent(myRequests) /* Doc 5 Q4: requests waiting for the student's answer (an offered time) */, active: activePage === 'requests', onClick: () => setActivePage('requests') },
         { key: 'history', section: 'My Activity', icon: 'file', label: 'History', active: activePage === 'history', onClick: () => setActivePage('history') },
         { key: 'profile', section: 'Account', icon: 'user', label: 'My Profile', active: activePage === 'profile', onClick: () => setActivePage('profile') },
       ]}
@@ -763,7 +764,7 @@ export default function StudentDashboard() {
         onClose={() => setViewSession(null)}
         onJoin={(groupId) => viewSession && handleAppointmentSubmit({ preventDefault: () => {} } as React.FormEvent, groupId, { date: viewSession.date, time: viewSession.time })}
       />
-      <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} />
+      <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} onChanged={fetchData} />
       <FacultyScheduleModal faculty={masterFaculty} isOpen={isMasterOpen} onClose={onMasterClose} />
       <Modal isOpen={isSummaryOpen} onClose={onSummaryClose} isCentered>
         <ModalOverlay />

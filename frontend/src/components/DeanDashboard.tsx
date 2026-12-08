@@ -7,6 +7,7 @@ import {
 import { authFetch } from './authFetch';
 import ProfileGate from './ProfileGate';
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
+import { waitingForFaculty } from '../utils/offers';
 import { useDeepLink } from '../utils/useDeepLink';
 import AnalyticsReport from './AnalyticsReport';
 import ProfilePage from './ProfilePage';
@@ -130,7 +131,7 @@ export default function DeanDashboard() {
 
   // Requests waiting for the Dean's own answer (for the menu badge). `appointments` already holds every appointment.
   const pendingCount = useMemo(
-    () => appointments.filter((a: any) => a.status === 'PENDING' && String(a.facultyId?._id || a.facultyId) === userId).length,
+    () => waitingForFaculty(appointments.filter((a: any) => String(a.facultyId?._id || a.facultyId) === userId)), // Doc 5: an open offer waits for the student
     [appointments, userId]
   );
 

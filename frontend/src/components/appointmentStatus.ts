@@ -132,8 +132,12 @@ export interface RequestRow {
   missedBy?: 'FACULTY' | 'STUDENT' | 'SYSTEM';
   /** Only on a pending request that has not started yet. */
   availableWindow?: AvailableWindow;
-  /** Set when the professor approved a different start than the student asked for. */
+  /** What the student first asked for, set when an offered time was accepted (older records: a different approved start). */
   requestedTime?: string;
+  requestedDuration?: number;
+  /** Doc 5: a different time the professor offered; the request stays Pending until the student answers. */
+  offer?: { time: string; duration?: number; expiresAt: string } | null;
+  offerExpired?: boolean;
   studentName?: string;
   studentSection?: string;
   /** The student view gets the professor as an object; older records may have none. */
