@@ -31,6 +31,7 @@ const { makeTabSchedule, setsInUse, cleanName, nameKey, nameError, nextSlot, anc
 const { onDatesUsingTab } = require('../utils/tabReads');
 const { planTabBatch } = require('../utils/tabBatch');
 const { checkSwitch, checkDelete } = require('../utils/tabSwitch');
+const { pendingCovered, tellCovered } = require('../utils/pendingCoverage');
 
 const MAX_SETS = ScheduleSet.MAX_SETS;
 const EDITORS = ['FACULTY', 'DEAN', 'ADMIN'];
@@ -196,6 +197,7 @@ router.post('/schedule-sets/:id/batch', requireAuth(EDITORS), async (req, res) =
       const now = await ScheduleSet.findById(id).select('version').lean();
       return stale(now ? now.version : 0);
     }
+    const pendingBefore = await pendingCovered(owner._id); // Doc 5 F6: classes may cover Pending requests; those students are told
     try {
       await applyWrites(tabStore(owner._id, id), plan.writes);
     } catch (e) {
@@ -210,7 +212,8 @@ router.post('/schedule-sets/:id/batch', requireAuth(EDITORS), async (req, res) =
         await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your class schedule was changed', message: `${counts.created} added, ${counts.updated} changed, ${counts.removed} removed in ${set.name}.`, page: 'schedule' });
       }
     }
-    res.json({ message: 'Schedule saved.', setId: id, version: claimed.version, idMap: plan.idMap, entries: plan.result, counts });
+    const covered = await tellCovered(owner._id, pendingBefore, { ...appendActor(req), many: true });
+    res.json({ message: 'Schedule saved.', setId: id, version: claimed.version, idMap: plan.idMap, entries: plan.result, counts, ...covered });
   } catch (error) {
     console.error('Schedule tab batch error:', error.message);
     res.status(500).json({ error: 'Server error saving the schedule. Nothing was changed.' });

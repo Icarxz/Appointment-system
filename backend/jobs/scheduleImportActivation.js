@@ -10,6 +10,7 @@ const { importTarget, appointmentsForTab } = require('../utils/importTab');
 const ScheduleSet = require('../models/ScheduleSet');
 const { importSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { appendHistoryEvent } = require('../utils/historyEvents');
+const { pendingCovered, tellCovered } = require('../utils/pendingCoverage');
 
 // Every hour (and once at startup, to catch up after downtime): a staged schedule whose effectivity date has arrived is applied.
 // It is checked AGAIN first, against the appointments as they are today. If it no longer passes, it is marked FAILED and the faculty is told;
@@ -46,6 +47,7 @@ async function activateDueImports() {
         { classes: stored.classes, consultationHours: stored.consultationHours, metadata: { term: imp.term, academicYear: imp.academicYear, effectivityDate: imp.effectivityDate } },
         { identityConfirmed: imp.identityConfirmedByReviewer, targetName: target.name, approved: mine.filter(a => a.status === 'APPROVED'), pending: mine.filter(a => a.status === 'PENDING') });
       if (!check.ok) { await fail(check.errors.map(e => e.message).join(' ')); continue; }
+      const pendingBefore = await pendingCovered(imp.facultyId); // Doc 5 F6
       const r = await applyImport({ facultyId: imp.facultyId, classes: check.rows.classes, consultationHours: check.rows.consultationHours }, { store, enforceBase: false });
       if (!r.ok) { await fail(r.message); continue; }
       await touchSemester(imp.facultyId, semesterKey);
@@ -63,6 +65,7 @@ async function activateDueImports() {
       } catch (historyError) {
         console.error('Schedule import applied but its history event could not be recorded:', historyError.message);
       }
+      await tellCovered(imp.facultyId, pendingBefore, { actorRole: 'SYSTEM', many: true }); // students told; the professor gets the list
       await notify([imp.facultyId], { type: 'SCHEDULE_IMPORT', title: 'New class schedule is now in effect', message: `Your class schedule${tab.name ? ` (${tab.name})` : ''} effective ${imp.effectivityDate} is now in place.`, page: 'schedule' });
       applied++;
     } catch (e) {

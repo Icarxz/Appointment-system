@@ -7,6 +7,7 @@ import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
 import ScheduleDraftCalendar from './ScheduleDraftCalendar';
 import { authFetch } from './authFetch';
+import { coveredToast } from '../utils/classOverPending';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import {
   acceptedIssueMessage, blockingIssueMessage, IMPORT_BLOCKING_ACTION, IMPORT_WARNING_ACTION, parsedWarningDisplay,
@@ -92,6 +93,8 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
       if (!res.ok) { toast({ title: what === 'rollback' ? 'Could not undo' : 'Could not cancel', description: data.error, status: 'error', duration: 7000, isClosable: true }); return; }
       toast({ title: what === 'rollback' ? 'Previous schedule restored' : 'Scheduled import cancelled', status: 'success', duration: 3000 });
       if (what === 'rollback') actions.notifyApplied();
+      const covered = what === 'rollback' ? coveredToast(data) : null; // Doc 5 F6: the classes put back may cover Pending requests
+      if (covered) toast({ ...covered, status: 'warning', duration: 12000, isClosable: true });
       loadHistory();
     } catch { toast({ title: 'Could not reach the server', status: 'error', duration: 4000 }); }
   };

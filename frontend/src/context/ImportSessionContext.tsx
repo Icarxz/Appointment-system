@@ -7,6 +7,7 @@ import { authFetch } from '../components/authFetch';
 import { matchFacultyByFilename, needsNameConfirmation, type FacultyLite, type FileMatch } from '../utils/facultyMatch';
 import { ImportSessionContext } from './ImportSessionContextCore';
 import { friendlyError } from '../utils/friendlyError';
+import { coveredToast } from '../utils/classOverPending';
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -495,6 +496,8 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
         patch(reviewId, { importState: data.status === 'ACTIVE' ? 'imported' : 'scheduled', reviewDraft: undefined });
       }
       setOutcome({ status: data.status, effectivityDate: data.effectivityDate, counts: data.counts, scheduleName: data.scheduleName || null });
+      const covered = coveredToast(data); // Doc 5 F6: Pending requests the applied classes now cover
+      if (covered) toast({ ...covered, status: 'warning', duration: 12000, isClosable: true });
       callbacksRef.current.onDone?.(data.status);
       if (data.status === 'ACTIVE') callbacksRef.current.onApplied?.();
     } catch (error) { if (generation === draftGenerationRef.current) toast({ title: 'Could not reach the server', description: friendlyError(error, 'Could not reach the server.'), status: 'error', duration: 4000 }); }
@@ -764,6 +767,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     bulkOperationRef.current = true;
     let submitted = 0;
     let failed = 0;
+    let coveredCount = 0; // Doc 5 F6: Pending requests the applied schedules now cover
     try {
       for (const item of ready) {
         if (generation !== generationRef.current) return;
@@ -813,6 +817,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
           });
           callbacksRef.current.onDone?.(status);
           if (status === 'ACTIVE') callbacksRef.current.onApplied?.();
+          coveredCount += Array.isArray(data.pendingCovered) ? data.pendingCovered.length : 0; // Doc 5 F6
           submitted += 1;
         } catch {
           if (generation !== generationRef.current) return;
@@ -826,7 +831,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       if (generation === generationRef.current) {
         toast({
           title: failed ? 'Batch submission finished with issues' : 'Batch submission complete',
-          description: `${submitted} submitted${failed ? `; ${failed} need attention` : ''}. Each schedule is saved separately, so a failed file does not undo successful ones.`,
+          description: `${submitted} submitted${failed ? `; ${failed} need attention` : ''}. Each schedule is saved separately, so a failed file does not undo successful ones.${coveredCount ? ` ${coveredCount} pending request${coveredCount === 1 ? ' now falls' : 's now fall'} in a class; each student and professor was told.` : ''}`,
           status: failed ? 'warning' : 'success',
           duration: 7000,
           isClosable: true,

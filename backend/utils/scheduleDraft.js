@@ -162,11 +162,12 @@ function validateDraft({ classes = [], consultationHours = [], metadata = {}, wo
     if (requireFourHours) err('CONSULT_TOTAL', msg); else warn('CONSULT_TOTAL', msg);
   }
 
-  // Pending requests that a class would sit on top of: review only, never cancelled or moved automatically
+  // Pending requests that a class would sit on top of: never cancelled or moved automatically. Doc 5 F6: they stay
+  // Pending and, once the schedule is applied, each student is told (utils/pendingCoverage.js).
   for (const { c, rec } of record) {
     const dow = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
     const hit = pending.filter(p => dow(p.date) === rec.dayOfWeek && TIME_RE.test(rec.startTime) && timeToMinutes(rec.startTime) < timeToMinutes(p.time) + (Number(p.duration) || 60) && timeToMinutes(p.time) < timeToMinutes(rec.endTime));
-    if (hit.length) warn('PENDING_OVERLAP', `${where(rec)}: ${hit.length} pending request(s) fall in this class time. They will not be changed automatically.`, { type: 'class', id: c.id });
+    if (hit.length) warn('PENDING_OVERLAP', `${where(rec)}: ${hit.length} pending request(s) fall in this class time. They stay pending and the students will be told; offer another time or reject them.`, { type: 'class', id: c.id });
   }
 
   // Workload cross-check: the teaching hours in the blocks should equal lecture + laboratory hours printed on the sheet

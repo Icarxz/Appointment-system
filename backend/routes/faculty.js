@@ -25,6 +25,7 @@ const {
   declineReason, OFFER_STATUS,
 } = require('../utils/offers');
 const { requestsToTell, sameTimeNotice } = require('../utils/sameTimeNotice');
+const { pendingCovered, tellCovered } = require('../utils/pendingCoverage');
 const { validateClassBlock } = require('../utils/classBlock');
 const FacultySemester = require('../models/FacultySemester');
 const {
@@ -557,6 +558,7 @@ router.post('/schedule/add', requireAuth(SCHEDULE_EDITORS), async (req, res) => 
     const check = await classBlockCheck(faculty._id, req.body, { semesterKey: sem.semesterKey, requestedSetId: req.body && req.body.scheduleSetId });
     if (!check.ok) return res.status(400).json({ error: check.error });
 
+    const before = await pendingCovered(faculty._id); // Doc 5 F6: a class may cover a Pending request; those students are told
     const created = await Schedule.create({ facultyId: faculty._id, ...check.value, ...withSemester(sem.semesterKey), ...withTab(check.setId) });
     await touchSemester(faculty._id, sem.semesterKey);
     await appendHistoryEvent({
@@ -566,7 +568,8 @@ router.post('/schedule/add', requireAuth(SCHEDULE_EDITORS), async (req, res) => 
     if (hasSignedIn(faculty) && !actorIsOwner(req, faculty._id)) {
       await notify(faculty._id, { type: 'SCHEDULE_ASSIGNED', title: 'New class added to your schedule', message: `${classLine(check.value)}.`, page: 'schedule' });
     }
-    res.json({ message: 'Schedule assigned successfully!', schedule: created });
+    const covered = await tellCovered(faculty._id, before, appendActor(req));
+    res.json({ message: 'Schedule assigned successfully!', schedule: created, ...covered });
   } catch (error) {
     res.status(500).json({ error: 'Server error assigning schedule.' });
   }
@@ -585,6 +588,7 @@ router.put('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
 
     const before = classLine(block);
     const beforeSnapshot = block.toObject();
+    const pendingBefore = await pendingCovered(block.facultyId); // Doc 5 F6
     Object.assign(block, check.value); // the instructor, the semester and the schedule tab never change here
     await block.save();
     await touchSemester(block.facultyId, block.semesterKey);
@@ -599,7 +603,8 @@ router.put('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
     if (hasSignedIn(faculty) && !actorIsOwner(req, block.facultyId)) {
       await notify(block.facultyId, { type: 'SCHEDULE_CHANGED', title: 'A class in your schedule was changed', message: `${before} is now ${classLine(check.value)}.`, page: 'schedule' });
     }
-    res.json({ message: 'Class updated.', schedule: block });
+    const covered = await tellCovered(block.facultyId, pendingBefore, appendActor(req));
+    res.json({ message: 'Class updated.', schedule: block, ...covered });
   } catch (error) {
     res.status(500).json({ error: 'Server error updating the class.' });
   }
@@ -755,6 +760,7 @@ router.post('/schedule/batch', requireAuth(SCHEDULE_EDITORS), async (req, res) =
       claimed.push(p);
     }
 
+    const pendingBefore = await pendingCovered(owner._id); // Doc 5 F6
     const applied = [];
     try {
       for (const p of parts) {
@@ -785,7 +791,8 @@ router.post('/schedule/batch', requireAuth(SCHEDULE_EDITORS), async (req, res) =
       }
       out.push({ semesterKey: p.semesterKey, version: p.claimed.version, alternation: p.alternation, keepSet: p.plan.keepSet, idMap: p.plan.idMap, entries: p.plan.result, counts });
     }
-    res.json({ message: 'Schedule saved.', semesters: out, ...out[0] });
+    const covered = await tellCovered(owner._id, pendingBefore, { ...appendActor(req), many: true });
+    res.json({ message: 'Schedule saved.', semesters: out, ...out[0], ...covered });
   } catch (error) {
     console.error('Schedule batch save error:', error.message);
     res.status(500).json({ error: 'Server error saving the schedule. Nothing was changed.' });

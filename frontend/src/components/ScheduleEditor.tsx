@@ -8,6 +8,8 @@ import { EditIcon } from '@chakra-ui/icons';
 import { authFetch } from './authFetch';
 import { visibleDays, DAY_SHORT, DAY_LONG, CONSULTATION_DAYS } from '../utils/daySettings';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import { coveredToast } from '../utils/classOverPending';
+import type { CoveredResult } from '../utils/classOverPending';
 import { moveInterval, resizeInterval } from '../utils/calendarMath';
 import { ADDED_FIRST_MINUTE, validateEntryShape, describe as describeEntry } from '../utils/scheduleRules';
 import type { EntryType } from '../utils/scheduleRules';
@@ -384,6 +386,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     const byKey = new Map<string, string>();
     let stale = false;
     const saved: string[] = [];
+    const covered: CoveredResult[] = []; // Doc 5 F6: Pending requests the saved classes now cover
     try {
       for (const [id, e] of parts) {
         const ops = diffToOps(e);
@@ -391,7 +394,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ baseVersion: e.saved.version, ops }),
         });
-        const data = await res.json() as { error?: string; code?: string; errors?: ServerError[] };
+        const data = await res.json() as { error?: string; code?: string; errors?: ServerError[] } & CoveredResult;
         const prefix = parts.length > 1 ? `${nameOf(id)}: ` : '';
         if (res.status === 422 && Array.isArray(data.errors)) {
           const r = errorsByKey(data.errors, id, ops);
@@ -407,6 +410,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
         }
         if (!res.ok) throw responseError(res, data.error || 'Could not save the schedule. Please try again.');
         saved.push(id);
+        covered.push(data);
       }
     } catch (e) {
       general.push(friendlyError(e, 'Could not save the schedule. Your changes are still here; try again.'));
@@ -426,6 +430,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     } else {
       toast({ title: 'Schedule saved', description: 'Your weekly view now shows these changes.', status: 'success', duration: 3000 });
     }
+    covered.map(coveredToast).forEach(t => { if (t) toast({ ...t, status: 'warning', duration: 12000, isClosable: true }); });
     setSaving(false);
   };
 

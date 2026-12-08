@@ -7,6 +7,7 @@ import {
 import { authFetch } from './authFetch';
 import { visibleDays, DAY_SHORT, DAY_LONG } from '../utils/daySettings';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import { coveredToast } from '../utils/classOverPending';
 import { findClashes, moveInterval, resizeInterval } from '../utils/calendarMath';
 
 // The admin's class schedule editor: an empty weekly grid with a line every 30 minutes (7:00 AM to 7:00 PM,
@@ -101,6 +102,8 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
       const data = await res.json();
       if (!res.ok) throw responseError(res, data.error || 'Could not save the class. Please try again.');
       toast({ title: 'Class moved', description: 'This class changes every week.', status: 'success', duration: 2500 });
+      const covered = coveredToast(data); // Doc 5 F6: Pending requests this class now covers
+      if (covered) toast({ ...covered, status: 'warning', duration: 12000, isClosable: true });
     } catch (e) {
       setBlocks(list => list.map(x => (x._id === id ? original : x))); // snap back
       toast({ title: 'Not saved', description: friendlyError(e, 'Could not save the class. Please try again.'), status: 'error', duration: 7000 });
@@ -198,6 +201,8 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
       const data = await res.json();
       if (!res.ok) throw responseError(res, data.error || 'Could not save the class. Please try again.');
       toast({ title: draft.id ? 'Class updated' : 'Class added', status: 'success', duration: 2500 });
+      const covered = coveredToast(data); // Doc 5 F6: Pending requests this class now covers
+      if (covered) toast({ ...covered, status: 'warning', duration: 12000, isClosable: true });
       setDraft(null);
       await load();
     } catch (e) {

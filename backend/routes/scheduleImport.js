@@ -30,6 +30,7 @@ const { fromOcrDraft, validateDraft, importAccess, toScheduleRecord } = require(
 const { checkPdf, MAX_PDF_BYTES } = require('../utils/pdfUpload');
 const { runOcr, OcrError } = require('../utils/ocrRunner');
 const { appendHistoryEvent } = require('../utils/historyEvents');
+const { pendingCovered, tellCovered } = require('../utils/pendingCoverage');
 
 const router = express.Router();
 const ALLOWED = ['FACULTY', 'DEAN', 'ADMIN'];
@@ -177,6 +178,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
         return res.json({ status: 'SCHEDULED', importId: staged._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, warnings: check.warnings });
       }
 
+      const pendingBefore = await pendingCovered(facultyId); // Doc 5 F6: classes may cover Pending requests; those students are told
       const applied = await applyImport({ facultyId, classes: rows.classes, consultationHours: rows.consultationHours, baseFingerprint: record.baseFingerprint }, { store, enforceBase: true });
       if (!applied.ok) {
         const failed = await ScheduleImport.create({ ...record, status: 'FAILED', failureReason: applied.message });
@@ -195,7 +197,8 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
         details: { importId: done._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, term: record.term, academicYear: record.academicYear, classBlocks: done.classes.length, consultationBlocks: done.consultationHours.length, confirmedBy: req.user.userId, confirmedByRole: req.user.role },
       });
       if (String(req.user.userId) !== String(facultyId)) await notify([facultyId], { type: 'SCHEDULE_IMPORT', title: 'Class schedule updated', message: `Your class schedule and official consultation hours${forTab} were replaced from your Faculty Individual Load.`, page: 'schedule' });
-      return res.json({ status: 'ACTIVE', importId: done._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, counts: applied.counts, warnings: check.warnings });
+      const covered = await tellCovered(facultyId, pendingBefore, { actorId: req.user.userId, actorRole: req.user.role, many: true });
+      return res.json({ status: 'ACTIVE', importId: done._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, counts: applied.counts, warnings: check.warnings, ...covered });
     });
   } catch (error) {
     console.error('Schedule import confirmation failed:', error.message);
@@ -263,6 +266,7 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
       const { approved } = await upcoming(facultyId, store.setId);
       const ok = checkRestore(imp.previousSnapshot, approved);
       if (!ok.ok) return res.status(409).json({ error: ok.message });
+      const pendingBefore = await pendingCovered(facultyId); // Doc 5 F6: the classes put back may cover Pending requests
       try { await replaceSchedule(store, facultyId, imp.previousSnapshot.classes, imp.previousSnapshot.hours); }
       catch (e) {
         console.error('Schedule import rollback failed:', e);
@@ -274,7 +278,8 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
         userId: facultyId, eventType: 'SCHEDULE_IMPORT_ROLLED_BACK', actorId: req.user.userId, actorRole: req.user.role,
         details: { importId: imp._id, effectivityDate: imp.effectivityDate },
       });
-      res.json({ status: 'ROLLED_BACK' });
+      const covered = await tellCovered(facultyId, pendingBefore, { actorId: req.user.userId, actorRole: req.user.role, many: true });
+      res.json({ status: 'ROLLED_BACK', ...covered });
     });
   } catch (error) { res.status(500).json({ error: 'Server error undoing the import.' }); }
 });
