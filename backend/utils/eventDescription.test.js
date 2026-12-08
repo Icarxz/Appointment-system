@@ -30,6 +30,11 @@ test('distinguishes system appointment outcomes from people actions', () => {
   // Doc 5: the two statuses that count against neither side
   assert.equal(describeEvent({ eventType: 'APPOINTMENT_STATUS_CHANGED', actorRole: 'ADMIN', details: { toStatus: 'CANCELLED BY ADMIN' } }), 'Appointment cancelled by the Admin.');
   assert.equal(describeEvent({ eventType: 'APPOINTMENT_STATUS_CHANGED', actorRole: 'STUDENT', details: { toStatus: 'OFFER DECLINED' } }), 'The student declined the offered time.');
+  // Doc 5 PR 4a: offers
+  assert.equal(describeEvent({ eventType: 'APPOINTMENT_STATUS_CHANGED', actorRole: 'SYSTEM', details: { toStatus: 'OFFER DECLINED', offerExpired: true } }), 'The offered time expired without an answer from the student.');
+  assert.equal(describeEvent({ eventType: 'APPOINTMENT_STATUS_CHANGED', actorRole: 'STUDENT', details: { toStatus: 'APPROVED', offerAccepted: true } }), 'The student accepted the offered time. Appointment approved.');
+  assert.equal(describeEvent({ eventType: 'APPOINTMENT_TIME_OFFERED', actorRole: 'FACULTY', details: {} }), 'A different time was offered to the student.');
+  assert.equal(describeEvent({ eventType: 'APPOINTMENT_OFFER_WITHDRAWN', actorRole: 'SYSTEM', details: {} }), 'The offered time was withdrawn because it is no longer free.');
 });
 
 test('describes schedule and notice actions', () => {

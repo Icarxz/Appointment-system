@@ -75,9 +75,13 @@ function describeEvent(event = {}) {
       return 'Faculty status cleared.';
     case 'APPOINTMENT_REQUESTED':
       return 'Appointment requested.';
+    case 'APPOINTMENT_TIME_OFFERED': // Doc 5
+      return 'A different time was offered to the student.';
+    case 'APPOINTMENT_OFFER_WITHDRAWN': // Doc 5: the offered time stopped being free before the student accepted it
+      return 'The offered time was withdrawn because it is no longer free.';
     case 'APPOINTMENT_STATUS_CHANGED': {
       const status = String(details.toStatus || '').toUpperCase();
-      if (status === 'APPROVED') return 'Appointment approved.';
+      if (status === 'APPROVED') return details.offerAccepted ? 'The student accepted the offered time. Appointment approved.' : 'Appointment approved.';
       if (status === 'REJECTED') {
         return event.actorRole === 'SYSTEM'
           ? 'Appointment request automatically rejected by the system.'
@@ -86,7 +90,11 @@ function describeEvent(event = {}) {
       if (status === 'CANCELLED BY STUDENT') return 'Appointment cancelled by the student.';
       if (status === 'CANCELLED BY FACULTY') return 'Appointment cancelled by the faculty member.';
       if (status === 'CANCELLED BY ADMIN') return 'Appointment cancelled by the Admin.';
-      if (status === 'OFFER DECLINED') return 'The student declined the offered time.';
+      if (status === 'OFFER DECLINED') {
+        return details.offerExpired
+          ? 'The offered time expired without an answer from the student.'
+          : 'The student declined the offered time.';
+      }
       if (status.startsWith('MISSED')) {
         return event.actorRole === 'SYSTEM'
           ? 'Appointment automatically marked as missed by the system.'

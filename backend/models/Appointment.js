@@ -7,8 +7,20 @@ const AppointmentSchema = new mongoose.Schema({
   facultyId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   date: { type: String, required: true },
   time: { type: String, required: true },
-  requestedTime: { type: String },             // set only when the faculty member approved a different start than the student asked for
+  requestedTime: { type: String },             // the start the student asked for, set only when the approved start differs
   duration: { type: Number, default: 60 },     // consultation length in minutes
+  requestedDuration: { type: Number },         // the length the student asked for, set only when the approved length differs (Doc 5)
+  // Doc 5 (owner decisions F1/F2): a different start or length is never approved directly. The faculty member offers it;
+  // the request stays PENDING and the offered time is held until the student accepts or declines, or the offer expires
+  // 1 hour before the offered start. Kept on the record afterwards so the details show what was offered.
+  offer: {
+    time:      { type: String },               // offered start "HH:MM" (same date as the request)
+    duration:  { type: Number },               // offered length in minutes
+    offeredAt: { type: Date },
+    expiresAt: { type: Date },                 // 1 hour before the offered start
+    by:        { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  },
+  offerExpired: { type: Boolean },             // true when the offer ran out unanswered (status OFFER DECLINED, closed by the system)
   reason: { type: String, required: true },
   groupId: { type: mongoose.Schema.Types.ObjectId, index: true }, // shared by the (up to 3) students of one group consultation; equals the first starter's _id
   status: { type: String, default: 'PENDING' }, // PENDING, APPROVED, REJECTED, COMPLETED, CANCELLED BY STUDENT / BY FACULTY / BY ADMIN, OFFER DECLINED, MISSED (STUDENT) / (FACULTY)

@@ -20,6 +20,10 @@ const { notifyEndedAddedHours } = require('../utils/addedHoursExpiry');
 const { parseRange, toBookingBlocks, SHOWN } = require('../utils/scheduleBookings');
 const { isOverlapping } = require('../utils/timeMath');
 const { planApproval } = require('../utils/approvalTime');
+const {
+  hasOffer, isOfferOpen, currentStart, withHeldOffers, planOffer, needsOffer, offerNotice, acceptedNotice, declinedNotice,
+  declineReason, OFFER_STATUS,
+} = require('../utils/offers');
 const { validateClassBlock } = require('../utils/classBlock');
 const FacultySemester = require('../models/FacultySemester');
 const {
@@ -158,6 +162,34 @@ router.get('/status', requireAuth(ALL_ROLES), async (req, res) => {
   }
 });
 
+// Doc 5: what already takes time on a date: approved consultations plus the times held by open offers (never this
+// request's own). Returned as APPROVED-like rows for openWindow / isOverlapping.
+async function takenOn(facultyId, date, excludeId) {
+  const rows = await Appointment.find({
+    facultyId, date, _id: { $ne: excludeId },
+    $or: [{ status: 'APPROVED' }, { status: 'PENDING', 'offer.time': { $exists: true } }],
+  }).lean();
+  return withHeldOffers(rows).filter(a => a.status === 'APPROVED');
+}
+// The free time a pending request can be approved or offered in, on the schedule tab in use on its date (Doc 4).
+async function approvalWindow(apt) {
+  const dayOfWeek = dayOfWeekOf(apt.date); // from the date text itself, not the server's timezone
+  const [onDate, taken] = await Promise.all([entriesOn(apt.facultyId, apt.date), takenOn(apt.facultyId, apt.date, apt._id)]);
+  const dayClasses = onDate.classes.filter(c => Number(c.dayOfWeek) === dayOfWeek);
+  const window = openWindow({ date: apt.date, time: apt.time, official: onDate.official, added: onDate.added, classes: dayClasses, appointments: taken, excludeId: apt._id });
+  return { window, dayClasses, taken };
+}
+// The signed-in student's own request (older records without studentId are matched by name, as for cancelling).
+async function ownRequest(req) {
+  if (!mongoose.isValidObjectId(req.params.id)) return null;
+  const apt = await Appointment.findById(req.params.id);
+  if (!apt) return null;
+  if (apt.studentId) return String(apt.studentId) === String(req.user.userId) ? apt : null;
+  const me = await User.findById(req.user.userId).select('name');
+  return me && me.name === apt.studentName ? apt : null;
+}
+const NO_OFFER = (apt) => (apt.status === 'PENDING' && hasOffer(apt) ? 'The time to answer this offer has passed.' : 'There is no offered time waiting for your answer.');
+
 // PUT ROUTE: Approve or Reject an Appointment
 router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
   try {
@@ -186,12 +218,12 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
         return res.status(400).json({ error: 'This consultation can no longer be cancelled.' });
       }
       // Pending or approved: cancelling needs 8+ hours before the appointment
-      if (hoursUntil(targetApt.date, targetApt.time) < CANCEL_CUTOFF_HOURS) {
+      if (hoursUntil(targetApt.date, currentStart(targetApt)) < CANCEL_CUTOFF_HOURS) { // the offered start while an offer waits
         return res.status(400).json({ error: 'Requests and appointments can only be cancelled up to 1 hour before the scheduled time.' });
       }
     }
     // A request can be answered until its start time; after that the system rejects it automatically.
-    if ((status === 'APPROVED' || status === 'REJECTED') && hoursUntil(targetApt.date, targetApt.time) <= 0) {
+    if ((status === 'APPROVED' || status === 'REJECTED') && hoursUntil(targetApt.date, currentStart(targetApt)) <= 0) {
       return res.status(400).json({ error: 'The requested time has already started, so this request can no longer be answered.' });
     }
     if ((status === 'CANCELLED BY STUDENT' || status === 'REJECTED') && !reason) {
@@ -199,10 +231,9 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
     }
 
     // THE INTERCEPTOR: Only run overlap logic if they are trying to APPROVE
-    // Several students may ask for the same hour. The faculty member gives each one a start time and a length inside the
-    // free time that is left (consultation hours + vacant hours, up to the next class or approved appointment): the first
-    // approval may take 8:00-8:30, the next can then be given 8:30 onward. Nothing is declined automatically.
-    let movedFrom = null; // the start the student asked for, when the approval gave a different one
+    // Several students may ask for the same hour. Doc 5 (owner decisions F1/F2, Dec 8 2026): an approval keeps the
+    // student's own start and length. When that time is taken, or the faculty member wants another start or length, the
+    // time is OFFERED instead (POST /appointment/:id/offer) and the student accepts or declines it.
     const changes = {};   // time fields an approval may change; written together with the status below
     // A group member (up to 3 students share one session) is approved at the starter's time and length: the starter's
     // own approved appointment is not a clash for him.
@@ -216,25 +247,21 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
       if (groupStarter) { changes.time = groupStarter.time; changes.duration = groupStarter.duration; }
     }
     if (status === 'APPROVED' && !groupStarter) {
-      const facultyId = targetApt.facultyId;
-      const dayOfWeek = dayOfWeekOf(targetApt.date); // from the date text itself, not the server's timezone
-
-      const [onDate, approvedAppointments] = await Promise.all([
-        entriesOn(facultyId, targetApt.date), // Doc 4: the schedule tab in use on that date
-        Appointment.find({ facultyId, date: targetApt.date, status: 'APPROVED', _id: { $ne: targetApt._id } }),
-      ]);
-      const { official, added } = onDate;
-      const dayClasses = onDate.classes.filter(c => Number(c.dayOfWeek) === dayOfWeek);
-
-      const window = openWindow({ date: targetApt.date, time: targetApt.time, official, added, classes: dayClasses, appointments: approvedAppointments, excludeId: targetApt._id });
+      // While an offered time waits, the student answers it; the request is not approved by the faculty member.
+      if (isOfferOpen(targetApt)) {
+        return res.status(409).json({ error: 'A different time was offered and is waiting for the student\'s answer.', code: 'OFFER_WAITING' });
+      }
+      const { window, dayClasses, taken } = await approvalWindow(targetApt);
       const plan = planApproval({ window, apt: { time: targetApt.time, duration: targetApt.duration }, body: req.body });
       if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+      if (needsOffer(plan)) {
+        return res.status(400).json({ error: 'This is a different time or length from what the student asked for. Offer it to the student instead.', code: 'OFFER_REQUIRED' });
+      }
 
-      // Safety net: the plan already keeps clear of classes and approved appointments; check again before writing.
-      if (isOverlapping(plan.time, [...dayClasses, ...approvedAppointments], plan.duration)) {
+      // Safety net: the plan already keeps clear of classes, approved appointments and held offers; check again before writing.
+      if (isOverlapping(plan.time, [...dayClasses, ...taken], plan.duration)) {
         return res.status(409).json({ error: 'Double-Booking Prevented: This time block conflicts with an existing class or approved appointment.' });
       }
-      if (plan.moved) { movedFrom = targetApt.time; changes.requestedTime = targetApt.time; changes.time = plan.time; }
       changes.duration = plan.duration;
     }
 
@@ -265,10 +292,8 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
         const verb = status === 'APPROVED' ? 'approved' : status === 'REJECTED' ? 'declined' : `updated to ${status}`;
         await notify(await resolveStudentId(targetApt), {
           type: 'APPOINTMENT_UPDATE',
-          title: movedFrom ? 'Consultation approved at a different time' : `Consultation ${verb}`,
-          message: movedFrom
-            ? `Your request with ${faculty ? faculty.name : 'your instructor'} for ${fmtDate(targetApt.date)} at ${fmtTime(movedFrom)} was approved at a different time: ${fmtTime(targetApt.time)} (${targetApt.duration} minutes). If that time does not work for you, you can cancel up to ${CANCEL_CUTOFF_HOURS} hour before.`
-            : `Your request with ${faculty ? faculty.name : 'your instructor'} on ${when} was ${verb}.${status === 'REJECTED' && reason ? ` Reason: ${reason}` : ''}`,
+          title: `Consultation ${verb}`,
+          message: `Your request with ${faculty ? faculty.name : 'your instructor'} on ${when} was ${verb}.${status === 'REJECTED' && reason ? ` Reason: ${reason}` : ''}`,
           appointmentId: targetApt._id,
         });
       }
@@ -279,6 +304,119 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
   } catch (error) {
     console.error('Appointment Collision Check Error:', error);
     res.status(500).json({ error: 'Server error processing appointment interval math.' });
+  }
+});
+
+// ---- Doc 5: offering a different time (owner decisions Q1 B, Q2 A, F1, F2, Dec 8 2026) ----------------------------
+// The faculty member offers a start or length different from the request. The request stays PENDING, the offered time
+// is held for the student, and the student accepts or declines it until 1 hour before the offered start (after that the
+// expiry job closes it: jobs/pendingExpiry.js). Rules and wording: utils/offers.js.
+//   body: { time?, duration? }   (at least one must differ from the request)
+router.post('/appointment/:id/offer', requireAuth(['FACULTY', 'DEAN']), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Appointment not found.' });
+    const apt = await Appointment.findOne({ _id: req.params.id, facultyId: req.user.userId }); // a Dean answers only requests made to him
+    if (!apt) return res.status(404).json({ error: 'Appointment not found.' });
+    if (apt.status !== 'PENDING') return res.status(400).json({ error: 'Only a request that is waiting for your answer can be offered another time.' });
+    if (isOfferOpen(apt)) return res.status(409).json({ error: 'A different time was already offered and is waiting for the student\'s answer.', code: 'OFFER_WAITING' });
+    if (hoursUntil(apt.date, apt.time) <= 0) return res.status(400).json({ error: 'The requested time has already started, so this request can no longer be answered.' });
+    if (apt.groupId && starterOf(await Appointment.find({ groupId: apt.groupId, _id: { $ne: apt._id } }).lean())) {
+      return res.status(400).json({ error: 'This student is joining an approved group consultation, so the time comes from that consultation.' });
+    }
+
+    const { window } = await approvalWindow(apt);
+    const plan = planOffer({ window, apt: { date: apt.date, time: apt.time, duration: apt.duration }, body: req.body || {} });
+    if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+
+    const offer = { time: plan.time, duration: plan.duration, offeredAt: new Date(), expiresAt: plan.expiresAt, by: req.user.userId };
+    // Written only while the request is still PENDING with no open offer (the student may cancel at the same moment).
+    const saved = await Appointment.findOneAndUpdate(
+      { _id: apt._id, status: 'PENDING', $or: [{ 'offer.time': { $exists: false } }, { 'offer.expiresAt': { $lte: new Date() } }] },
+      { $set: { offer } }, { new: true },
+    );
+    if (!saved) return res.status(409).json({ error: CHANGED_MESSAGE });
+    // Two offers (or an offer and an approval) for the same time at the same moment can both pass the check above:
+    // check again now that this one is saved, and take it back if it clashes.
+    if (isOverlapping(plan.time, await takenOn(apt.facultyId, apt.date, apt._id), plan.duration)) {
+      await Appointment.updateOne({ _id: apt._id, 'offer.offeredAt': offer.offeredAt }, { $unset: { offer: 1 } });
+      return res.status(409).json({ error: 'That time was just given to another student. Choose another time.' });
+    }
+
+    await appendAppointmentHistory(saved, 'APPOINTMENT_TIME_OFFERED', {
+      ...appendActor(req),
+      details: { offeredTime: offer.time, offeredDuration: offer.duration, requestedTime: apt.time, requestedDuration: Number(apt.duration) || 60, expiresAt: offer.expiresAt },
+    });
+    const faculty = await User.findById(req.user.userId).select('name');
+    await notify(await resolveStudentId(saved), {
+      type: 'APPOINTMENT_UPDATE', ...offerNotice({ facultyName: faculty && faculty.name, apt, offer }), appointmentId: saved._id,
+    });
+    res.json(saved);
+  } catch (error) {
+    console.error('Offer error:', error.message);
+    res.status(500).json({ error: 'Server error offering a different time.' });
+  }
+});
+
+// The student accepts the offered time: the request is approved at that start and length. The start and length the
+// student first asked for are kept (requestedTime / requestedDuration) so the details can show both.
+router.post('/appointment/:id/offer/accept', requireAuth(['STUDENT']), async (req, res) => {
+  try {
+    const apt = await ownRequest(req);
+    if (!apt) return res.status(404).json({ error: 'Appointment not found.' });
+    if (!isOfferOpen(apt)) return res.status(400).json({ error: NO_OFFER(apt) });
+
+    // The student may not end up in two consultations at once (a request with another professor at that time).
+    // (Older records have no studentId; without it the query would match everyone, so they skip this check.)
+    const mine = apt.studentId
+      ? await Appointment.find({ studentId: apt.studentId, status: { $in: ['PENDING', 'APPROVED'] }, _id: { $ne: apt._id } }).select('facultyId date time duration reason status')
+      : [];
+    const clash = findConflict(mine, { facultyId: apt.facultyId, date: apt.date, time: apt.offer.time, duration: apt.offer.duration, reason: '' });
+    if (clash && clash.code === 'SAME_TIME') return res.status(409).json({ error: conflictMessage(clash), code: clash.code });
+
+    // The offered time is held, so only a class added since can be in the way. Then the faculty member is asked to
+    // offer another time, and the offer is taken back so they can.
+    const onDate = await entriesOn(apt.facultyId, apt.date);
+    const dayClasses = onDate.classes.filter(c => Number(c.dayOfWeek) === dayOfWeekOf(apt.date));
+    const approved = await Appointment.find({ facultyId: apt.facultyId, date: apt.date, status: 'APPROVED', _id: { $ne: apt._id } }).lean();
+    if (isOverlapping(apt.offer.time, [...dayClasses, ...approved], apt.offer.duration)) {
+      await Appointment.updateOne({ _id: apt._id, status: 'PENDING' }, { $unset: { offer: 1 } });
+      await appendAppointmentHistory(apt, 'APPOINTMENT_OFFER_WITHDRAWN', { actorRole: 'SYSTEM', details: { offeredTime: apt.offer.time, reason: 'The offered time is no longer free.' } });
+      await notify(apt.facultyId, {
+        type: 'APPOINTMENT_UPDATE', title: 'Offered time no longer free',
+        message: `${apt.studentName} tried to accept ${fmtTime(apt.offer.time)} on ${fmtDate(apt.date)}, but that time is no longer free. Offer another time or reject the request.`,
+        appointmentId: apt._id,
+      });
+      return res.status(409).json({ error: 'The offered time is no longer free because the schedule changed. Your professor was told and can offer another time.' });
+    }
+
+    const set = { status: 'APPROVED', time: apt.offer.time, duration: Number(apt.offer.duration) || 60 };
+    if (apt.offer.time !== apt.time) set.requestedTime = apt.time;
+    if (set.duration !== (Number(apt.duration) || 60)) set.requestedDuration = Number(apt.duration) || 60;
+    const saved = await transition(Appointment, apt._id, 'PENDING', set, { 'offer.expiresAt': { $gt: new Date() } });
+    if (!saved) return res.status(409).json({ error: CHANGED_MESSAGE });
+    await appendAppointmentHistory(saved, 'APPOINTMENT_STATUS_CHANGED', { ...appendActor(req), details: { fromStatus: 'PENDING', toStatus: 'APPROVED', offerAccepted: true } });
+    await notify(saved.facultyId, { type: 'APPOINTMENT_UPDATE', ...acceptedNotice(apt), appointmentId: saved._id });
+    res.json(saved);
+  } catch (error) {
+    console.error('Accept offer error:', error.message);
+    res.status(500).json({ error: 'Server error accepting the offered time.' });
+  }
+});
+
+// The student declines the offered time: the request closes as OFFER DECLINED (counted against neither side).
+router.post('/appointment/:id/offer/decline', requireAuth(['STUDENT']), async (req, res) => {
+  try {
+    const apt = await ownRequest(req);
+    if (!apt) return res.status(404).json({ error: 'Appointment not found.' });
+    if (!isOfferOpen(apt)) return res.status(400).json({ error: NO_OFFER(apt) });
+    const saved = await transition(Appointment, apt._id, 'PENDING', { status: OFFER_STATUS, cancelReason: declineReason(apt) }, { 'offer.expiresAt': { $gt: new Date() } });
+    if (!saved) return res.status(409).json({ error: CHANGED_MESSAGE });
+    await appendAppointmentHistory(saved, 'APPOINTMENT_STATUS_CHANGED', { ...appendActor(req), details: { fromStatus: 'PENDING', toStatus: OFFER_STATUS } });
+    await notify(saved.facultyId, { type: 'APPOINTMENT_UPDATE', ...declinedNotice(apt), appointmentId: saved._id });
+    res.json(saved);
+  } catch (error) {
+    console.error('Decline offer error:', error.message);
+    res.status(500).json({ error: 'Server error declining the offered time.' });
   }
 });
 
@@ -1030,11 +1168,13 @@ async function loadSlots(facultyId, flaggedDate = '', { partTime = false } = {})
   // Doc 4: every day uses the schedule tab in use on that date (resolveActiveSet).
   const cache = new Map();
   const forDate = (d) => { if (!cache.has(d)) cache.set(d, dated.forDate(d)); return cache.get(d); };
-  let slots = dropBlockedSlots(buildSlots({ appointments, today, nowMs: Date.now(), weeks: 4, leadHours: BOOKING_LEAD_HOURS, flaggedDate, forDate }), blockers);
+  // Doc 5: a time offered to a student is held while the offer waits: shown as booked, never requestable.
+  const taken = withHeldOffers(appointments);
+  let slots = dropBlockedSlots(buildSlots({ appointments: taken, today, nowMs: Date.now(), weeks: 4, leadHours: BOOKING_LEAD_HOURS, flaggedDate, forDate }), blockers);
   if (partTime) slots = partTimeSlots(slots, (d) => forDate(d).classes);
   // A Saturday / Sunday is shown only when it has bookable added hours (Doc 3 Q4).
   const weekendDates = new Set(slots.filter(s => [0, 6].includes(dayOfWeekOf(s.date))).map(s => s.date));
-  return { slots, busy: buildBusy({ appointments, today, weeks: 4, flaggedDate, forDate, weekendDates }) };
+  return { slots, busy: buildBusy({ appointments: taken, today, weeks: 4, flaggedDate, forDate, weekendDates }) };
 }
 const isPartTime = (u) => Boolean(u && u.employmentType === 'Part-time');
 
@@ -1629,9 +1769,11 @@ router.get('/appointments/me/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN']
     // Doc 4: each request uses the schedule tab in use on its own date.
     const openDates = appointments.filter(isOpen).map(a => a.date).sort();
     const dated = await loadDatedSchedule(facultyId, { from: openDates[0], to: openDates[openDates.length - 1] });
-    const approved = appointments.filter(a => a.status === 'APPROVED');
+    // Doc 5: times held by open offers count as taken; a request whose offer waits for the student gets no window
+    // (it is answered by the student, not approved).
+    const approved = withHeldOffers(appointments).filter(a => a.status === 'APPROVED');
     res.json(appointments.map(a => {
-      if (!isOpen(a)) return a;
+      if (!isOpen(a) || isOfferOpen(a)) return a;
       const { official, added, classes } = dated.forDate(a.date);
       return { ...a.toObject(), availableWindow: openWindow({ date: a.date, time: a.time, official, added, classes, appointments: approved, excludeId: a._id }) };
     }));

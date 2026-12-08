@@ -4,6 +4,26 @@ const { notify, resolveStudentId, fmtDate, fmtTime } = require('../utils/notify'
 const { manilaNow } = require('../utils/manilaTime');
 const { isPendingExpired, expiryReason, EXPIRY_REASON_TAKEN } = require('../utils/appointmentTime');
 const { appendAppointmentHistory } = require('../utils/historyEvents');
+const { hasOffer, isOfferExpired, expiredNotices, expiredReason, OFFER_STATUS } = require('../utils/offers');
+
+// Doc 5 (owner decisions Q2 A and expiry A): an offered time the student did not answer by its deadline (1 hour before
+// the offered start) closes the request as OFFER DECLINED, marked offerExpired and recorded as done by the system.
+// Both people are told. Counted against neither side.
+async function closeExpiredOffer(apt) {
+  const updated = await Appointment.findOneAndUpdate(
+    { _id: apt._id, status: 'PENDING', 'offer.expiresAt': { $lte: new Date() } }, // the student may have answered a moment ago
+    { status: OFFER_STATUS, cancelReason: expiredReason(apt), offerExpired: true },
+    { new: true }
+  );
+  if (!updated) return false;
+  await appendAppointmentHistory(updated, 'APPOINTMENT_STATUS_CHANGED', {
+    actorRole: 'SYSTEM', details: { fromStatus: 'PENDING', toStatus: OFFER_STATUS, offerExpired: true },
+  });
+  const [toStudent, toFaculty] = expiredNotices(apt);
+  await notify(await resolveStudentId(updated), { type: 'APPOINTMENT_UPDATE', ...toStudent, appointmentId: updated._id });
+  await notify(updated.facultyId, { type: 'APPOINTMENT_UPDATE', ...toFaculty, appointmentId: updated._id });
+  return true;
+}
 
 // Every minute: a request still PENDING when its start time is reached is rejected automatically,
 // and the student is told (in-app message plus email; APPOINTMENT_UPDATE is an emailed type).
@@ -12,6 +32,11 @@ async function expirePendingRequests(nowMs = Date.now()) {
   const candidates = await Appointment.find({ status: 'PENDING', date: { $lte: manilaNow().dateStr } });
   let expired = 0;
   for (const apt of candidates) {
+    // A request with an offered time follows the offer's deadline, not its own start time.
+    if (hasOffer(apt)) {
+      if (isOfferExpired(apt, nowMs) && await closeExpiredOffer(apt)) expired += 1;
+      continue;
+    }
     if (!isPendingExpired(apt, nowMs)) continue;
     const approved = await Appointment.find({ facultyId: apt.facultyId, date: apt.date, status: 'APPROVED' }).select('time duration').lean();
     const reason = expiryReason(apt, approved);
@@ -46,3 +71,4 @@ const startPendingExpiry = () => {
 
 module.exports = startPendingExpiry;
 module.exports.expirePendingRequests = expirePendingRequests;
+module.exports.closeExpiredOffer = closeExpiredOffer; // for tests / manual runs

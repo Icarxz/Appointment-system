@@ -33,6 +33,7 @@ const ACTIVITY_GROUPS = {
   APPOINTMENT: [
     'APPOINTMENT_REQUESTED', 'APPOINTMENT_STATUS_CHANGED', 'CONSULTATION_COMPLETED',
     'CONSULTATION_LOG_UPDATED', 'APPEAL_SUBMITTED',
+    'APPOINTMENT_TIME_OFFERED', 'APPOINTMENT_OFFER_WITHDRAWN', // Doc 5
   ],
 };
 
@@ -94,7 +95,7 @@ async function loadConsultations(userId, query) {
   const [terms, appointments] = await Promise.all([
     Term.find().select('academicYear name startDate endDate').lean(),
     Appointment.find(appointmentFilter)
-      .select('studentId facultyId studentName studentSection date time requestedTime duration reason status cancelReason missReason missedAt missedBy casePresented interventionTaken remarks completedAt createdAt updatedAt')
+      .select('studentId facultyId studentName studentSection date time requestedTime duration requestedDuration offer offerExpired reason status cancelReason missReason missedAt missedBy casePresented interventionTaken remarks completedAt createdAt updatedAt')
       .populate('facultyId', 'name role')
       .populate('studentId', 'name role')
       .sort({ date: -1, time: -1, createdAt: -1 }).lean(),
