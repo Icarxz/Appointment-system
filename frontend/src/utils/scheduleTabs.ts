@@ -86,3 +86,10 @@ export function draftDecision(draft: TabDraft | null, tab: { version: number; in
 export function firstWeekOf(info: TabsInfo): 'this' | 'next' {
   return info.alternate.enabled && info.today.weekSet === 'B' ? 'next' : 'this';
 }
+
+/** Doc 5 Finding 8: the question Discard Changes asks first, naming every schedule that loses its unsaved changes. */
+export function discardQuestion(names: string[]): string {
+  const list = names.length <= 1 ? (names[0] || 'this schedule')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `Discard unsaved changes in ${list}? This cannot be undone.`;
+}

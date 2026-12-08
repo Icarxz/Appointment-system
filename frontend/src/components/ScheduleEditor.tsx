@@ -15,7 +15,7 @@ import {
   changeCount, conflictPairs, diffToOps, errorsByKey, fromServer, newTempId, overlapsWith, totalsProblem, weeklyHoursProblem,
 } from '../utils/scheduleEditorState';
 import type { EditorEntry, SemesterEdit, ServerError, Working } from '../utils/scheduleEditorState';
-import { affectedLine, draftDecision, draftKey, firstWeekOf, readDraft, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
+import { affectedLine, discardQuestion, draftDecision, draftKey, firstWeekOf, readDraft, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTabs';
 
 // Master Schedule > Edit Schedule (CCIS SYNC Doc 2, schedule tabs from Doc 4).
@@ -116,6 +116,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false); // a tab action (add, rename, Set active, delete, Alternate weekly) is running
   const [draftNote, setDraftNote] = useState('');
+  const [askDiscard, setAskDiscard] = useState(false); // Doc 5 Finding 8: Discard Changes asks first
 
   const q = `facultyId=${encodeURIComponent(facultyId)}`;
   const nameOf = (id: string): string => tabs?.sets.find(s => s._id === id)?.name || 'Schedule';
@@ -681,12 +682,28 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
             </Box>
             <HStack>
               {problem?.stale && <Button size="sm" variant="outline" onClick={reload}>Reload schedule (drops your changes)</Button>}
-              <Button size="sm" variant="ghost" onClick={discard} isDisabled={saving || !dirty}>Discard Changes</Button>
+              <Button size="sm" variant="ghost" onClick={() => setAskDiscard(true)} isDisabled={saving || !dirty}>Discard Changes</Button>
               <Button size="sm" colorScheme="blue" onClick={() => void save()} isLoading={saving} loadingText="Saving" isDisabled={!canSave}>Save Changes</Button>
             </HStack>
           </Flex>
         </Box>
       )}
+
+      {/* Discard Changes asks first and names every schedule that loses its unsaved changes (drafts included). */}
+      <Modal isOpen={askDiscard && dirty} onClose={() => setAskDiscard(false)} isCentered>
+        <ModalOverlay />
+        <ModalContent>
+          <ModalHeader>Discard changes?</ModalHeader>
+          <ModalCloseButton />
+          <ModalBody>
+            <Text>{discardQuestion((tabs?.sets || []).filter(s => (pendingByTab[s._id] || 0) > 0).map(s => s.name))}</Text>
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="ghost" mr={3} onClick={() => setAskDiscard(false)}>Back</Button>
+            <Button colorScheme="red" onClick={() => { discard(); setAskDiscard(false); }}>Discard</Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
 
       {/* Tab dialogs: add, rename, Set active, delete */}
       <Modal isOpen={!!dialog && dialog.kind !== 'affected'} onClose={() => { if (!busy) setDialog(null); }} isCentered>

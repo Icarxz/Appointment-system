@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { tabEntries, tabBadge, scheduleLegend, affectedLine } from './scheduleTabs.ts';
+import { tabEntries, tabBadge, scheduleLegend, affectedLine, discardQuestion } from './scheduleTabs.ts';
 import { diffToOps } from './scheduleEditorState.ts';
 
 const info = {
@@ -58,4 +58,11 @@ test('drafts: a standby schedule restores its draft only if nobody saved it sinc
 test('Alternate weekly dialog starts on the current Set A week', () => {
   assert.equal(firstWeekOf(info), 'this');
   assert.equal(firstWeekOf({ ...info, alternate: { enabled: true, setAId: 's1', setBId: 's2', anchorWeekStart: '2026-12-14' }, today: { ...info.today, weekSet: 'B' } }), 'next');
+});
+
+test('Discard Changes names every schedule that loses its unsaved changes (Doc 5 Finding 8)', () => {
+  assert.equal(discardQuestion(['Schedule 1']), 'Discard unsaved changes in Schedule 1? This cannot be undone.');
+  assert.equal(discardQuestion(['Schedule 1', 'Lab weeks']), 'Discard unsaved changes in Schedule 1 and Lab weeks? This cannot be undone.');
+  assert.equal(discardQuestion(['A', 'B', 'C']), 'Discard unsaved changes in A, B and C? This cannot be undone.');
+  assert.equal(discardQuestion([]), 'Discard unsaved changes in this schedule? This cannot be undone.');
 });
