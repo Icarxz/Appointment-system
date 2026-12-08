@@ -129,7 +129,9 @@ export default function ScheduleDraftCalendar() {
   const currentConsultBg = useColorModeValue('#dcfce7', '#1f2937');
   const errorBg = useColorModeValue('#fee2e2', '#4c1d1d');
   const warningBg = useColorModeValue('#fef3c7', '#4a3a12');
-  const { classes, hours, facultyId, report, parsed, effDate, minimized } = state;
+  const { classes, hours, facultyId, report, parsed, effDate, minimized, scheduleSetId, kind } = state;
+  // Doc 4: compare with the schedule tab the import fills (single import), else with the week in use today.
+  const tabId = kind === 'single' ? scheduleSetId : '';
 
   useEffect(() => {
     if (minimized || !parsed || !facultyId) return undefined;
@@ -144,11 +146,15 @@ export default function ScheduleDraftCalendar() {
       return data;
     };
 
-    void Promise.all([
-      getRows(`my-schedule/${encodeURIComponent(facultyId)}`),
-      getRows(`consultation-hours/${encodeURIComponent(facultyId)}`),
-      getRows(`added-hours/of/${encodeURIComponent(facultyId)}`),
-    ]).then(([classData, officialData, addedData]) => {
+    const rows = tabId
+      ? getRows(`schedule-sets/${encodeURIComponent(tabId)}/entries?facultyId=${encodeURIComponent(facultyId)}`)
+        .then(d => (isRecord(d) ? [d.classes, d.official, d.added] : [null, null, null]))
+      : Promise.all([
+        getRows(`my-schedule/${encodeURIComponent(facultyId)}`),
+        getRows(`consultation-hours/${encodeURIComponent(facultyId)}`),
+        getRows(`added-hours/of/${encodeURIComponent(facultyId)}`),
+      ]);
+    void rows.then(([classData, officialData, addedData]) => {
       if (cancelled) return;
       setCurrentError('');
       setCurrent({
@@ -161,7 +167,7 @@ export default function ScheduleDraftCalendar() {
     });
 
     return () => { cancelled = true; };
-  }, [facultyId, minimized, parsed]);
+  }, [facultyId, minimized, parsed, tabId]);
 
   const imported = useMemo<CalendarItem[]>(() => [
     ...classes.map(row => ({ ...row, type: 'class' as const })),

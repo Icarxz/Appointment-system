@@ -157,3 +157,22 @@ test('student booking calendar: each week offers only the hours of the schedule 
   const days = [...new Set(slots.map(s => s.date))];
   assert.deepEqual(days, ['2026-12-07', '2026-12-15']); // Set A week: Monday (s1 hours); Set B week: Tuesday (s2 hours)
 });
+
+// --- Doc 4 step 5: imports fill the chosen tab -------------------------------------------------------------------------
+const { pickImportTab } = require('./importTab');
+const { onDatesUsingTab } = require('./tabReads');
+
+test('import "Which schedule?": the chosen tab, never another person\'s; no choice = the tab in use on the date', () => {
+  const sets = [{ _id: 's1', name: 'Schedule 1' }, { _id: 's2', name: 'Next sem' }];
+  assert.deepEqual(pickImportTab('s2', sets, { log, defaultSetId: 's1', date: '2026-12-10' }), { setId: 's2', name: 'Next sem' });
+  assert.match(pickImportTab('other-person-tab', sets, { log, defaultSetId: 's1' }).error, /Choose one of the schedules/);
+  assert.deepEqual(pickImportTab(undefined, sets, { log, defaultSetId: 's1', date: '2026-12-10' }), { setId: 's1', name: 'Schedule 1' });
+  assert.deepEqual(pickImportTab('', [], { log: [], defaultSetId: null, date: '2026-12-10' }), { setId: '', name: null }); // before the migration
+});
+
+test('import into a standby tab is not blocked by appointments; into the active tab it is checked against them', () => {
+  const schedule = makeTabSchedule({ log, defaultSetId: 's1', entries });
+  const appointments = [{ date: '2026-12-14', time: '09:00', duration: 60, status: 'APPROVED' }];
+  assert.equal(onDatesUsingTab(appointments, schedule, 's2').length, 0);
+  assert.equal(onDatesUsingTab(appointments, schedule, 's1').length, 1);
+});

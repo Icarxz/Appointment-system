@@ -62,6 +62,7 @@ export interface ImportParsed {
 export interface ImportOutcome {
   status: 'ACTIVE' | 'SCHEDULED';
   effectivityDate: string;
+  scheduleName?: string | null;   // Doc 4: the schedule tab the import filled
   counts?: { classes: number; hours: number };
 }
 
@@ -131,6 +132,7 @@ export interface ImportSessionState {
   outcome: ImportOutcome | null;
   fileHash: string;
   effDate: string;
+  scheduleSetId: string;   // Doc 4 "Which schedule?": the tab a single import fills ('' = the server's default)
   identity: boolean;
   uploadError: string;
   confirming: boolean;
@@ -160,6 +162,7 @@ interface ImportSessionActions {
   setIdentity: (checked: boolean) => void;
   setFileOwnership: (id: string, checked: boolean) => void;
   setEffDate: (date: string) => void;
+  setScheduleSetId: (id: string) => void;
   resetDraft: () => void;
   setReviewId: (id: string | null) => void;
   openReview: (id: string) => void;
@@ -205,6 +208,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   const [fileHash, setFileHash] = useState('');
   const [effDate, setEffDateState] = useState<string>('');
+  const [scheduleSetId, setScheduleSetIdState] = useState<string>('');
   const [identity, setIdentityState] = useState(false);
   const [uploadError, setUploadErrorState] = useState<string>('');
   const [confirming, setConfirming] = useState(false);
@@ -262,6 +266,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     if (values.outcome !== undefined) setOutcome(values.outcome);
     if (values.fileHash !== undefined) setFileHash(values.fileHash);
     if (values.effDate !== undefined) setEffDateState(values.effDate);
+    if (values.scheduleSetId !== undefined) setScheduleSetIdState(values.scheduleSetId);
     if (values.identity !== undefined) setIdentityState(values.identity);
     if (values.uploadError !== undefined) setUploadErrorState(values.uploadError);
     if (values.confirming !== undefined) setConfirming(values.confirming);
@@ -283,6 +288,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     setFileHash('');
     setNextId(1);
     setEffDateState('');
+    setScheduleSetIdState('');
     setIdentityState(false);
     setUploadErrorState('');
     setBusy(false);
@@ -336,7 +342,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       facultyList: options?.facultyList || [],
       active: true, minimized: false, pendingOpen: false,
       parsed: null, classes: [], hours: [], report: null, busy: false, reading: false, nextId: 1,
-      outcome: null, fileHash: '', effDate: '', identity: false, uploadError: '', confirming: false,
+      outcome: null, fileHash: '', effDate: '', scheduleSetId: '', identity: false, uploadError: '', confirming: false,
       files: [], problems: [], skipped: 0, reviewId: null, bulkChecking: false, bulkSubmitting: false,
     });
     itemsRef.current = [];
@@ -447,6 +453,9 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     });
   };
   const setEffDate = (date: string) => setEffDateState(date);
+  // The fingerprint and the appointment checks are of the chosen tab, so a new choice needs a new check.
+  const setScheduleSetId = (id: string) => { setScheduleSetIdState(id); setReport(null); };
+  const tabChoice = () => (kind === 'single' && scheduleSetId ? { scheduleSetId } : {});
 
   // ── single: server re-check ──
   const check = async () => {
@@ -455,7 +464,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     try {
       const res = await authFetch(`${API}/api/schedule-import/validate`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ facultyId, classes, consultationHours: hours, metadata: parsed?.metadata, workload: parsed?.workload, identityConfirmed: identity }),
+        body: JSON.stringify({ facultyId, classes, consultationHours: hours, metadata: parsed?.metadata, workload: parsed?.workload, identityConfirmed: identity, ...tabChoice() }),
       });
       const data = await res.json();
       if (generation !== draftGenerationRef.current) return;
@@ -473,7 +482,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       const res = await authFetch(`${API}/api/schedule-import/confirm`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ facultyId, classes, consultationHours: hours, metadata: parsed?.metadata, workload: parsed?.workload, identityConfirmed: identity,
-            effectivityDate: effDate, scheduleFingerprint: report?.scheduleFingerprint, fileHash }),
+            effectivityDate: effDate, scheduleFingerprint: report?.scheduleFingerprint, fileHash, ...tabChoice() }),
       });
       const data = await res.json().catch(() => ({}));
       if (generation !== draftGenerationRef.current) return;
@@ -485,7 +494,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       if (kind === 'bulk' && reviewId) {
         patch(reviewId, { importState: data.status === 'ACTIVE' ? 'imported' : 'scheduled', reviewDraft: undefined });
       }
-      setOutcome({ status: data.status, effectivityDate: data.effectivityDate, counts: data.counts });
+      setOutcome({ status: data.status, effectivityDate: data.effectivityDate, counts: data.counts, scheduleName: data.scheduleName || null });
       callbacksRef.current.onDone?.(data.status);
       if (data.status === 'ACTIVE') callbacksRef.current.onApplied?.();
     } catch (error) { if (generation === draftGenerationRef.current) toast({ title: 'Could not reach the server', description: friendlyError(error, 'Could not reach the server.'), status: 'error', duration: 4000 }); }
@@ -890,7 +899,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
   const value = useMemo(() => ({
     state: {
       active, kind, mode, facultyId, facultyName, facultyList, minimized, pendingOpen,
-      parsed, classes, hours, report, busy, reading, nextId, outcome, effDate, identity, uploadError, confirming,
+      parsed, classes, hours, report, busy, reading, nextId, outcome, effDate, scheduleSetId, identity, uploadError, confirming,
       files, problems, skipped, reviewId, fileHash, bulkChecking, bulkSubmitting,
     },
     actions: {
@@ -898,13 +907,13 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       uploadPdf, loadFile, check, confirm,
       editClass, editHour, addClass, addHour, removeRow,
       notifyApplied,
-      setIdentity, setFileOwnership, setEffDate, resetDraft,
+      setIdentity, setFileOwnership, setEffDate, setScheduleSetId, resetDraft,
       setReviewId,
       openReview, backToList, closeReview,
       addFiles, assignFaculty, setFileImportAgain, retryFile, removeFile, resetBulk,
       prepareBulkSubmit, submitBulk,
     },
-  }), [active, kind, mode, facultyId, facultyName, facultyList, minimized, pendingOpen, parsed, classes, hours, report, busy, reading, nextId, outcome, fileHash, effDate, identity, uploadError, confirming, files, problems, skipped, reviewId, bulkChecking, bulkSubmitting, begin, minimize, restore, clear, uploadPdf, loadFile, check, confirm, editClass, editHour, addClass, addHour, removeRow, setIdentity, setFileOwnership, setEffDate, resetDraft, setReviewId, openReview, backToList, closeReview, addFiles, assignFaculty, setFileImportAgain, retryFile, removeFile, resetBulk, prepareBulkSubmit, submitBulk]);
+  }), [active, kind, mode, facultyId, facultyName, facultyList, minimized, pendingOpen, parsed, classes, hours, report, busy, reading, nextId, outcome, fileHash, effDate, scheduleSetId, identity, uploadError, confirming, files, problems, skipped, reviewId, bulkChecking, bulkSubmitting, begin, minimize, restore, clear, uploadPdf, loadFile, check, confirm, editClass, editHour, addClass, addHour, removeRow, setIdentity, setFileOwnership, setEffDate, setScheduleSetId, resetDraft, setReviewId, openReview, backToList, closeReview, addFiles, assignFaculty, setFileImportAgain, retryFile, removeFile, resetBulk, prepareBulkSubmit, submitBulk]);
 
   return (
     <ImportSessionContext.Provider value={value}>{children}</ImportSessionContext.Provider>
