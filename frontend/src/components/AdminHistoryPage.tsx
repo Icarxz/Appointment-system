@@ -6,8 +6,14 @@ import {
 } from '@chakra-ui/react';
 import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
+import ExportBar from './ExportBar';
+import HistoryToolbar from './HistoryToolbar';
 import { authFetch } from './authFetch';
 import { friendlyError } from '../utils/friendlyError';
+import { newPeriod, periodRange } from '../utils/periods.ts';
+import type { Period } from '../utils/periods.ts';
+import { useTermCalendar } from '../utils/useTermCalendar.ts';
+import { fetchAllPages } from '../utils/fetchAllPages.ts';
 
 interface Term {
   _id: string;
@@ -50,6 +56,7 @@ const GROUPS = [
   { value: 'APPOINTMENT', label: 'Appointment' },
 ] as const;
 const emptyDraft: TermDraft = { academicYear: '', name: '', startDate: '', endDate: '' };
+const PRINT_PAGE_LIMIT = 10; // 10 pages of 200 = 2000 activity rows in one printout
 const roleLabel = (role: string) => role ? role.charAt(0) + role.slice(1).toLowerCase() : 'Unknown';
 const manilaTimestamp = (value: string) => new Date(value).toLocaleString(undefined, {
   timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short',
@@ -90,7 +97,7 @@ export default function AdminHistoryPage() {
   const [terms, setTerms] = useState<Term[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [termsLoading, setTermsLoading] = useState(true);
-  const [exporting, setExporting] = useState(false);
+  const [printRows, setPrintRows] = useState<{ items: ActivityRow[]; truncated: boolean }>({ items: [], truncated: false });
   const [savingTerm, setSavingTerm] = useState(false);
   const [error, setError] = useState('');
   const [termMessage, setTermMessage] = useState('');
@@ -98,8 +105,11 @@ export default function AdminHistoryPage() {
   const [editingTermId, setEditingTermId] = useState<string | null>(null);
   const [draft, setDraft] = useState<TermDraft>(emptyDraft);
   const [confirmConfig, setConfirmConfig] = useState<ConfirmConfig | null>(null);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const { calendar, failed: calendarFailed } = useTermCalendar();
+  const [period, setPeriod] = useState<Period>(() => newPeriod('all'));
+  const range = periodRange(period, calendar);
+  const { from, to } = range;
+  const waitingForSemesters = period.kind === 'semester' && !calendar.length;
   const [group, setGroup] = useState('');
   const [actor, setActor] = useState('');
   const [subject, setSubject] = useState('');
@@ -143,6 +153,7 @@ export default function AdminHistoryPage() {
   }, []);
 
   useEffect(() => {
+    if (waitingForSemesters) return;
     let active = true;
     const params = new URLSearchParams({ page: String(page), limit: '50' });
     if (from) params.set('from', from);
@@ -167,7 +178,7 @@ export default function AdminHistoryPage() {
       })
       .finally(() => { if (active) setActivityLoading(false); });
     return () => { active = false; };
-  }, [from, to, group, actor, subject, textSearch, page]);
+  }, [from, to, group, actor, subject, textSearch, page, waitingForSemesters]);
 
   const termGroups = useMemo(() => {
     const year = Number(new Intl.DateTimeFormat('en', { timeZone: 'Asia/Manila', year: 'numeric' }).format(new Date()));
@@ -206,22 +217,23 @@ export default function AdminHistoryPage() {
     change();
   };
 
-  const exportCsv = async () => {
-    setExporting(true);
-    setError('');
+  // The printout lists every row that matches, not just the page on screen.
+  const loadPrintRows = async () => {
     try {
-      const response = await authFetch(`${API}/api/history/activity/export.csv?${buildFilters()}`);
-      if (!response.ok) throw new Error();
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'activity-history.csv';
-      link.click();
-      URL.revokeObjectURL(url);
+      const result = await fetchAllPages<ActivityRow>(async (n) => {
+        const params = buildFilters();
+        params.set('page', String(n));
+        params.set('limit', '200');
+        const response = await authFetch(`${API}/api/history/activity?${params}`);
+        if (!response.ok) throw new Error();
+        const data = await response.json() as ActivityResponse;
+        return { items: data.rows, pages: data.pages };
+      }, PRINT_PAGE_LIMIT);
+      setPrintRows(result);
+      return true;
     } catch (requestError) {
-      setError(friendlyError(requestError, 'Could not export system activity. Please try again.'));
-    } finally {
-      setExporting(false);
+      setError(friendlyError(requestError, 'Could not prepare the printout. Please try again.'));
+      return false;
     }
   };
 
@@ -295,10 +307,31 @@ export default function AdminHistoryPage() {
 
       {activeTab === 'activity' && (
         <VStack align="stretch" spacing={4}>
+          <Box id="printable-report" className="print-only">
+            <Heading size="md">System activity</Heading>
+            <Text fontSize="sm" mb={1}>{range.label}{group ? ` · ${GROUPS.find((item) => item.value === group)?.label}` : ''}{actor.trim() ? ` · actor: ${actor.trim()}` : ''}{subject.trim() ? ` · subject: ${subject.trim()}` : ''}{textSearch.trim() ? ` · "${textSearch.trim()}"` : ''}</Text>
+            <Text fontSize="xs" mb={3}>Printed {manilaTimestamp(new Date().toISOString())}</Text>
+            {printRows.truncated && <Text fontSize="sm" mb={2}>Only the first {printRows.items.length} rows are printed. Download the CSV for the full list.</Text>}
+            {printRows.items.length ? (
+              <Table size="sm">
+                <Thead><Tr><Th>Time</Th><Th>Actor</Th><Th>Action</Th><Th>Subject</Th></Tr></Thead>
+                <Tbody>
+                  {printRows.items.map((row, index) => (
+                    <Tr key={`${row.time}-${row.eventType}-${index}`}>
+                      <Td whiteSpace="nowrap">{manilaTimestamp(row.time)}</Td>
+                      <Td>{row.actorName} ({roleLabel(row.actorRole)})</Td>
+                      <Td whiteSpace="normal">{row.description}</Td>
+                      <Td>{row.subjectName}</Td>
+                    </Tr>
+                  ))}
+                </Tbody>
+              </Table>
+            ) : <Text>No activity matches these filters.</Text>}
+          </Box>
           <HistoryPanel>
-            <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} spacing={3}>
-              <FormControl><FormLabel fontSize="sm">From</FormLabel><Input aria-label="Activity from date" type="date" value={from} onChange={(event) => changeActivityFilter(() => setFrom(event.target.value))} /></FormControl>
-              <FormControl><FormLabel fontSize="sm">To</FormLabel><Input aria-label="Activity to date" type="date" value={to} onChange={(event) => changeActivityFilter(() => setTo(event.target.value))} /></FormControl>
+            <HistoryToolbar period={period} onChange={(next) => changeActivityFilter(() => setPeriod(next))} calendar={calendar}
+              calendarFailed={calendarFailed} dateBasis="Activity is filtered by the day it happened." />
+            <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} spacing={3} mt={4}>
               <FormControl><FormLabel fontSize="sm">Actor</FormLabel><Input placeholder="Name, email or System" value={actor} onChange={(event) => changeActivityFilter(() => setActor(event.target.value))} /></FormControl>
               <FormControl><FormLabel fontSize="sm">Subject user</FormLabel><Input placeholder="Name, email or ID" value={subject} onChange={(event) => changeActivityFilter(() => setSubject(event.target.value))} /></FormControl>
               <FormControl><FormLabel fontSize="sm">Text search</FormLabel><Input placeholder="Search activity" value={textSearch} onChange={(event) => changeActivityFilter(() => setTextSearch(event.target.value))} /></FormControl>
@@ -310,7 +343,7 @@ export default function AdminHistoryPage() {
                     aria-pressed={group === item.value} onClick={() => changeActivityFilter(() => setGroup(item.value))}>{item.label}</Button>
                 ))}
               </HStack>
-              <Button size="sm" colorScheme="blue" variant="outline" onClick={exportCsv} isLoading={exporting}>Export CSV</Button>
+              <ExportBar csvPath={`/api/history/activity/export.csv?${buildFilters()}`} fileBase="activity-history" beforePrint={loadPrintRows} />
             </Flex>
             <Text fontSize="sm" color={cardMuted} mt={3}>{activity?.total || 0} activity records</Text>
           </HistoryPanel>

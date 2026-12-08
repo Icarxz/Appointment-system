@@ -9,7 +9,7 @@ const { loadDatedSchedule } = require('../utils/scheduleResolver');
 const { weekPattern } = require('../utils/tabReads');
 const ScheduleImport = require('../models/ScheduleImport');
 const StatusHistory = require('../models/StatusHistory');
-const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv } = require('../utils/personalHistory');
+const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory } = require('../utils/personalHistory');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
 const { ACTIVITY_GROUPS, presentEvent } = require('../utils/eventGroups');
@@ -242,10 +242,12 @@ router.get('/me', requireAuth(ALL_ROLES), async (req, res) => {
 
 router.get('/me/export.csv', requireAuth(ALL_ROLES), async (req, res) => {
   try {
+    const dates = parseDateRange(req.query);
+    if (dates.error) return res.status(400).json({ error: dates.error });
     const history = await loadPersonalHistory(req.user.userId);
     if (!history) return res.status(404).json({ error: 'User not found.' });
     res.setHeader('Content-Disposition', 'attachment; filename="my-history.csv"');
-    res.type('text/csv; charset=utf-8').send(personalHistoryCsv(history));
+    res.type('text/csv; charset=utf-8').send(personalHistoryCsv(filterPersonalHistory(history, dates)));
   } catch (error) {
     console.error('Personal history export failed:', error.message);
     res.status(500).json({ error: 'Could not export your history.' });
