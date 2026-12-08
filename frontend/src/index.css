@@ -52,21 +52,38 @@
 
 @media print {
   body * { visibility: hidden; }
-  #printable-log, #printable-log * { visibility: visible; }
-  #printable-log { position: absolute; left: 0; top: 0; width: 100%; }
   .no-print { display: none !important; }
   @page { size: A4 landscape; margin: 6mm; }
 
-  /* The official 15-row consultation form is intentionally compact so it fits on one landscape page. */
+  /* Weekly consultation forms (ConsultationFormsDialog sets body.printing-forms while printing).
+     #printable-log sits directly in <body>; everything else is left out, so the forms flow one per page.
+     Only while printing-forms is set, so the forms never print under an analytics report. */
+  body.printing-forms > :not(#printable-log) { display: none !important; }
+  body.printing-forms #printable-log,
+  body.printing-forms #printable-log * { visibility: visible; }
   #printable-log {
     box-sizing: border-box !important;
     width: 100% !important;
     padding: 0 !important;
     margin: 0 !important;
   }
+  /* No page margin on the forms: the browser then has no room for its date / web address header and
+     footer, and the form keeps its own 6 mm edge. */
+  @page consultation-form { size: A4 landscape; margin: 0; }
+
+  /* The official 15-row consultation form is intentionally compact so it fits on one landscape page. */
   .consultation-print-form {
+    page: consultation-form;
+    box-sizing: border-box !important;
+    padding: 6mm !important;
+    break-after: page;
+    page-break-after: always;
     font-size: 10px !important;
     line-height: 1.18 !important;
+  }
+  .consultation-print-form:last-child {
+    break-after: auto;
+    page-break-after: auto;
   }
   .consultation-print-heading {
     margin-bottom: 8px !important;
@@ -94,6 +111,13 @@
     white-space: normal !important;
     overflow-wrap: anywhere !important;
     border: 1px solid #000 !important;
+  }
+  /* Header text in black on no fill: browsers skip background colours when printing by default,
+     so white text on a grey fill printed as white on white. */
+  .consultation-print-table thead,
+  .consultation-print-table th {
+    background: none !important;
+    color: #000 !important;
   }
   .consultation-print-table th {
     height: 28px !important;

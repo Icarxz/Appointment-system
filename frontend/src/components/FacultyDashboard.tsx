@@ -26,7 +26,7 @@ import PageTitle from './PageTitle';
 import type { IconName } from './NavIcon';
 import RequestList from './RequestList';
 import ConfirmAction from './ConfirmAction';
-import ConsultationPrintForm, { printConsultationForm } from './ConsultationPrintForm';
+import ConsultationFormsDialog from './ConsultationFormsDialog';
 import type { ConfirmConfig } from './ConfirmAction';
 import { PAGE_PAD, useNavPalette } from '../utils/uiTokens';
 import { visibleDays } from '../utils/daySettings';
@@ -350,6 +350,8 @@ const saveConsultLogChanges = async (apt: any) => {
   const [logSort, setLogSort] = useState<'desc' | 'asc'>('desc'); // order of the day groups
   const [logDay, setLogDay] = useState(''); // one chosen day ("YYYY-MM-DD"): the day requested for pending rows, the day saved for saved rows
   const logFiltersActive = !!(logSearch || logGender || logProgram || logYear || logSection || logDay || logSort !== 'desc');
+  const logNarrowed = !!(logSearch || logGender || logProgram || logYear || logSection || logDay); // filters that leave rows out (sorting does not)
+  const [formsOpen, setFormsOpen] = useState(false);
   const clearLogFilters = () => { setLogSearch(''); setLogGender(''); setLogProgram(''); setLogYear(''); setLogSection(''); setLogDay(''); setLogSort('desc'); };
   const matchesLogFilters = (apt: any) => {
     const section = apt.studentSection || '';
@@ -1406,7 +1408,7 @@ const saveConsultLogChanges = async (apt: any) => {
               <Text color={mutedText} fontSize="sm">
                 Enter and update consultation details in the tables below. The official form is prepared only when you print or save as PDF.
               </Text>
-              <ChakraButton size="sm" colorScheme="blue" onClick={printConsultationForm}>
+              <ChakraButton size="sm" colorScheme="blue" onClick={() => setFormsOpen(true)}>
                 Print / Save as PDF
               </ChakraButton>
             </Flex>
@@ -1611,7 +1613,9 @@ const saveConsultLogChanges = async (apt: any) => {
               </TabPanels>
             </Tabs>
 
-            <ConsultationPrintForm facultyName={userName || ''} entries={consultLog} />
+            {/* Only the saved consultations that match the filters above go on the forms. */}
+            <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} facultyName={userName || ''} entries={savedLog}
+              note={logNarrowed ? 'Only saved consultations that match the filters on this page are included.' : ''} />
           </Box>
         )}
     </Frame>
