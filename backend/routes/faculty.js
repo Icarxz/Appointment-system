@@ -24,6 +24,7 @@ const {
   hasOffer, isOfferOpen, currentStart, withHeldOffers, planOffer, needsOffer, offerNotice, acceptedNotice, declinedNotice,
   declineReason, OFFER_STATUS,
 } = require('../utils/offers');
+const { requestsToTell, sameTimeNotice } = require('../utils/sameTimeNotice');
 const { validateClassBlock } = require('../utils/classBlock');
 const FacultySemester = require('../models/FacultySemester');
 const {
@@ -188,6 +189,24 @@ async function ownRequest(req) {
   const me = await User.findById(req.user.userId).select('name');
   return me && me.name === apt.studentName ? apt : null;
 }
+// Doc 5 F3 (owner decision A): after an approval, tell every other Pending request that overlaps that time, right away.
+// Their requests stay Pending. Each one gets a History event (done by the system, with the approval that caused it).
+// A failed notice is logged and never undoes the approval.
+async function tellSameTime(approved) {
+  try {
+    const others = await Appointment.find({ facultyId: approved.facultyId, date: approved.date, status: 'PENDING', _id: { $ne: approved._id } }).lean();
+    const notice = sameTimeNotice(approved);
+    for (const p of requestsToTell(approved, others)) {
+      await appendAppointmentHistory(p, 'APPOINTMENT_TIME_TAKEN_NOTICE', {
+        actorRole: 'SYSTEM',
+        details: { approvedAppointmentId: approved._id, approvedTime: approved.time, approvedDuration: Number(approved.duration) || 60 },
+      });
+      await notify(await resolveStudentId(p), { type: 'APPOINTMENT_UPDATE', ...notice, appointmentId: p._id });
+    }
+  } catch (error) {
+    console.error('Same-time notice error:', error.message);
+  }
+}
 const NO_OFFER = (apt) => (apt.status === 'PENDING' && hasOffer(apt) ? 'The time to answer this offer has passed.' : 'There is no offered time waiting for your answer.');
 
 // PUT ROUTE: Approve or Reject an Appointment
@@ -297,6 +316,9 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
           appointmentId: targetApt._id,
         });
       }
+      // Doc 5 F3: the others who asked for this time hear right away. A student joining an approved group takes a time
+      // that was already taken (and announced) when the group's first student was approved, so nobody is told again.
+      if (status === 'APPROVED' && !groupStarter) await tellSameTime(targetApt);
     }
 
     res.json(targetApt);
@@ -396,6 +418,7 @@ router.post('/appointment/:id/offer/accept', requireAuth(['STUDENT']), async (re
     if (!saved) return res.status(409).json({ error: CHANGED_MESSAGE });
     await appendAppointmentHistory(saved, 'APPOINTMENT_STATUS_CHANGED', { ...appendActor(req), details: { fromStatus: 'PENDING', toStatus: 'APPROVED', offerAccepted: true } });
     await notify(saved.facultyId, { type: 'APPOINTMENT_UPDATE', ...acceptedNotice(apt), appointmentId: saved._id });
+    await tellSameTime(saved); // Doc 5 F3: an accepted offer is an approval too
     res.json(saved);
   } catch (error) {
     console.error('Accept offer error:', error.message);

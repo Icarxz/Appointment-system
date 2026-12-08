@@ -35,6 +35,8 @@ test('distinguishes system appointment outcomes from people actions', () => {
   assert.equal(describeEvent({ eventType: 'APPOINTMENT_STATUS_CHANGED', actorRole: 'STUDENT', details: { toStatus: 'APPROVED', offerAccepted: true } }), 'The student accepted the offered time. Appointment approved.');
   assert.equal(describeEvent({ eventType: 'APPOINTMENT_TIME_OFFERED', actorRole: 'FACULTY', details: {} }), 'A different time was offered to the student.');
   assert.equal(describeEvent({ eventType: 'APPOINTMENT_OFFER_WITHDRAWN', actorRole: 'SYSTEM', details: {} }), 'The offered time was withdrawn because it is no longer free.');
+  // Doc 5 F3
+  assert.equal(describeEvent({ eventType: 'APPOINTMENT_TIME_TAKEN_NOTICE', actorRole: 'SYSTEM', details: {} }), "The student was told that another student's request for this time was approved. The request is still waiting.");
 });
 
 test('describes schedule and notice actions', () => {
