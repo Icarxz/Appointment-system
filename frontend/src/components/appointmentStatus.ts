@@ -7,6 +7,8 @@ const LABELS: Record<string, string> = {
   'CANCELLED BY STUDENT': 'Cancelled by Student',
   'CANCELLED BY FACULTY': 'Cancelled by Faculty',
   'CANCELLED (FACULTY ON LEAVE)': 'Cancelled (Faculty on Leave)',
+  'CANCELLED BY ADMIN': 'Cancelled by Admin', // Doc 5: closed by the Admin; counted against neither side
+  'OFFER DECLINED': 'Offer declined',         // Doc 5: the student declined a different time the faculty offered
   'MISSED (STUDENT)': 'Missed by Student',
   'MISSED (FACULTY)': 'Missed by Faculty',
 };
@@ -147,6 +149,9 @@ export const reasonLine = (apt: { status: string; cancelReason?: string; missRea
   const s = apt.status;
   if (role === 'STUDENT' && apt.cancelReason && (s === 'REJECTED' || s === 'CANCELLED BY FACULTY' || s === 'CANCELLED (FACULTY ON LEAVE)')) return `Reason from professor: ${apt.cancelReason}`;
   if (role === 'FACULTY' && apt.cancelReason && s === 'CANCELLED BY STUDENT') return `Reason from student: ${apt.cancelReason}`;
+  // Doc 5: both sides see why these were closed.
+  if (apt.cancelReason && s === 'CANCELLED BY ADMIN') return `Reason from the Admin: ${apt.cancelReason}`;
+  if (apt.cancelReason && s === 'OFFER DECLINED') return `Reason: ${apt.cancelReason}`;
   if (apt.missReason && s === 'MISSED (STUDENT)' && role === 'STUDENT') return `Reason from professor: ${apt.missReason}`;
   if (apt.missReason && s === 'MISSED (FACULTY)') {
     if (apt.missedBy === 'SYSTEM') return `Reason: ${apt.missReason}`;

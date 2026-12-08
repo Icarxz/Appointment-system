@@ -19,6 +19,8 @@ interface ReportData {
   outcomes: {
     requests: number; pending: number; submitted: number; other: number; completed: number; upcoming: number; declined: number; expired: number; missedStudent: number; missedFaculty: number;
     cancelledStudent: number; cancelledFaculty: number;
+    /** Doc 5: closed without either side being at fault (missing from older servers). */
+    offerDeclined?: number; cancelledAdmin?: number;
   };
   weekly: LV[];
   weeklyCreated: LV[];
@@ -46,7 +48,7 @@ const TILE_COLUMNS = 'minmax(0, 1fr)';
 const pctText = (n: number | null) => (n === null ? '—' : `${n}%`);
 const trend = (w: Window) => `${w.last4} in last 4 wks · ${w.prev4} before`; // same wording as the faculty analytics
 const ROLE_NAMES: Record<string, string> = { STUDENT: 'Students', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admins' };
-const OUTCOME_COLORS = { completed: '#16a34a', upcoming: '#2563eb', declined: '#dc2626', expired: '#ca8a04', missedStudent: '#f08a3c', missedFaculty: '#e11d48', cancelledStudent: '#94a3b8', cancelledFaculty: '#64748b' };
+const OUTCOME_COLORS = { completed: '#16a34a', upcoming: '#2563eb', declined: '#dc2626', expired: '#ca8a04', missedStudent: '#f08a3c', missedFaculty: '#e11d48', cancelledStudent: '#94a3b8', cancelledFaculty: '#64748b', offerDeclined: '#a78bfa', cancelledAdmin: '#475569' };
 
 // The Reports & Analytics page shared by Admin and Dean. Admin also gets an "Account health" tab.
 export default function AnalyticsReport() {
@@ -141,6 +143,8 @@ export default function AnalyticsReport() {
             { label: 'Expired (no response)', value: o.expired, color: OUTCOME_COLORS.expired },
             { label: 'Missed', value: o.missedStudent + o.missedFaculty, color: OUTCOME_COLORS.missedStudent },
             { label: 'Cancelled', value: o.cancelledStudent + o.cancelledFaculty, color: OUTCOME_COLORS.cancelledFaculty },
+            ...((o.offerDeclined || 0) > 0 ? [{ label: 'Offer declined', value: o.offerDeclined || 0, color: OUTCOME_COLORS.offerDeclined }] : []),
+            ...((o.cancelledAdmin || 0) > 0 ? [{ label: 'Cancelled by Admin', value: o.cancelledAdmin || 0, color: OUTCOME_COLORS.cancelledAdmin }] : []),
             ...(o.other > 0 ? [{ label: 'Other / older status', value: o.other, color: '#a1a1aa' }] : []),
           ]} />
         </ChartCard>

@@ -11,6 +11,8 @@ const STATUS = {
   CANCELLED_STUDENT: 'CANCELLED BY STUDENT',
   CANCELLED_FACULTY: 'CANCELLED BY FACULTY',
   CANCELLED_LEAVE: 'CANCELLED (FACULTY ON LEAVE)',
+  CANCELLED_ADMIN: 'CANCELLED BY ADMIN', // Doc 5: counted against neither side
+  OFFER_DECLINED: 'OFFER DECLINED',      // Doc 5: counted against neither side
   MISSED_STUDENT: 'MISSED (STUDENT)',
   MISSED_FACULTY: 'MISSED (FACULTY)',
 };
@@ -18,8 +20,8 @@ const STATUS = {
 // rows: [{ _id: '<raw status>', count }]  ->  full breakdown of what happened to appointments
 function summarizeOutcomes(rows) {
   const o = {
-    total: 0, pending: 0, approved: 0, completed: 0, rejected: 0, other: 0,
-    cancelled: { total: 0, byStudent: 0, byFaculty: 0, onLeave: 0 },
+    total: 0, pending: 0, approved: 0, completed: 0, rejected: 0, offerDeclined: 0, other: 0,
+    cancelled: { total: 0, byStudent: 0, byFaculty: 0, byAdmin: 0, onLeave: 0 },
     missed: { total: 0, student: 0, faculty: 0 },
   };
   rows.forEach(({ _id: s, count: n }) => {
@@ -30,6 +32,8 @@ function summarizeOutcomes(rows) {
     else if (s === 'REJECTED') o.rejected += n;
     else if (s === STATUS.CANCELLED_STUDENT) { o.cancelled.byStudent += n; o.cancelled.total += n; }
     else if (s === STATUS.CANCELLED_FACULTY) { o.cancelled.byFaculty += n; o.cancelled.total += n; }
+    else if (s === STATUS.CANCELLED_ADMIN) { o.cancelled.byAdmin += n; o.cancelled.total += n; }
+    else if (s === STATUS.OFFER_DECLINED) o.offerDeclined += n;
     else if (typeof s === 'string' && s.startsWith('CANCELLED')) { o.cancelled.onLeave += n; o.cancelled.total += n; } // leave + any older variant
     else if (s === STATUS.MISSED_STUDENT) { o.missed.student += n; o.missed.total += n; }
     else if (s === STATUS.MISSED_FACULTY) { o.missed.faculty += n; o.missed.total += n; }

@@ -132,3 +132,28 @@ test('weeklyCreatedSeries groups by the day the request was submitted in Manila 
   const scheduled = weeklySeries(rows, '2026-11-12');
   assert.equal(scheduled[scheduled.length - 1].value, 1);   // only the completed one is dated this week and counted
 });
+
+test('Doc 5: Offer declined and Cancelled by Admin are their own buckets, counted against neither side', () => {
+  const { outcomeCounts, buildStudentOutcomeRows, buildFacultyOutcomeRows, buildSharedReport } = require('./reportMetrics');
+  const { COUNTED_STATUSES } = require('./weeklyLimit');
+  const base = { facultyId: 'F1', studentId: 'S1', studentName: 'Ana', date: '2026-12-01', time: '09:00' };
+  const rows = [
+    { ...base, status: 'COMPLETED' }, { ...base, status: 'MISSED (STUDENT)' },
+    { ...base, status: 'OFFER DECLINED' }, { ...base, status: 'CANCELLED BY ADMIN' }, { ...base, status: 'CANCELLED BY ADMIN' },
+  ];
+  const c = outcomeCounts(rows);
+  assert.equal(c.offerDeclined, 1);
+  assert.equal(c.cancelledAdmin, 2);
+  assert.equal(c.other, 0);                          // not shown as an unknown status
+  assert.equal(c.cancelledStudent + c.cancelledFaculty, 0);
+  const buckets = c.completed + c.upcoming + c.declined + c.expired + c.missed + c.cancelledStudent + c.cancelledFaculty + c.offerDeclined + c.cancelledAdmin + c.other;
+  assert.equal(buckets, c.requests);
+  assert.equal(c.completionRate, 50);               // rates use completed and missed only
+  const student = buildStudentOutcomeRows(rows)[0];
+  assert.equal(student.cancelledByStudent + student.declined, 0);
+  const faculty = buildFacultyOutcomeRows(rows, [{ _id: 'F1', name: 'Prof' }])[0];
+  assert.equal(faculty.cancelledByFaculty + faculty.declined, 0);
+  const report = buildSharedReport({ appointments: rows, users: [], todayIso: '2026-12-08' });
+  assert.equal(report.drilldown.cancelled.students.length + report.drilldown.cancelled.faculty.length, 0);
+  assert.ok(!COUNTED_STATUSES.includes('OFFER DECLINED') && !COUNTED_STATUSES.includes('CANCELLED BY ADMIN')); // not in the Dean's weekly limit
+});

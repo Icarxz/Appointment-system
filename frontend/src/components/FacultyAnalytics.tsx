@@ -16,7 +16,10 @@ interface Data {
   drilldown: { requests: Drilldown; completed: Drilldown; approved: Drilldown; missed: Drilldown; cancelled: Drilldown };
   outcomes: {
     requests: number; pending: number; other: number; completed: number; upcoming: number; declined: number; expired: number; studentNoShows: number; missedByFaculty: number;
-    cancelledByStudent: number; cancelledByFaculty: number; completionRate: number | null; missedRate: number | null; approvalRate: number | null;
+    cancelledByStudent: number; cancelledByFaculty: number;
+    /** Doc 5: closed without either side being at fault (missing from older servers). */
+    offerDeclined?: number; cancelledByAdmin?: number;
+    completionRate: number | null; missedRate: number | null; approvalRate: number | null;
   };
   weekly: LV[];
   weeklyCreated: LV[];
@@ -39,6 +42,8 @@ const OUTCOME_COLORS = {
   declined: '#DC2626',        // red
   upcoming: '#2563EB',        // blue
   other: '#A1A1AA',           // grey
+  offerDeclined: '#A78BFA',   // light violet (Doc 5)
+  cancelledAdmin: '#475569',  // dark slate (Doc 5)
 } as const;
 
 // A faculty member's own analytics. The server only ever returns the logged-in faculty's data.
@@ -101,6 +106,8 @@ export default function FacultyAnalytics() {
             { label: 'Declined by me', value: o.declined, color: OUTCOME_COLORS.declined },
             { label: 'Expired (no response)', value: o.expired, color: OUTCOME_COLORS.expired },
             { label: 'Upcoming', value: o.upcoming, color: OUTCOME_COLORS.upcoming },
+            ...((o.offerDeclined || 0) > 0 ? [{ label: 'Offer declined', value: o.offerDeclined || 0, color: OUTCOME_COLORS.offerDeclined }] : []),
+            ...((o.cancelledByAdmin || 0) > 0 ? [{ label: 'Cancelled by Admin', value: o.cancelledByAdmin || 0, color: OUTCOME_COLORS.cancelledAdmin }] : []),
             ...(o.other > 0 ? [{ label: 'Other / older status', value: o.other, color: OUTCOME_COLORS.other }] : []),
           ]} />
         </ChartCard>

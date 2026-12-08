@@ -210,7 +210,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const ownId = localStorage.getItem('userId') || '';
-  const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY'])].sort();
+  const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY', 'CANCELLED BY ADMIN', 'OFFER DECLINED'])].sort();
   const scheduleEvents = (personalHistory?.events || []).filter((event) =>
     event.eventType.startsWith('CLASS_SCHEDULE_')
     || event.eventType.includes('CONSULTATION_HOURS')

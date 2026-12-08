@@ -79,6 +79,8 @@ function buildFacultyAnalytics({ appointments, official = [], added = [], todayI
       missedByFaculty: c.missedFaculty,
       cancelledByStudent: c.cancelledStudent,
       cancelledByFaculty: c.cancelledFaculty,
+      offerDeclined: c.offerDeclined,     // Doc 5: counted against neither side
+      cancelledByAdmin: c.cancelledAdmin, // Doc 5: counted against neither side
       completionRate: c.completionRate,
       missedRate: c.missedRate,
       approvalRate,

@@ -28,6 +28,10 @@ const isMissedFaculty = (s) => s === 'MISSED (FACULTY)';
 const isMissed = (s) => isMissedStudent(s) || isMissedFaculty(s);
 const isCancelledStudent = (s) => s === 'CANCELLED BY STUDENT';
 const isCancelledFaculty = (s) => s === 'CANCELLED BY FACULTY' || s === 'CANCELLED (FACULTY ON LEAVE)';
+// Doc 5 (owner decisions F1 and F7): closed without either side being at fault. Reported on their own, never as a
+// student's or faculty member's cancellation, and never in the completion or missed rates.
+const isOfferDeclined = (s) => s === 'OFFER DECLINED';     // the student declined a different time the faculty offered
+const isCancelledAdmin = (s) => s === 'CANCELLED BY ADMIN'; // closed by the Admin (for example when an account is disabled)
 
 const pct = (num, den) => (den ? Math.round((num / den) * 1000) / 10 : null);
 const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
@@ -42,7 +46,8 @@ function parseCohort(text) {
 
 // Every non-pending status the outcome buckets below understand.
 const KNOWN_STATUS = (a) => a.status === 'COMPLETED' || a.status === 'APPROVED' || a.status === 'REJECTED'
-  || isMissed(a.status) || isCancelledStudent(a.status) || isCancelledFaculty(a.status);
+  || isMissed(a.status) || isCancelledStudent(a.status) || isCancelledFaculty(a.status)
+  || isOfferDeclined(a.status) || isCancelledAdmin(a.status);
 
 // All the headline counts for a set of appointments.
 function outcomeCounts(appointments) {
@@ -66,6 +71,8 @@ function outcomeCounts(appointments) {
     missed,
     cancelledStudent: by(isCancelledStudent),
     cancelledFaculty: by(isCancelledFaculty),
+    offerDeclined: by(isOfferDeclined),
+    cancelledAdmin: by(isCancelledAdmin),
     // A status this code does not know (an older or misspelled value) is kept in the totals and shown, not dropped.
     other: appointments.filter((a) => isCounted(a) && !KNOWN_STATUS(a)).length,
     completionRate: pct(completed, completed + missed),
@@ -331,7 +338,7 @@ function buildSharedReport({ appointments, users, hoursRows = [], todayIso, incl
 }
 
 module.exports = {
-  isCounted, isMissed, isMissedStudent, isMissedFaculty, isCancelledStudent, isCancelledFaculty, studentKey, studentName,
+  isCounted, isMissed, isMissedStudent, isMissedFaculty, isCancelledStudent, isCancelledFaculty, isOfferDeclined, isCancelledAdmin, studentKey, studentName,
   STUDENT_APPEAL_REASONS, parseCohort, outcomeCounts, windowCounts, actorList, buildHeatmap,
   buildAppealRows, buildAppealSummary, buildCohortRows, purposeRows, weeklySeries, weeklyCreatedSeries, manilaDateOf, monthlySeries,
   buildFacultyOutcomeRows, buildStudentOutcomeRows, buildGender, buildAccountHealth, buildSharedReport,
