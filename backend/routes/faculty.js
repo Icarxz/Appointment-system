@@ -70,6 +70,23 @@ const { endFromChoice } = require('../utils/statusDuration');
 // Booking / cancellation time limits (appointment date + time are Manila time)
 const { findConflict, conflictMessage } = require('../utils/duplicateRequest');
 const { GROUP_CAP, canJoin, joinOffers, starterOf, seatsTaken } = require('../utils/groupRequest');
+const { groupChangeNotices } = require('../utils/groupNotice');
+
+// Doc 5 Q3: the other approved students of a group consultation are told when someone joins (is approved) or leaves
+// (is cancelled before the start). Never throws: a failed notice must not break the action that caused it.
+const LEAVING_STATUSES = ['CANCELLED BY STUDENT', 'CANCELLED BY FACULTY', 'REJECTED'];
+async function tellGroup(kind, apt) {
+  try {
+    if (!apt || !apt.groupId) return;
+    const members = await Appointment.find({ groupId: apt.groupId }).lean();
+    const when = `${fmtDate(apt.date)} at ${fmtTime(apt.time)}`;
+    for (const n of groupChangeNotices(kind, members, apt, when)) {
+      await notify(await resolveStudentId(n.appointment), { type: 'APPOINTMENT_UPDATE', title: n.title, message: n.message, appointmentId: n.appointment._id });
+    }
+  } catch (err) {
+    console.error('Group notice failed:', err.message);
+  }
+}
 const { minutesUntil } = require('../utils/appointmentTime');
 const { consultableFilter } = require('../utils/consultable');
 const { hoursTotalError } = require('../utils/consultationHoursRule');
@@ -273,6 +290,9 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
         });
       }
     }
+
+    if (status === 'APPROVED' && groupStarter) await tellGroup('JOINED', targetApt);
+    else if (previousStatus === 'APPROVED' && LEAVING_STATUSES.includes(status)) await tellGroup('LEFT', targetApt);
 
     res.json(targetApt);
 
@@ -1281,7 +1301,8 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     await notify(facultyId, {
       type: 'APPOINTMENT_REQUEST',
       title: 'New consultation request',
-      message: `${studentName} (${studentSection}) requested ${fmtDate(date)} at ${fmtTime(time)}. Purpose: ${String(reason).slice(0, 100)}`,
+      // Doc 5 Finding 5: the saved date, time and purpose (a joiner takes the group session's, not the slot first picked).
+      message: `${studentName} (${studentSection}) requested ${fmtDate(newAppointment.date)} at ${fmtTime(newAppointment.time)}${joinStarter ? ' (joining the approved consultation)' : ''}. Purpose: ${String(newAppointment.reason).slice(0, 100)}`,
       appointmentId: newAppointment._id,
     });
 
@@ -2140,6 +2161,7 @@ router.patch('/appointment/:id/cancel', requireAuth(['FACULTY', 'DEAN']), async 
       message: `${faculty ? faculty.name : 'Your instructor'} cancelled your consultation on ${fmtDate(apt.date)} at ${fmtTime(apt.time)}.${reason ? ` Reason: ${reason}` : ''}`,
       appointmentId: apt._id,
     });
+    await tellGroup('LEFT', cancelled);
     res.json({ message: 'Consultation cancelled.', appointment: cancelled });
   } catch (error) {
     res.status(500).json({ error: 'Server error cancelling consultation.' });
@@ -2180,6 +2202,7 @@ router.post('/appointments/bulk-cancel', requireAuth(['STUDENT', 'FACULTY', 'DEA
         const verb = d.newStatus === 'REJECTED' ? 'declined' : 'cancelled';
         await notify(await resolveStudentId(apt), { type: 'APPOINTMENT_UPDATE', title: `Consultation ${verb}`, message: `${me ? me.name : 'Your instructor'} ${verb} your consultation on ${when}. Reason: ${reason}`, appointmentId: apt._id });
       }
+      if (apt.status === 'APPROVED') await tellGroup('LEFT', moved); // an approved member left a group consultation
     }
     res.json({ message: `${cancelled.length} cancelled${skipped.length ? `, ${skipped.length} could not be cancelled` : ''}.`, cancelled, skipped });
   } catch (error) {

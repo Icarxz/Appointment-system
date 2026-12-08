@@ -332,7 +332,7 @@ export default function StudentDashboard() {
     try {
       const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointment`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentName: userName, studentSection, facultyId: selectedFaculty, date: chosenSlot?.date ?? joinInfo?.date, time: chosenSlot?.start ?? joinInfo?.time, reason: aptReason, ...(joinGroupId ? { joinGroupId } : {}) })
+        body: JSON.stringify({ studentName: userName, studentSection, facultyId: selectedFaculty, date: joinInfo?.date ?? chosenSlot?.date, time: joinInfo?.time ?? chosenSlot?.start, reason: aptReason, ...(joinGroupId ? { joinGroupId } : {}) })
       });
 
       // 1. We must parse the JSON to read the custom error message from the backend
