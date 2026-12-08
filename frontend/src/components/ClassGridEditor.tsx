@@ -64,7 +64,6 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
   const dragRef = useRef<DragState | null>(null);
   const suppressClick = useRef(false);
   const [dragNote, setDragNote] = useState('');
-  dragRef.current = drag;
 
   const asInterval = (b: ClassBlock) => ({ id: b._id, dayOfWeek: b.dayOfWeek, startTime: b.startTime, endTime: b.endTime });
 
@@ -102,7 +101,7 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
       const data = await res.json();
       if (!res.ok) throw responseError(res, data.error || 'Could not save the class. Please try again.');
       toast({ title: 'Class moved', description: 'This class changes every week.', status: 'success', duration: 2500 });
-    } catch (e: any) {
+    } catch (e) {
       setBlocks(list => list.map(x => (x._id === id ? original : x))); // snap back
       toast({ title: 'Not saved', description: friendlyError(e, 'Could not save the class. Please try again.'), status: 'error', duration: 7000 });
     }
@@ -110,6 +109,7 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
   }, [blocks, facultyId, toast]);
 
   useEffect(() => {
+    dragRef.current = drag; // the window listeners below read the latest drag through this (set here, not while rendering)
     if (!drag) return;
     const onMove = (ev: PointerEvent) => {
       const d = dragRef.current;
@@ -143,20 +143,32 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
     return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('keydown', onKey); };
   }, [drag, blocks, previewFor, commitMove]);
 
+  const fetchBlocks = useCallback(async (): Promise<ClassBlock[]> => {
+    const res = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${facultyId}`);
+    const data = await res.json();
+    if (!res.ok) throw responseError(res, data.error || 'Could not load the schedule. Please try again.');
+    return Array.isArray(data) ? data : [];
+  }, [facultyId]);
+  const loadFailed = useCallback((e: unknown) => {
+    toast({ title: 'Could not load the schedule', description: friendlyError(e, 'Could not load the schedule. Please try again.'), status: 'error' });
+  }, [toast]);
+
+  // Reload after a save or delete (called from event handlers).
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const res = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${facultyId}`);
-      const data = await res.json();
-      if (!res.ok) throw responseError(res, data.error || 'Could not load the schedule. Please try again.');
-      setBlocks(Array.isArray(data) ? data : []);
-    } catch (e: any) {
-      toast({ title: 'Could not load the schedule', description: friendlyError(e, 'Could not load the schedule. Please try again.'), status: 'error' });
-    }
+    try { setBlocks(await fetchBlocks()); } catch (e) { loadFailed(e); }
     setLoading(false);
-  }, [facultyId, toast]);
+  }, [fetchBlocks, loadFailed]);
 
-  useEffect(() => { load(); }, [load]);
+  // First load. loading starts true; the component is remounted for another faculty member (keyed by id).
+  useEffect(() => {
+    let cancelled = false;
+    fetchBlocks()
+      .then(list => { if (!cancelled) setBlocks(list); })
+      .catch(e => { if (!cancelled) loadFailed(e); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [fetchBlocks, loadFailed]);
 
   const openNew = (day: number, start: number) => {
     setConfirmDelete(false);
@@ -188,7 +200,7 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
       toast({ title: draft.id ? 'Class updated' : 'Class added', status: 'success', duration: 2500 });
       setDraft(null);
       await load();
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: 'Not saved', description: friendlyError(e, 'Could not save the class. Please try again.'), status: 'error', duration: 7000 });
     }
     setSaving(false);
@@ -204,7 +216,7 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
       toast({ title: 'Class removed', status: 'success', duration: 2500 });
       setDraft(null);
       await load();
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: 'Not removed', description: friendlyError(e, 'Could not remove the class. Please try again.'), status: 'error' });
     }
     setSaving(false);
