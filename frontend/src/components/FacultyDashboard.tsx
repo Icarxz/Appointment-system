@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { formatDate } from './dateUtils';
 import NoticeCalendarPicker from './NoticeCalendarPicker';
 import type { PickedWhen } from './NoticeCalendarPicker';
@@ -34,7 +34,7 @@ import { friendlyError, responseError } from '../utils/friendlyError';
 import ExportBar from './ExportBar';
 import SearchableSelect from './SearchableSelect';
 import { useImportSession } from '../context/ImportSessionContextCore';
-import ClassGridEditor from './ClassGridEditor';
+import ScheduleEditor from './ScheduleEditor';
 import { cohortConfig } from '../data/cohortConfig';
 import { dayHeading, groupByDay, manilaDay } from '../utils/logDays';
 import { GENDER_OPTIONS, matchesGender, parseCohort, GenderBadge, PersonCell, FilterField, FilterPanel } from './PeopleUi';
@@ -69,8 +69,6 @@ interface ScheduleEvent {
 
 // Up to seven columns, Monday first (utils/daySettings.ts decides which show). The server stores Sunday as 0 and Monday to Saturday as 1-6.
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-// Consultation hours are Monday to Friday only, so the pickers offer five days (values 1-5).
-const CONSULT_DAY_LABELS = DAY_LABELS.slice(0, 5);
 // Stored day (0 = Sunday ... 6 = Saturday) -> column on screen (0 = Monday ... 6 = Sunday)
 const columnOfStoredDay = (d: number) => (d + 6) % 7;
 const timeToMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
@@ -178,7 +176,8 @@ function getEventPos(event: ScheduleEvent): { top: number; height: number } {
 
 // The Dean's own consultation pages are these same pages, shown inside the Dean's portal: pass `embeddedPage` and the
 // component draws only that page (no menu, no welcome header). The Dean cannot import a schedule PDF yet (needs the adviser), so
-// `canImportSchedule` is false for him. His hours may total 30 minutes to 4 hours (utils/consultationHoursRule.js on the server).
+// `canImportSchedule` is false for the Dean. The Dean's hours must total exactly 4 hours a week, like full-time faculty
+// (Doc 3 Q1, utils/consultationHoursRule.js on the server).
 const EmbeddedFrame = ({ children }: { children?: React.ReactNode } & Record<string, unknown>) => <>{children}</>;
 
 interface FacultyDashboardProps { embeddedPage?: Page; role?: 'FACULTY' | 'DEAN'; canImportSchedule?: boolean }
@@ -206,6 +205,14 @@ export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canIm
   useEffect(() => { if (credentialReviewRequired) closeApt(); }, [credentialReviewRequired, closeApt]);
   const [weekOffset, setWeekOffset] = useState(0);
   const [scheduleTab, setScheduleTab] = useState<'view' | 'edit'>('view'); // Master Schedule: weekly view or Edit Schedule
+  // Doc 2: consultation hours are edited in Master Schedule > Edit Schedule now. The old "hours" page (a saved page
+  // choice, an old notification link, the Dean's old menu item) opens the editor instead.
+  useEffect(() => {
+    if (activePage === 'hours') { setActivePage('schedule'); setScheduleTab(canImportSchedule ? 'edit' : 'view'); }
+  }, [activePage, setActivePage, canImportSchedule]);
+  // Pending (unsaved) changes in the editor: leaving it asks first. Closing the tab is handled inside the editor.
+  const [editorDirty, setEditorDirty] = useState(false);
+  const leaveEditorOk = () => !editorDirty || window.confirm('You have unsaved schedule changes. Leave without saving them?');
   const [showWeekend, setShowWeekend] = useState(false); // display preference: reveal empty Saturday / Sunday columns
   // Phones open on one day at a time; the 7-column week grid needs a wider screen.
   const [viewMode,   setViewMode]   = useState<ViewMode>(() => (typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week"));
@@ -239,38 +246,16 @@ export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canIm
   const [noteModal, setNoteModal] = useState<{ date: string; startTime: string; endTime: string; text: string; editingId: string | null } | null>(null);
   const [isSavingNote, setIsSavingNote] = useState(false);
 
-  const [consultBlocks, setConsultBlocks] = useState<{dayOfWeek: number, startTime: string, endTime: string}[]>([]);
-  // Load the faculty's already-saved consultation-hour blocks into the editor once,
-  // so "Fixed Consultation Hours" doesn't start blank (0.0/4.0) when 4 hours are
-  // already committed and visible on the Master Schedule.
-  const hasSyncedConsultBlocksRef = useRef(false);
+  // Added (extra weekly) consultation hours, read only here: the notice date picker shows them. They are edited in
+  // Master Schedule > Edit Schedule (ScheduleEditor.tsx).
+  const [addedHours, setAddedHours] = useState<any[]>([]);
   useEffect(() => {
-    if (myConsultHours.length > 0 && !hasSyncedConsultBlocksRef.current) {
-      setConsultBlocks(myConsultHours.map((b: any) => ({
-        dayOfWeek: b.dayOfWeek,
-        startTime: b.startTime,
-        endTime: b.endTime,
-      })));
-      hasSyncedConsultBlocksRef.current = true;
-    }
-  }, [myConsultHours]);
-
-  const totalMinutes = consultBlocks.reduce((sum, b) => {
-    if (!b.startTime || !b.endTime) return sum;
-    const [sh, sm] = b.startTime.split(':').map(Number);
-    const [eh, em] = b.endTime.split(':').map(Number);
-    return sum + ((eh * 60 + em) - (sh * 60 + sm));
-  }, 0);
-  const totalHours = (totalMinutes / 60).toFixed(1);
-  const isValidTotal = isDean ? totalMinutes >= 30 && totalMinutes <= 240 : totalMinutes === 240; // faculty: exactly 4 hours; Dean: 30 minutes to 4 hours
-
-  const addBlock = () => setConsultBlocks([...consultBlocks, { dayOfWeek: 1, startTime: '', endTime: '' }]);
-  const removeBlock = (index: number) => setConsultBlocks(consultBlocks.filter((_, i) => i !== index));
-  const updateBlock = (index: number, field: string, value: any) => {
-    const updated = [...consultBlocks];
-    updated[index] = { ...updated[index], [field]: value };
-    setConsultBlocks(updated);
-  };
+    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/added-hours`)
+      .then(res => res.json())
+      // The picker lays hours out by weekday, so only "Every week" hours are shown in it (Doc 3: not one-time ones).
+      .then(data => setAddedHours(Array.isArray(data) ? data.filter((h: { repeat?: boolean }) => h.repeat !== false) : []))
+      .catch(() => {});
+  }, [activePage]);
 
   const [consultLog, setConsultLog] = useState<any[]>([]);
   const [logForm, setLogForm] = useState<{ [id: string]: { casePresented: string; interventionTaken: string } }>({});
@@ -355,61 +340,6 @@ const saveConsultLogChanges = async (apt: any) => {
   }
 };
 
-// Extra WEEKLY consultation hours in vacant time, on top of the 4 official weekly hours
-  const [addedHours, setAddedHours] = useState<any[]>([]);
-  const [addedForm, setAddedForm] = useState({ dayOfWeek: 1, startTime: '', endTime: '' });
-  const loadAddedHours = () => {
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/added-hours`)
-      .then(res => res.json())
-      .then(data => setAddedHours(Array.isArray(data) ? data : []))
-      .catch(() => {});
-  };
-  useEffect(() => { loadAddedHours(); }, []);
-
-  const addExtraHours = async () => {
-    try {
-      const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/added-hours`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(addedForm)
-      });
-      const data = await response.json();
-      if (!response.ok) throw responseError(response, data.error || 'Could not add consultation hours. Please try again.');
-      toast({ title: 'Added hours saved', status: 'success' });
-      setAddedForm({ dayOfWeek: addedForm.dayOfWeek, startTime: '', endTime: '' });
-      loadAddedHours();
-    } catch (error: any) {
-      toast({ title: 'Could not add hours', description: friendlyError(error, 'Could not add consultation hours. Please try again.'), status: 'error', position: 'top' });
-    }
-  };
-  const removeExtraHours = async (id: string) => {
-    try {
-      const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/added-hours/${id}`, { method: 'DELETE' });
-      const data = await response.json();
-      if (!response.ok) throw responseError(response, data.error || 'Could not remove consultation hours. Please try again.');
-      loadAddedHours();
-    } catch (error: any) {
-      toast({ title: 'Could not remove', description: friendlyError(error, 'Could not remove consultation hours. Please try again.'), status: 'error', position: 'top' });
-    }
-  };
-
-const saveConsultationHours = async () => {
-  if (!isValidTotal) {
-    return toast({ title: 'Invalid Total', description: isDean ? `Must be between 30 minutes and 4 hours. Currently ${totalHours} hours.` : `Must total exactly 4 hours. Currently ${totalHours} hours.`, status: 'warning' });
-  }
-  try {
-    const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ facultyId: userId, hours: consultBlocks })
-    });
-    const data = await response.json();
-    if (!response.ok) throw responseError(response, data.error || 'Could not save consultation hours. Please try again.');
-    toast({ title: 'Saved', description: data.message, status: 'success' });
-  } catch (error: any) {
-    toast({ title: 'Failed', description: friendlyError(error, 'Could not save consultation hours. Please try again.'), status: 'error' });
-  }
-};
-
   // ── Derived values ────────────────────────────────────────────────────────
   // ── Consultation Log filters: Gender, Program, Year, Section, Sort by date, Search ──
   const [logSearch, setLogSearch] = useState('');
@@ -444,6 +374,8 @@ const saveConsultationHours = async () => {
   );
 
   const weekDates = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
+  // The Monday of the week shown, "YYYY-MM-DD": with Alternate weekly on, another week may use another schedule (Doc 4).
+  const shownMonday = `${weekDates[0].getFullYear()}-${String(weekDates[0].getMonth() + 1).padStart(2, '0')}-${String(weekDates[0].getDate()).padStart(2, '0')}`;
   // Monday to Friday always. Saturday / Sunday only when this faculty has a class that day, or "Show weekend" is on
   // (a weekend column that holds a class is always shown). Weekend columns are for notes only: no consultation hours or requests.
   const weekColumns = visibleDays({ classDays: mySchedule.map((c: any) => c.dayOfWeek), showWeekend }).map(columnOfStoredDay);
@@ -504,11 +436,11 @@ const saveConsultationHours = async () => {
         .then(res => res.json())
         .then(data => setMyAppointments(data));
         
-            authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}`)
+      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}?date=${shownMonday}`)
         .then(res => res.json())
         .then(data => setMySchedule(data));
 
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}`)
+      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}?date=${shownMonday}`)
         .then(res => res.json())
         .then(data => setMyConsultHours(data));
 
@@ -528,7 +460,7 @@ const saveConsultationHours = async () => {
     fetchData();
     const intervalId = setInterval(fetchData, 5000);
     return () => clearInterval(intervalId);
-  }, [userId]);
+  }, [userId, shownMonday]);
 
   // ── Existing Status Handlers ────────────────────────────────────────
   const STATUS_LABELS: Record<string, string> = {
@@ -958,7 +890,7 @@ const saveConsultationHours = async () => {
     <HStack spacing={2} px={{ base: 3, md: 6 }} pt={3} pb={2} borderBottom={`1px solid ${C.border}`} background={C.surface} flexShrink={0} className="no-print">
       {([['view', 'Weekly view'], ['edit', 'Edit Schedule']] as const).map(([key, label]) => (
         <ChakraButton key={key} size="sm" borderRadius="full" variant={scheduleTab === key ? 'solid' : 'ghost'} colorScheme="blue"
-          onClick={() => { setScheduleTab(key); if (key === 'view') fetchData(); }}>{label}</ChakraButton>
+          onClick={() => { if (key !== scheduleTab && !leaveEditorOk()) return; setScheduleTab(key); if (key === 'view') fetchData(); }}>{label}</ChakraButton>
       ))}
     </HStack>
   ) : null;
@@ -976,12 +908,11 @@ const saveConsultationHours = async () => {
         { page: "requests",  section: "Consultations", icon: "inbox",     label: "Requests", badge: myAppointments.filter(a => a.status === 'PENDING').length },
         { page: "log",       section: "Consultations", icon: "clipboard", label: "Consultation Log" },
         { page: "status",    section: "Availability",  icon: "activity",  label: "Status & Notices" },
-        { page: "hours",     section: "Availability",  icon: "clock",     label: "Consultation Hours" },
         { page: "analytics", section: "Insights",      icon: "chart",     label: "My Analytics" },
         { page: "history", section: "Insights",        icon: "file",      label: "History" },
         { page: "profile",   section: "Account",       icon: "user",      label: "My Profile" },
       ] as { page: Page; section: string; icon: IconName; label: string; badge?: number }[]).map(({ page, ...item }) => ({
-        key: page, ...item, active: activePage === page, onClick: () => { setActivePage(page); if (page === 'schedule') fetchData(); }, // reload so edits and imports show on the Master Schedule
+        key: page, ...item, active: activePage === page, onClick: () => { if (!leaveEditorOk()) return; setActivePage(page); if (page === 'schedule') fetchData(); }, // reload so edits and imports show on the Master Schedule
       }))}
     >
         {!embedded && <WelcomeHeader name={userName || ''} actions={activePage === 'analytics' ? <ExportBar solid csvPath="/api/analytics/me.csv" fileBase="my-analytics" /> : undefined} />}
@@ -1285,11 +1216,11 @@ const saveConsultationHours = async () => {
               <Flex justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={3} mb={4}>
                 <Box>
                   <Heading size="md" color={textColor}>Edit Schedule</Heading>
-                  <Text fontSize="sm" color={mutedText}>Add, change or delete your classes, or import them from your scanned Faculty Load PDF. Your weekly view updates after you save.</Text>
+                  <Text fontSize="sm" color={mutedText}>Add, edit, or remove class schedules and consultation hours. Your weekly view updates after you save. You can also import your classes from your scanned Faculty Load PDF.</Text>
                 </Box>
                 <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'faculty', userId, userName || '', { callbacks: { onApplied: fetchData } })} title="Upload your scanned Faculty Load PDF, review it, then confirm to replace your class schedule.">Import Schedule PDF</ChakraButton>
               </Flex>
-              <ClassGridEditor facultyId={userId} facultyName={userName || ''} />
+              <ScheduleEditor facultyId={userId} facultyName={userName || ''} role={isDean ? 'DEAN' : 'FACULTY'} onDirtyChange={setEditorDirty} />
             </Box>
           </Box>
         )}
@@ -1423,60 +1354,6 @@ const saveConsultationHours = async () => {
               </Box>
             </Box>
           </div>
-        )}
-
-        {/* PAGE: CONSULTATION HOURS (fixed + added weekly hours; moved out of Status & Notices) */}
-        {activePage === "hours" && (
-          <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>
-            <PageTitle>Consultation Hours</PageTitle>
-            <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm" maxW="760px">
-              <Heading size="md" color={textColor} mb={2}>Fixed Consultation Hours</Heading>
-              <Text fontSize="sm" color={mutedText} mb={4}>{isDean ? 'Between 30 minutes and 4 hours per week, distributed however you like.' : 'Must total exactly 4 hours per week, distributed however you like.'}</Text>
-              <VStack spacing={3} align="stretch">
-                {consultBlocks.map((block, i) => (
-                  <HStack key={i}>
-                    <SearchableSelect size="sm" maxW="150px" searchable={false} clearable={false} ariaLabel="Day" placeholder="Day" value={String(block.dayOfWeek)}
-                      onChange={(v) => updateBlock(i, 'dayOfWeek', Number(v))}
-                      options={CONSULT_DAY_LABELS.map((d, idx) => ({ value: String(idx + 1), label: d }))} />
-                    <Input size="sm" type="time" value={block.startTime} onChange={(e) => updateBlock(i, 'startTime', e.target.value)} />
-                    <Input size="sm" type="time" value={block.endTime} onChange={(e) => updateBlock(i, 'endTime', e.target.value)} />
-                    <ChakraButton size="sm" colorScheme="red" variant="ghost" onClick={() => removeBlock(i)}>✕</ChakraButton>
-                  </HStack>
-                ))}
-                <ChakraButton size="sm" variant="outline" onClick={addBlock} isDisabled={totalMinutes >= 240}>+ Add Block</ChakraButton>
-                <Text fontSize="sm" fontWeight="bold" color={isValidTotal ? 'green.500' : 'red.500'}>
-                  Total: {totalHours} / 4.0 hours
-                </Text>
-                <ChakraButton colorScheme="blue" onClick={() => setConfirmCfg({
-                  title: 'Save your consultation hours?',
-                  body: `You are saving ${totalHours} hours of consultation time. Students will see the updated hours when they book.`,
-                  confirmLabel: 'Save hours', run: saveConsultationHours,
-                })} isDisabled={!isValidTotal}>Save Consultation Hours</ChakraButton>
-              </VStack>
-
-              <Box borderTopWidth="1px" borderColor={borderColor} mt={6} pt={5}>
-                <Heading size="sm" color={textColor} mb={1}>Added Consultation Hours</Heading>
-                <Text fontSize="sm" color={mutedText} mb={3}>Extra weekly hours in your vacant time, on top of your 4 fixed hours. They repeat every week, and students can book them like any other slot.</Text>
-                <HStack mb={3}>
-                  <SearchableSelect size="sm" maxW="150px" searchable={false} clearable={false} ariaLabel="Day" placeholder="Day" value={String(addedForm.dayOfWeek)}
-                    onChange={(v) => setAddedForm({ ...addedForm, dayOfWeek: Number(v) })}
-                    options={CONSULT_DAY_LABELS.map((d, idx) => ({ value: String(idx + 1), label: d }))} />
-                  <Input size="sm" type="time" value={addedForm.startTime} onChange={(e) => setAddedForm({ ...addedForm, startTime: e.target.value })} />
-                  <Input size="sm" type="time" value={addedForm.endTime} onChange={(e) => setAddedForm({ ...addedForm, endTime: e.target.value })} />
-                  <ChakraButton size="sm" colorScheme="blue" onClick={addExtraHours} isDisabled={!addedForm.startTime || !addedForm.endTime}>Add</ChakraButton>
-                </HStack>
-                <VStack align="stretch" spacing={2}>
-                  {addedHours.length === 0 && <Text fontSize="xs" color={mutedText}>No added hours yet.</Text>}
-                  {addedHours.map(h => (
-                    <HStack key={h._id} justify="space-between">
-                      <Text fontSize="sm" color={textColor}>Every {DAY_LABELS[columnOfStoredDay(h.dayOfWeek)]} · {formatTime(h.startTime)} – {formatTime(h.endTime)}</Text>
-                      <ChakraButton size="xs" colorScheme="red" variant="ghost" onClick={() => removeExtraHours(h._id)}>Remove</ChakraButton>
-                    </HStack>
-                  ))}
-                </VStack>
-              </Box>
-            </Box>
-          </Box>
         )}
 
         {/* ───────────────────────────────────────────────────────────────

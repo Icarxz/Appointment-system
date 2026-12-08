@@ -47,6 +47,24 @@ function describeEvent(event = {}) {
       return 'Additional consultation hours removed.';
     case 'CONSULTATION_HOURS_REPLACED':
       return 'Consultation hours updated.';
+    case 'SCHEDULE_BATCH_SAVED':
+      return 'Schedule changes saved.';
+    case 'SCHEDULE_TAB_ADDED':
+      return 'Schedule added.';
+    case 'SCHEDULE_TAB_RENAMED':
+      return 'Schedule renamed.';
+    case 'SCHEDULE_TAB_DELETED':
+      return 'Schedule deleted.';
+    case 'SCHEDULE_TAB_ACTIVATED':
+      return 'Schedule set active.';
+    case 'SCHEDULE_ALTERNATE_ON':
+      return 'Alternate weekly turned on.';
+    case 'SCHEDULE_ALTERNATE_CHANGED':
+      return 'Alternate weekly changed.';
+    case 'SCHEDULE_ALTERNATE_OFF':
+      return 'Alternate weekly turned off.';
+    case 'SCHEDULE_CARRIED_OVER':
+      return 'Schedule carried over from the previous semester.';
     case 'NOTICE_POSTED':
       return 'A notice was posted.';
     case 'NOTICE_CANCELLED':

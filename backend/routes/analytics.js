@@ -4,12 +4,28 @@ const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const ConsultationHours = require('../models/ConsultationHours');
 const AddedConsultationHours = require('../models/AddedConsultationHours');
-const { CONSULTATION_DAYS } = require('../utils/daySettings');
 const { buildFacultyAnalytics } = require('../utils/facultyAnalytics');
 const { buildSharedReport } = require('../utils/reportMetrics');
 const { sharedReportCsv, facultyReportCsv } = require('../utils/csvExport');
 const { requireAuth } = require('../middleware/auth');
 const { manilaNow } = require('../utils/manilaTime');
+const { loadDatedSchedules } = require('../utils/scheduleResolver');
+const { weekHours } = require('../utils/tabReads');
+
+// Doc 4: the consultation hours of the schedule tab in use this week (resolveActiveSet), so rows of other tabs are
+// not counted. Doc 3: "This week only" added hours count only in the week of their date (Monday to Sunday); weekend
+// added hours count like any other. The rule itself: utils/tabReads.js weekHours().
+async function hoursThisWeek(facultyIds) {
+  const today = manilaNow().dateStr;
+  const dated = await loadDatedSchedules(facultyIds);
+  const official = [], added = [];
+  for (const s of dated.values()) {
+    const w = weekHours(s, today);
+    official.push(...w.official);
+    added.push(...w.added);
+  }
+  return { official, added };
+}
 
 const STAFF = ['ADMIN', 'DEAN'];
 const APPOINTMENT_FIELDS = 'status date time studentId studentName studentSection facultyId reason appeal autoRejected createdAt';
@@ -17,12 +33,14 @@ const APPOINTMENT_FIELDS = 'status date time studentId studentName studentSectio
 // GET /api/analytics/report — the shared Admin/Dean report, in one request.
 // All numbers come from pure functions in utils/reportMetrics.js. Account health is Admin-only.
 async function loadSharedReport(role) {
-  const [appointments, users, official, added] = await Promise.all([
+  const [appointments, users, withHours, withAdded] = await Promise.all([
     Appointment.find({}).select(APPOINTMENT_FIELDS).lean(),
     User.find({}).select('name email role accountStatus programPosition gender schoolId onboardingComplete').lean(),
-    ConsultationHours.find({}).select('startTime endTime').lean(),
-    AddedConsultationHours.find({ dayOfWeek: { $in: CONSULTATION_DAYS } }).select('startTime endTime').lean(),
+    ConsultationHours.distinct('facultyId'),
+    AddedConsultationHours.distinct('facultyId'),
   ]);
+  const ids = [...new Set([...withHours, ...withAdded].map(String))];
+  const { official, added } = await hoursThisWeek(ids);
   return buildSharedReport({
     appointments, users,
     hoursRows: [...official, ...added],
@@ -56,10 +74,9 @@ router.get('/report.csv', requireAuth(STAFF), async (req, res) => {
 
 // ── A faculty member's OWN analytics: only their appointments and hours, never anyone else's ──
 async function loadFacultyAnalytics(facultyId) {
-  const [appointments, official, added] = await Promise.all([
+  const [appointments, { official, added }] = await Promise.all([
     Appointment.find({ facultyId }).select(APPOINTMENT_FIELDS).lean(),
-    ConsultationHours.find({ facultyId }).lean(),
-    AddedConsultationHours.find({ facultyId, dayOfWeek: { $in: CONSULTATION_DAYS } }).lean(),
+    hoursThisWeek([facultyId]),
   ]);
   return buildFacultyAnalytics({ appointments, official, added, todayIso: manilaNow().dateStr });
 }

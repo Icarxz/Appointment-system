@@ -23,8 +23,10 @@ const rangeLabel = (monday: string, lastOffset: number) => {
 
 interface Props { faculty: { _id: string; name?: string } | null; isOpen: boolean; onClose: () => void }
 
-// One faculty member's schedule: classes, consultation hours, added hours, plus accepted ("Occupied") and
-// "Completed" consultations for the week shown. Pending requests are not shown. Used by Student and Admin.
+// One faculty member's schedule: classes, plus accepted ("Occupied") and "Completed" consultations for the week shown.
+// Pending requests are not shown. Used by Student and Admin. Doc 3 Q3: the consultation hours (official and added) are
+// shown to the faculty member themselves only, so this view leaves them out for everyone else; students still book
+// every open hour in the booking calendar as usual.
 export default function FacultyScheduleModal({ faculty, isOpen, onClose }: Props) {
   const muted = useColorModeValue('#64748b', '#8fa6c4');
   const [data, setData] = useState<{ classes: any[]; official: any[]; added: any[] }>({ classes: [], official: [], added: [] });
@@ -32,24 +34,35 @@ export default function FacultyScheduleModal({ faculty, isOpen, onClose }: Props
   const [loading, setLoading] = useState(false);
   const [weekStart, setWeekStart] = useState(() => mondayOf(manilaToday()));
   const id = faculty?._id;
+  const isOwner = !!id && id === (localStorage.getItem('userId') || '');
   // Saturday / Sunday columns: staff viewers only (never students), and only when this faculty has a class that day.
   const allowWeekend = canSeeWeekend(localStorage.getItem('userRole'));
   const lastOffset = Math.max(...visibleDays({ classDays: data.classes.map((c: any) => c.dayOfWeek), allowWeekend }).map(columnOfDay));
 
-  // Reset to this week and load the weekly pattern each time the modal opens for a professor
+  // Back to this week each time the modal opens for a professor (adjusted while rendering, not in an effect)
+  const openKey = isOpen && id ? id : '';
+  const [shownFor, setShownFor] = useState(openKey);
+  if (openKey !== shownFor) {
+    setShownFor(openKey);
+    if (openKey) setWeekStart(mondayOf(manilaToday()));
+  }
+
+  // The weekly pattern of the week shown: with Alternate weekly on, another week may use another schedule (Doc 4),
+  // so it is loaded again for each week (?date= is that week's Monday).
   useEffect(() => {
     if (!isOpen || !id) return;
     let cancelled = false;
-    setWeekStart(mondayOf(manilaToday()));
     setLoading(true);
     const base = `${API}/api/faculty`;
     const get = (path: string) => authFetch(`${base}/${path}`).then(r => r.json()).then(j => (Array.isArray(j) ? j : []));
-    Promise.all([get(`my-schedule/${id}`), get(`consultation-hours/${id}`), get(`added-hours/of/${id}`)])
+    const none = () => Promise.resolve([]);
+    const q = `?date=${weekStart}`;
+    Promise.all([get(`my-schedule/${id}${q}`), isOwner ? get(`consultation-hours/${id}${q}`) : none(), isOwner ? get(`added-hours/of/${id}${q}`) : none()])
       .then(([classes, official, added]) => { if (!cancelled) setData({ classes, official, added }); })
       .catch(() => { if (!cancelled) setData({ classes: [], official: [], added: [] }); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [isOpen, id]);
+  }, [isOpen, id, isOwner, weekStart]);
 
   // Accepted and completed consultations of the shown week
   useEffect(() => {

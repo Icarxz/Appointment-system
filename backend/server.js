@@ -6,6 +6,8 @@ const startMissedAppointments = require('./jobs/missedAppointments');
 const startPendingExpiry = require('./jobs/pendingExpiry');
 const startOutcomePrompt = require('./jobs/outcomePrompt');
 const startScheduleImportActivation = require('./jobs/scheduleImportActivation');
+const startSemesterCarryOver = require('./jobs/semesterCarryOver');
+const startAddedHoursExpiry = require('./jobs/addedHoursExpiry');
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -38,6 +40,7 @@ app.use(express.json()); // Allows the server to accept JSON data in requests
 // ROUTES
 const facultyRoutes = require('./routes/faculty');
 app.use('/api/faculty', facultyRoutes);
+app.use('/api/faculty', require('./routes/scheduleSets')); // Doc 4: schedule tabs (add, rename, delete, Set active, per-tab save)
 
 const authRoutes = require('./routes/auth');
 app.use('/api/auth', authRoutes); // This adds the /api/auth prefix
@@ -64,6 +67,14 @@ mongoose.connect(process.env.MONGO_URI)
     startPendingExpiry();
     startOutcomePrompt();
     startScheduleImportActivation();
+    startSemesterCarryOver();
+    startAddedHoursExpiry();
+
+    // Doc 1: say plainly if schedule rows still have no semester (scripts/migrateScheduleSemesters.js has not run).
+    // The server keeps working either way: such rows are read as each faculty member's only schedule.
+    Promise.all(['Schedule', 'ConsultationHours', 'AddedConsultationHours'].map(m => mongoose.model(m).countDocuments({ semesterKey: null })))
+      .then(n => { const total = n.reduce((a, b) => a + b, 0); if (total) console.warn(`[schedule] ${total} schedule rows have no semester yet. Run: node scripts/migrateScheduleSemesters.js`); })
+      .catch(err => console.error('[schedule] semester check failed:', err.message));
 
     // Say plainly at startup whether email works (it never blocks or stops the server).
     require('./utils/mailer').logMailerStatus().catch(err => console.error('[email] status check failed:', err.message));

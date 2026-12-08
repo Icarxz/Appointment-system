@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  splitIntoSlots, buildSlots, buildBusy, insideBookableHours, insideConsultHours, maxDurationAt, dayOfWeekOf,
+  splitIntoSlots, buildSlots, buildBusy, insideBookableHours, insideConsultHours, maxDurationAt, dayOfWeekOf, partTimeSlots,
   OPERATING_START, OPERATING_LAST_START, OPERATING_LAST_END,
 } = require('./slots');
 
@@ -171,13 +171,13 @@ test('insideBookableHours: vacant weekday hours are allowed even outside consult
   assert.ok(!insideBookableHours({ date: '2026-10-27', time: '07:00', duration: 60, ...args }));  // starts before 8 AM
 });
 
-test('insideBookableHours: weekends are never bookable, even if old weekend consultation rows exist', () => {
+test('insideBookableHours: on a weekend only added hours are bookable (Doc 3 Q4); official rows never count there', () => {
   const sat = [{ dayOfWeek: 6, startTime: '09:00', endTime: '11:00' }];
   const sun = [{ dayOfWeek: 0, startTime: '09:00', endTime: '11:00' }];
   assert.ok(!insideBookableHours({ date: '2026-10-31', time: '10:00', duration: 60, official: [], added: [] })); // Saturday
   assert.ok(!insideBookableHours({ date: '2026-10-31', time: '10:00', duration: 60, official: sat, added: [] }));
   assert.ok(!insideBookableHours({ date: '2026-11-01', time: '10:00', duration: 60, official: [], added: [] })); // Sunday
-  assert.ok(!insideBookableHours({ date: '2026-11-01', time: '10:00', duration: 60, official: sun, added: sun }));
+  assert.ok(insideBookableHours({ date: '2026-11-01', time: '10:00', duration: 60, official: sun, added: sun }));
 });
 
 test('insideBookableHours: consultation hours outside 8-5 still count (7:30 start)', () => {
@@ -189,9 +189,28 @@ test('insideBookableHours: consultation hours outside 8-5 still count (7:30 star
 const weekendHours = [{ dayOfWeek: 6, startTime: '09:00', endTime: '11:00' }, { dayOfWeek: 0, startTime: '09:00', endTime: '11:00' }];
 const onWeekend = (slots) => slots.filter(x => [0, 6].includes(dayOfWeekOf(x.date)));
 
-test('weekend: no slots are generated, even if old weekend consultation rows exist', () => {
-  assert.strictEqual(buildSlots({ ...base, official: weekendHours, added: weekendHours }).length, 0);
-  assert.strictEqual(onWeekend(buildSlots({ ...vac, official: weekendHours, added: weekendHours })).length, 0);
+test('weekend: official rows give no slots; weekend added hours do (Doc 3 Q4), and no vacant hours appear', () => {
+  assert.strictEqual(buildSlots({ ...base, official: weekendHours, added: [] }).length, 0);
+  assert.strictEqual(onWeekend(buildSlots({ ...vac, official: weekendHours, added: [] })).length, 0);
+  const s = onWeekend(buildSlots({ ...vac, official: [], added: weekendHours }));
+  assert.deepStrictEqual(s.map(x => `${x.date} ${x.start} ${x.kind}`), ['2026-10-31 09:00 ADDED', '2026-10-31 10:00 ADDED', '2026-11-01 09:00 ADDED', '2026-11-01 10:00 ADDED']);
+});
+
+test('"This week only" added hours give slots on their date only (Doc 3 Q2)', () => {
+  const once = [{ dayOfWeek: 3, startTime: '13:00', endTime: '14:00', repeat: false, date: '2026-10-28' }];
+  const s = buildSlots({ ...base, official: [], added: once, weeks: 2 });
+  assert.deepStrictEqual(s.map(x => `${x.date} ${x.start}`), ['2026-10-28 13:00']); // not on Wed Nov 4
+  const sat = [{ dayOfWeek: 6, startTime: '09:00', endTime: '10:00', repeat: false, date: '2026-10-31' }];
+  assert.deepStrictEqual(buildSlots({ ...base, official: [], added: sat }).map(x => x.date), ['2026-10-31']);
+});
+
+test('part-time faculty: only class days are requestable, the last slot of each is marked (Doc 3 Q5)', () => {
+  const slots = buildSlots({ ...vac, official: [{ dayOfWeek: 2, startTime: '13:00', endTime: '15:00' }] });
+  const classes = [{ dayOfWeek: 2, startTime: '09:00', endTime: '10:00' }];
+  const kept = partTimeSlots(slots, () => classes);
+  assert.ok(kept.length > 0 && kept.every(x => dayOfWeekOf(x.date) === 2));
+  assert.deepStrictEqual(kept.filter(x => x.lastOfDay).map(x => x.start), [kept[kept.length - 1].start]);
+  assert.strictEqual(partTimeSlots(slots, () => []).length, 0);
 });
 
 test('weekend: a weekend class changes nothing for students (no slots, no busy cells)', () => {

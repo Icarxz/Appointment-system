@@ -38,6 +38,15 @@ function splitIntoSlots(startTime, endTime) {
 
 const overlaps = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && bStart < aEnd;
 
+// Consultation blocks that apply on a date. Official hours: Monday to Friday only. Added hours (Doc 3): any day,
+// Saturday and Sunday included; "This week only" ones (repeat false) on their own date only.
+const isWeekday = (dow) => CONSULTATION_DAYS.includes(dow);
+const officialOn = (official, date) => { const dow = dayOfWeekOf(date); return isWeekday(dow) ? official.filter(h => Number(h.dayOfWeek) === dow) : []; };
+const addedOn = (added, date) => {
+  const dow = dayOfWeekOf(date);
+  return added.filter(h => (h.repeat === false ? h.date === date : Number(h.dayOfWeek) === dow));
+};
+
 // Vacant bookable window (panelist decision): Monday to Friday, 8:00 AM to 5:00 PM. Inside it, any hour that is
 // not a class, not already approved for someone else and not part of the consultation hours can be requested.
 const VACANT_START = 480;  // 8:00 AM
@@ -51,7 +60,9 @@ const VACANT_END = 1020;   // 5:00 PM (the last vacant slot is 4:00-5:00 PM)
 //   today:        "YYYY-MM-DD" (Manila)   nowMs: epoch ms   flaggedDate: date the faculty is out
 // Slot kinds: OFFICIAL and ADDED (consultation hours) and VACANT (any other free hour, Mon-Fri 8 AM-5 PM).
 // Set includeVacant to false to get the consultation-hour slots only.
-function buildSlots({ official, added, classes, appointments, today, nowMs, weeks = 4, leadHours = 1, flaggedDate = '', includeVacant = true }) {
+// forDate (optional, Doc 4): date -> { official, added, classes } of the schedule tab in use on that date
+// (utils/scheduleResolver.js loadDatedSchedule). Without it the same weekly rows are used for every week, as before.
+function buildSlots({ official, added, classes, appointments, today, nowMs, weeks = 4, leadHours = 1, flaggedDate = '', includeVacant = true, forDate = null }) {
   const slots = [];
   const days = weeks * 7;
 
@@ -59,12 +70,14 @@ function buildSlots({ official, added, classes, appointments, today, nowMs, week
     const date = addDays(today, i);
     if (date === flaggedDate) continue;
     const dow = dayOfWeekOf(date);
-    if (!CONSULTATION_DAYS.includes(dow)) continue; // no weekend consultation or vacant slots, even where a weekend class exists
+    ({ official, added, classes } = forDate ? forDate(date) : { official, added, classes });
 
+    // A weekend day only has the added hours set on it (Doc 3 Q4): no official hours and no vacant hours.
     const blocks = [
-      ...official.filter(h => h.dayOfWeek === dow).map(h => ({ ...h, kind: 'OFFICIAL' })),
-      ...added.filter(h => h.dayOfWeek === dow).map(h => ({ ...h, kind: 'ADDED' })),
+      ...officialOn(official, date).map(h => ({ ...h, kind: 'OFFICIAL' })),
+      ...addedOn(added, date).map(h => ({ ...h, kind: 'ADDED' })),
     ];
+    if (!isWeekday(dow) && !blocks.length) continue;
     const dayClasses = classes.filter(c => c.dayOfWeek === dow);
     const dayApts = appointments.filter(a => a.date === date);
 
@@ -119,14 +132,15 @@ function buildSlots({ official, added, classes, appointments, today, nowMs, week
 // What blocks the calendar cells that are not bookable, so students can see WHY (class or already booked).
 // Only times: no student names, and no appointment details (the class schedule is already public).
 //   returns [{ date, start, end, type: 'CLASS' | 'BOOKED' }] for the next `weeks` weeks.
-function buildBusy({ classes, appointments, today, weeks = 4, flaggedDate = '' }) {
+// weekendDates: the Saturdays / Sundays that have bookable added hours (Doc 3 Q4); other weekend days are not shown.
+function buildBusy({ classes, appointments, today, weeks = 4, flaggedDate = '', forDate = null, weekendDates = null }) {
   const busy = [];
   for (let i = 0; i < weeks * 7; i++) {
     const date = addDays(today, i);
     const dow = dayOfWeekOf(date);
-    if (!CONSULTATION_DAYS.includes(dow)) continue; // weekends are not shown to students
+    if (!isWeekday(dow) && !(weekendDates && weekendDates.has(date))) continue; // weekends are not shown to students
     if (date === flaggedDate) continue; // the whole day is closed, nothing to explain cell by cell
-    for (const c of classes.filter(x => x.dayOfWeek === dow)) {
+    for (const c of (forDate ? forDate(date).classes : classes).filter(x => x.dayOfWeek === dow)) {
       busy.push({ date, start: c.startTime, end: c.endTime, type: 'CLASS' });
     }
     const seen = new Set();
@@ -150,10 +164,8 @@ function buildBusy({ classes, appointments, today, weeks = 4, flaggedDate = '' }
 // Consultation blocks for a date's weekday, merged so back-to-back blocks (e.g. official 9-10 then added
 // 10-11) count as one continuous run. Returns [[startMin, endMin], ...] sorted.
 function consultRuns({ date, official, added }) {
-  const dow = dayOfWeekOf(date);
-  if (!CONSULTATION_DAYS.includes(dow)) return []; // weekend consultation hours never count, even if old rows exist
-  const spans = [...official, ...added]
-    .filter(h => h.dayOfWeek === dow)
+  // Official hours never count on a weekend (even if old rows exist); added hours may (Doc 3 Q4).
+  const spans = [...officialOn(official, date), ...addedOn(added, date)]
     .map(h => [timeToMinutes(h.startTime), timeToMinutes(h.endTime)])
     .sort((a, b) => a[0] - b[0]);
   const runs = [];
@@ -258,6 +270,17 @@ function openWindow(args) {
   return availableWindow({ ...args, time: toHHMM(s) });
 }
 
+// Part-time faculty (Doc 3 Q5): students may request only on the days the faculty member has a class, and the last open
+// slot of each of those days is marked lastOfDay, so the student is warned the faculty member may have left campus.
+//   slots: buildSlots() output (sorted)   classesOn(date): the class rows that apply on that date
+function partTimeSlots(slots, classesOn) {
+  const kept = slots.filter(s => classesOn(s.date).some(c => Number(c.dayOfWeek) === dayOfWeekOf(s.date)));
+  const last = new Map();
+  for (const s of kept) last.set(s.date, s);
+  return kept.map(s => (last.get(s.date) === s ? { ...s, lastOfDay: true } : s));
+}
+
 module.exports = {
+  partTimeSlots, addedOn, officialOn,
   MAX_CONSULT_MINUTES, VACANT_START, VACANT_END, OPERATING_START, OPERATING_LAST_START, OPERATING_LAST_END, splitIntoSlots, buildSlots, buildBusy, insideBookableHours, insideConsultHours, maxDurationAt, availableWindow, openWindow, consultRuns, dayOfWeekOf, addDays, overlaps,
 };

@@ -20,7 +20,8 @@ function emailCopies(docs, usersById) {
 // a failed notification must never break the action that triggered it.
 // Pass `appointmentId` to make the message open that appointment's details, or `page` to open a dashboard
 // page. The link itself is built here from the recipient's role (utils/notifyLink.js), never taken from the caller.
-async function notify(userIds, { type, title, message, appointmentId, page }) {
+// options.email false: in-app only, no email copy (e.g. the "This week only hours have ended" notice, Doc 3 Q7).
+async function notify(userIds, { type, title, message, appointmentId, page }, { email = true } = {}) {
   try {
     const ids = [...new Set((Array.isArray(userIds) ? userIds : [userIds]).filter(Boolean).map(String))];
     if (!ids.length) return;
@@ -31,7 +32,7 @@ async function notify(userIds, { type, title, message, appointmentId, page }) {
       return { userId, type, title, message, link: u ? buildLink(u.role, { appointmentId, page }) : null };
     });
     await Notification.insertMany(docs);
-    emailCopies(docs, usersById);
+    if (email) emailCopies(docs, usersById);
   } catch (err) {
     console.error('notify() failed:', err.message);
   }

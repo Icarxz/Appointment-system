@@ -31,7 +31,7 @@ Steps 2 and 3 are ONE patch (`dean-consultations-step2-3.patch`, made against th
 - `utils/weeklyLimit.js`; booking answers 429 `WEEKLY_LIMIT` and recounts after saving to undo a request that raced past the limit.
 - `PUT /appointment/:id`: a Dean may answer only requests made to him.
 - Opened to FACULTY **and** DEAN (each already filters by the id in the login token, never a body/param id): added-hours, status-entry, notice-entry, notices/mine, consultation-hours POST, appointment complete / consultation-log PATCH / cancel / no-show, bulk-cancel (Dean counts as faculty), calendar notes (GET/POST/PUT/DELETE).
-- `utils/consultationHoursRule.js`: faculty exactly 240 min/week; Dean 30 min to 240 min (**draft decision**).
+- `utils/consultationHoursRule.js`: everyone, the Dean included, exactly 240 min/week (owner decision, Dec 6 2026, Doc 3 Q1; replaces the draft 30 min to 240 min).
 - **Frontend:** `FacultyDashboard` takes `embeddedPage`, `role`, `canImportSchedule`. With `embeddedPage` it draws only that page (no menu, header, banner or deep links). `DeanDashboard` renders it for schedule, requests, log, hours, status and analytics, only while the switch is on (`key={page}`, so each page remounts). Dean passes `role="DEAN"` (his hours rule) and `canImportSchedule={false}` (the importer is closed to him).
 - The menu "Requests" badge counts the Dean's own PENDING requests from the all-appointments list. The Dean is hidden from his own Faculty Roster table. Notification links for a Dean open `?page=requests`.
 - Still FACULTY/ADMIN only: the schedule importer, schedule editing (Admin Class Schedules).
@@ -44,7 +44,7 @@ Steps 2 and 3 are ONE patch (`dean-consultations-step2-3.patch`, made against th
 - If the switch is turned off while the Dean is on a consultation page, that page shows "Turn on student consultation requests...".
 
 ## Open decisions (need a human)
-1. **Dean consultation hours total.** Draft: 30 minutes to 4 hours. Confirm with the adviser (same open question as the four-hour rule for part-timers).
+1. **Dean consultation hours total.** Decided Dec 6 2026 (Doc 3 Q1): exactly 4 hours, the same as full-time faculty. A Dean whose saved hours total less is not blocked from other schedule changes; the editor shows a warning, and the next change to the consultation hours must bring the total to 4 hours.
 2. **Importer for the Dean's own account** (currently Dean gets 403, a decided rule). Needs the adviser.
 3. **Shared Admin/Dean report:** should the Dean's own appointments count in faculty figures? Suggested: a separate "Dean's Office" line.
 4. **Rename the `appeal` field** to `reason` everywhere? Needs a migration.

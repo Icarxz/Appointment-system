@@ -15,12 +15,24 @@ const StatusHistory = require('../models/StatusHistory');
 const crypto = require('crypto'); // Built-in Node.js module for secure hashes
 const ConsultationHours = require('../models/ConsultationHours');
 const AddedConsultationHours = require('../models/AddedConsultationHours');
-const { buildSlots, buildBusy, openWindow, addDays, dayOfWeekOf, overlaps, OPERATING_START, OPERATING_LAST_START, OPERATING_LAST_END } = require('../utils/slots');
+const { buildSlots, buildBusy, openWindow, addDays, dayOfWeekOf, overlaps, partTimeSlots } = require('../utils/slots');
+const { notifyEndedAddedHours } = require('../utils/addedHoursExpiry');
 const { parseRange, toBookingBlocks, SHOWN } = require('../utils/scheduleBookings');
 const { isOverlapping } = require('../utils/timeMath');
 const { planApproval } = require('../utils/approvalTime');
 const { validateClassBlock } = require('../utils/classBlock');
-const { CONSULTATION_DAYS, isConsultationDay, parseDay } = require('../utils/daySettings');
+const FacultySemester = require('../models/FacultySemester');
+const {
+  loadTerms, loadDatedSchedules, loadDatedSchedule, entriesOn, editableSemesterFor, isEditableKey, loadSemesterEntries,
+  touchSemester, appointmentsInSemester, batchStore, adoptLegacyRows, editorSemesters, weekPatternOn, loadSemesterSchedule,
+} = require('../utils/scheduleResolver');
+const ScheduleSet = require('../models/ScheduleSet');
+const { onDatesUsingTab, offersClearOfClasses } = require('../utils/tabReads');
+const { validateEntryShape, findConflicts, entriesConflict, describe: describeEntry, WEEK_SETS, effectiveSet, isExpired } = require('../utils/scheduleRules');
+const { planBatch, applyWrites, invertWrites } = require('../utils/scheduleBatch');
+const { isValidDateString } = require('../utils/termCalendar');
+const { semesterInfo, isSemesterKey } = require('../utils/semesters');
+const { isConsultationDay, parseDay } = require('../utils/daySettings');
 const { requireAuth } = require('../middleware/auth');
 
 // Generic shape check for admin-provisioned accounts (any domain, but still a single "@").
@@ -113,13 +125,14 @@ router.get('/status', requireAuth(ALL_ROLES), async (req, res) => {
     const clock = manilaNow(now);
     const nowMin = Number(clock.hhmm.slice(0, 2)) * 60 + Number(clock.hhmm.slice(3));
     const ids = facultyList.map(f => f._id);
-    const [classes, official, added, entries, bookings] = await Promise.all([
-      Schedule.find({ facultyId: { $in: ids }, dayOfWeek: clock.dayOfWeek }).lean(),
-      ConsultationHours.find({ facultyId: { $in: ids }, dayOfWeek: clock.dayOfWeek }).lean(),
-      AddedConsultationHours.find({ facultyId: { $in: ids }, dayOfWeek: clock.dayOfWeek }).lean(),
+    const [dated, entries, bookings] = await Promise.all([
+      loadDatedSchedules(ids, { from: clock.dateStr, dayOfWeek: clock.dayOfWeek }),
       FacultyStatusEntry.find({ facultyId: { $in: ids }, endAt: { $gt: now } }).lean(),
       Appointment.find({ facultyId: { $in: ids }, date: clock.dateStr, status: 'APPROVED' }).select('facultyId time duration').lean(),
     ]);
+    // Doc 4: the schedule tab in use today (resolveActiveSet) decides which rows count.
+    const todays = ids.map(id => dated.get(String(id)).forDate(clock.dateStr));
+    const classes = todays.flatMap(t => t.classes), official = todays.flatMap(t => t.official), added = todays.flatMap(t => t.added);
     const inputs = groupStatusInputs(ids, { classes, official, added, entries, bookings }, nowMin);
 
     const enriched = facultyList.map(f => {
@@ -206,12 +219,12 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
       const facultyId = targetApt.facultyId;
       const dayOfWeek = dayOfWeekOf(targetApt.date); // from the date text itself, not the server's timezone
 
-      const [official, added, dayClasses, approvedAppointments] = await Promise.all([
-        ConsultationHours.find({ facultyId }).lean(),
-        AddedConsultationHours.find({ facultyId, dayOfWeek: { $in: CONSULTATION_DAYS } }).lean(),
-        Schedule.find({ facultyId, dayOfWeek }),
+      const [onDate, approvedAppointments] = await Promise.all([
+        entriesOn(facultyId, targetApt.date), // Doc 4: the schedule tab in use on that date
         Appointment.find({ facultyId, date: targetApt.date, status: 'APPROVED', _id: { $ne: targetApt._id } }),
       ]);
+      const { official, added } = onDate;
+      const dayClasses = onDate.classes.filter(c => Number(c.dayOfWeek) === dayOfWeek);
 
       const window = openWindow({ date: targetApt.date, time: targetApt.time, official, added, classes: dayClasses, appointments: approvedAppointments, excludeId: targetApt._id });
       const plan = planApproval({ window, apt: { time: targetApt.time, duration: targetApt.duration }, body: req.body });
@@ -272,11 +285,15 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
 // 3. GET ROUTE: Fetch schedule for a specific faculty member
 router.get('/my-schedule/:facultyId', requireAuth(ALL_ROLES), async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
+    const date = readDate(req);
+    if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
+    // Doc 4: the classes of the schedule tab in use in the week of ?date= (default today).
     // Students never receive classroom locations
-    const schedules = await Schedule.find({ facultyId: req.params.facultyId })
-      .select(req.user.role === 'STUDENT' ? '-room' : '')
-      .sort({ dayOfWeek: 1, startTime: 1 });
-    res.json(schedules);
+    const rows = (await weekPatternOn(req.params.facultyId, date)).classes
+      .map(c => (req.user.role === 'STUDENT' ? (({ room, ...rest }) => rest)(c) : c))
+      .sort(byDayTime);
+    res.json(rows);
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching schedule.' });
   }
@@ -302,13 +319,61 @@ router.get('/schedule-bookings/:facultyId', requireAuth(ALL_ROLES), async (req, 
 // Every write is checked by utils/classBlock.js (30-minute times, no overlap with another class, no clash with an
 // approved consultation). The faculty member gets one mailbox notice per change, but not while the account has
 // never been signed in to (a new account is still being set up).
-async function classBlockCheck(facultyId, raw, excludeId) {
-  const [siblings, approved] = await Promise.all([
-    Schedule.find({ facultyId, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).lean(),
+// Doc 4: a class belongs to a schedule tab (see writeTab below). Only classes of the same tab can overlap it, and only
+// approved consultations on dates when that tab is in use (resolveActiveSet) block it. The Doc 1 semester and week set
+// tags are still checked and stored for the Doc 1-3 editor until Doc 4 step 3.
+//   opts: { row (the class being edited) | requestedSetId (body.scheduleSetId for a new class), semesterKey, savedWeekSet }
+// Returns { ok, value, setId } or { ok: false, status?, error }.
+async function classBlockCheck(facultyId, raw, { row = null, requestedSetId = null, semesterKey = null, savedWeekSet = null } = {}) {
+  const weekSet = raw && raw.weekSet ? raw.weekSet : 'ALL';
+  if (!WEEK_SETS.includes(weekSet)) return { ok: false, error: 'Choose Every week, Set A or Set B.' };
+  const mode = await semesterModeOf(facultyId, semesterKey);
+  if (weekSet !== 'ALL' && !mode.alternation && weekSet !== savedWeekSet) return { ok: false, error: 'Turn on Set A / Set B for this semester first.' };
+  // Doc 3 Q6: with Set A / Set B off, the kept set applies every week and the other set is on standby.
+  const live = effectiveSet({ weekSet }, mode);
+  if (live === null) return { ok: false, error: `This class is on standby (Set ${weekSet}). Turn on Set A / Set B to change it.` };
+  const [schedule, approved] = await Promise.all([
+    loadDatedSchedule(facultyId),
     Appointment.find({ facultyId, status: 'APPROVED', date: { $gte: manilaNow().dateStr } }).select('date time duration').lean(),
   ]);
-  return validateClassBlock(raw, siblings, approved);
+  const setId = await writeTab(schedule, facultyId, requestedSetId, row);
+  if (setId === null) return { ok: false, error: 'Choose one of your schedules.' };
+  const siblings = schedule.forSet(setId).classes.filter(c => !row || String(c._id) !== String(row._id));
+  const check = validateClassBlock(raw, siblings, onDatesUsingTab(approved, schedule, setId));
+  return check.ok ? { ok: true, value: { ...check.value, weekSet }, setId } : check;
 }
+// Doc 4: the tab a single-entry write goes to. An existing row stays in its own tab; a new row goes to
+// body.scheduleSetId when that is one of the person's tabs, else to the tab in use today. '' while the person has no
+// tabs yet (all their rows are one schedule). null: the requested tab is not one of theirs.
+async function writeTab(schedule, facultyId, requested, row = null) {
+  if (row) return schedule.setOfRow(row);
+  if (requested !== undefined && requested !== null && requested !== '') {
+    const mine = mongoose.isValidObjectId(requested) && await ScheduleSet.exists({ _id: requested, facultyId, deleted: false });
+    return mine ? String(requested) : null;
+  }
+  return schedule.weekFor(manilaNow().dateStr).setId;
+}
+const withTab = (setId) => (setId ? { scheduleSetId: setId } : {});
+// { alternation, keepSet } of a semester (keepSet: the set kept active while Set A / Set B is off, Doc 3 Q6).
+async function semesterModeOf(facultyId, semesterKey) {
+  if (!semesterKey) return { alternation: false, keepSet: null };
+  const row = await FacultySemester.findOne({ facultyId, semesterKey }).select('alternation keepSet').lean();
+  const alternation = Boolean(row && row.alternation);
+  return { alternation, keepSet: !alternation && row && (row.keepSet === 'A' || row.keepSet === 'B') ? row.keepSet : null };
+}
+// "This week only" added hours (Doc 3 Q2) may be set from today to the Sunday of this week (Manila).
+function thisWeekWindow(today = manilaNow().dateStr) {
+  return { from: today, to: addDays(today, (7 - dayOfWeekOf(today)) % 7) };
+}
+// The semester a single-entry write goes to: body.semesterKey when given (this semester or the next two), else the one shown today.
+async function semesterForWrite(facultyId, requested) {
+  const current = await editableSemesterFor(facultyId);
+  if (requested === undefined || requested === null || requested === '') return { ok: true, ...current };
+  if (current.legacy) return { ok: false, status: 409, error: 'Semester schedules are not set up yet. Ask the administrator to run the semester migration first.' };
+  if (!isEditableKey(requested, current.semesterKey)) return { ok: false, status: 400, error: 'Choose the current semester or one of the next two.' };
+  return { ok: true, semesterKey: requested, legacy: false };
+}
+const withSemester = (semesterKey) => (semesterKey ? { semesterKey } : {});
 const hasSignedIn = (u) => Boolean(u && (u.googleSub || u.privacyAcceptedAt));
 const classLine = (b) => `${b.subject} in ${b.room}, ${DAY_LABELS[b.dayOfWeek]} ${fmtTime(b.startTime)} - ${fmtTime(b.endTime)}`;
 const DAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -322,13 +387,17 @@ router.post('/schedule/add', requireAuth(SCHEDULE_EDITORS), async (req, res) => 
   try {
     const facultyId = req.user.role === 'FACULTY' ? req.user.userId : req.body.facultyId;
     if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Choose an instructor.' });
-    const faculty = await User.findOne({ _id: facultyId, role: 'FACULTY' }).select('googleSub privacyAcceptedAt');
+    // A Dean who teaches has his own classes too (Doc 1: deans acting as faculty).
+    const faculty = await User.findOne({ _id: facultyId, role: { $in: ['FACULTY', 'DEAN'] } }).select('googleSub privacyAcceptedAt');
     if (!faculty) return res.status(404).json({ error: 'Faculty member not found.' });
+    const sem = await semesterForWrite(faculty._id, req.body && req.body.semesterKey);
+    if (!sem.ok) return res.status(sem.status).json({ error: sem.error });
 
-    const check = await classBlockCheck(faculty._id, req.body, null);
+    const check = await classBlockCheck(faculty._id, req.body, { semesterKey: sem.semesterKey, requestedSetId: req.body && req.body.scheduleSetId });
     if (!check.ok) return res.status(400).json({ error: check.error });
 
-    const created = await Schedule.create({ facultyId: faculty._id, ...check.value });
+    const created = await Schedule.create({ facultyId: faculty._id, ...check.value, ...withSemester(sem.semesterKey), ...withTab(check.setId) });
+    await touchSemester(faculty._id, sem.semesterKey);
     await appendHistoryEvent({
       userId: faculty._id, eventType: 'CLASS_SCHEDULE_ADDED', ...appendActor(req),
       details: { dayOfWeek: created.dayOfWeek, startTime: created.startTime, endTime: created.endTime, subject: created.subject, room: created.room },
@@ -349,13 +418,15 @@ router.put('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
     if (!block) return res.status(404).json({ error: 'Class not found.' });
     if (!ownScheduleOnly(req, block.facultyId)) return res.status(403).json({ error: 'You can only change your own class schedule.' });
 
-    const check = await classBlockCheck(block.facultyId, req.body, block._id);
+    const raw = { ...req.body, weekSet: req.body && req.body.weekSet ? req.body.weekSet : (block.weekSet || 'ALL') };
+    const check = await classBlockCheck(block.facultyId, raw, { row: block, semesterKey: block.semesterKey || null, savedWeekSet: block.weekSet || 'ALL' });
     if (!check.ok) return res.status(400).json({ error: check.error });
 
     const before = classLine(block);
     const beforeSnapshot = block.toObject();
-    Object.assign(block, check.value); // the instructor never changes here
+    Object.assign(block, check.value); // the instructor, the semester and the schedule tab never change here
     await block.save();
+    await touchSemester(block.facultyId, block.semesterKey);
     await appendHistoryEvent({
       userId: block.facultyId, eventType: 'CLASS_SCHEDULE_UPDATED', ...appendActor(req),
       details: {
@@ -381,6 +452,7 @@ router.delete('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) =
     if (!ownScheduleOnly(req, existing.facultyId)) return res.status(403).json({ error: 'You can only change your own class schedule.' });
     const block = await Schedule.findByIdAndDelete(req.params.id);
     if (!block) return res.status(404).json({ error: 'Class not found.' });
+    await touchSemester(block.facultyId, block.semesterKey);
     await appendHistoryEvent({
       userId: block.facultyId, eventType: 'CLASS_SCHEDULE_REMOVED', ...appendActor(req),
       details: { dayOfWeek: block.dayOfWeek, startTime: block.startTime, endTime: block.endTime, subject: block.subject, room: block.room },
@@ -392,6 +464,170 @@ router.delete('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) =
     res.json({ message: 'Class removed.' });
   } catch (error) {
     res.status(500).json({ error: 'Server error removing the class.' });
+  }
+});
+
+// ---- Doc 1: semester schedules (Set A / Set B) ---------------------------------------------------------------
+// ?date= (or ?weekStart=) picks the day a read is for; default today (Manila). Invalid -> null.
+function readDate(req) {
+  const d = req.query.date || req.query.weekStart || manilaNow().dateStr;
+  return isValidDateString(d) ? d : null;
+}
+const byDayTime = (a, b) => (Number(a.dayOfWeek) - Number(b.dayOfWeek)) || String(a.startTime).localeCompare(String(b.startTime));
+// One semester's whole schedule for the editor and the read views.
+//   ?semesterKey=2026-2027-S2   that semester (for preparing the next one), or
+//   ?date=YYYY-MM-DD            the semester in effect on that date (default today), with that date's Set A / Set B week.
+router.get('/semester-schedule/:facultyId', requireAuth(ALL_ROLES), async (req, res) => {
+  try {
+    const { facultyId } = req.params;
+    if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
+    const date = readDate(req);
+    if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
+    if (req.query.semesterKey && !isSemesterKey(req.query.semesterKey)) return res.status(400).json({ error: 'Unknown semester.' });
+    const terms = await loadTerms();
+    const dated = await loadSemesterSchedule(facultyId, { from: date, terms }); // Doc 1 editor (until Doc 4 step 3)
+    const week = dated.weekFor(date);
+    const semesterKey = req.query.semesterKey || week.semesterKey;
+    const editor = await editorSemesters(facultyId, manilaNow().dateStr, terms); // Doc 2: the semesters the editor offers
+    // Rows from before the migration belong to the current semester (they move there on the first save).
+    const rows = semesterKey === week.semesterKey ? dated.forSemester(semesterKey)
+      : (editor.legacy && semesterKey === editor.currentKey ? dated.forSemester(null) : await loadSemesterEntries(facultyId, semesterKey));
+    const meta = semesterKey ? await FacultySemester.findOne({ facultyId, semesterKey }).select('alternation keepSet version carriedFrom reviewNotifiedAt reviewedAt').lean() : null;
+    const today = manilaNow().dateStr;
+    if (String(req.user.userId) === String(facultyId)) await notifyEndedAddedHours(facultyId); // Doc 3 Q7, checked lazily too
+    const student = req.user.role === 'STUDENT';
+    const strip = (list) => list.map(({ facultyId: _f, __v, ...r }) => (student ? (({ room, ...rest }) => rest)(r) : r)).sort(byDayTime);
+    res.json({
+      semesterKey, legacy: !semesterKey, semester: semesterKey ? semesterInfo(semesterKey, terms) : null, week,
+      currentKey: editor.currentKey, nextKey: editor.nextKey,
+      alternation: Boolean(meta && meta.alternation), keepSet: meta && !meta.alternation ? meta.keepSet || null : null, version: meta ? meta.version : 0,
+      carriedFrom: meta ? meta.carriedFrom : null, needsReview: Boolean(meta && meta.carriedFrom && !meta.reviewedAt),
+      // Doc 3 Q2: dates allowed for new "This week only" hours (only in the current semester), and finished ones left out.
+      oneTimeWindow: semesterKey === editor.currentKey ? thisWeekWindow(today) : null,
+      classes: strip(rows.classes), official: strip(rows.official),
+      added: strip(rows.added.filter(h => !isExpired(h, today)).map(h => ({ ...h, repeat: h.repeat !== false, date: h.date || null }))),
+    });
+  } catch (error) {
+    res.status(500).json({ error: 'Server error fetching the semester schedule.' });
+  }
+});
+
+// Batch save (Doc 1 section 8, Doc 2): every pending change of the editor in ONE request, all or nothing, across the
+// semesters being edited (the current one and the next).
+// Body: { facultyId (Admin / Dean only), semesters: [{ semesterKey, baseVersion, alternation?, ops: [{ op, type, id?, tempId?, data }] }] }
+//   (the one-semester form { semesterKey?, baseVersion, alternation?, ops } is accepted too)
+//   409 { code: 'STALE', semesterKey, liveVersion }  a semester changed since the editor loaded it
+//   422 { errors: [{ semesterKey, opIndex, id?, tempId?, field?, message }] }  nothing was saved
+//   200 { semesters: [{ semesterKey, version, alternation, idMap: { tempId: id }, entries, counts }] }
+// Permissions: classes as the single-entry routes (Admin / Dean anyone's, Faculty their own); consultation and added
+// hours only by the faculty member themselves (as before). A faculty member whose rows predate the semester migration
+// has them moved into the current semester first (the same step as scripts/migrateScheduleSemesters.js).
+router.post('/schedule/batch', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const facultyId = req.user.role === 'FACULTY' ? req.user.userId : body.facultyId;
+    if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Choose an instructor.' });
+    const owner = await User.findOne({ _id: facultyId, role: { $in: ['FACULTY', 'DEAN'] } }).select('role googleSub privacyAcceptedAt');
+    if (!owner) return res.status(404).json({ error: 'Faculty member not found.' });
+    const isOwner = String(owner._id) === String(req.user.userId);
+
+    const requested = Array.isArray(body.semesters) ? body.semesters : [{ semesterKey: body.semesterKey, baseVersion: body.baseVersion, alternation: body.alternation, ops: body.ops }];
+    if (!requested.length || requested.length > 3) return res.status(400).json({ error: 'Nothing to save.' });
+
+    let current = await editorSemesters(owner._id);
+    const parts = [];
+    for (const r of requested) {
+      const semesterKey = (r && r.semesterKey) || current.currentKey;
+      if (!isEditableKey(semesterKey, current.currentKey)) return res.status(400).json({ error: 'Choose the current semester or one of the next two.' });
+      if (parts.some(p => p.semesterKey === semesterKey)) return res.status(400).json({ error: 'Each semester can appear only once in a save.' });
+      if (r.alternation !== undefined && typeof r.alternation !== 'boolean') return res.status(400).json({ error: 'Set A / Set B must be on or off.' });
+      if (r.keepSet !== undefined && ![null, 'A', 'B'].includes(r.keepSet)) return res.status(400).json({ error: 'Choose Set A or Set B to keep active.' });
+      const baseVersion = Number(r.baseVersion);
+      if (!Number.isInteger(baseVersion) || baseVersion < 0) return res.status(400).json({ error: 'Reload the schedule before saving.' });
+      parts.push({ semesterKey, baseVersion, requestedAlternation: r.alternation, requestedKeepSet: r.keepSet, ops: r.ops });
+    }
+    if (current.legacy) {
+      await adoptLegacyRows(owner._id, current.currentKey);
+      current = await editorSemesters(owner._id);
+    }
+
+    const stale = (semesterKey, v) => res.status(409).json({ code: 'STALE', semesterKey, liveVersion: v, error: 'This schedule was changed somewhere else (another tab, an import or the carry-over). Reload it and make your changes again.' });
+    const upcoming = await Appointment.find({ facultyId: owner._id, status: { $in: ['PENDING', 'APPROVED'] }, date: { $gte: manilaNow().dateStr } }).select('date time duration status').lean();
+    const errors = [];
+    for (const p of parts) {
+      p.semRow = await FacultySemester.findOne({ facultyId: owner._id, semesterKey: p.semesterKey }).lean();
+      p.liveVersion = p.semRow ? p.semRow.version : 0;
+      if (p.liveVersion !== p.baseVersion) return stale(p.semesterKey, p.liveVersion);
+      p.alternationBefore = Boolean(p.semRow && p.semRow.alternation);
+      p.keepSetBefore = p.semRow && !p.alternationBefore ? p.semRow.keepSet || null : null;
+      p.alternation = typeof p.requestedAlternation === 'boolean' ? p.requestedAlternation : p.alternationBefore;
+      const [entries, inScope] = await Promise.all([
+        loadSemesterEntries(owner._id, p.semesterKey),
+        appointmentsInSemester(owner._id, p.semesterKey, p.alternation, upcoming),
+      ]);
+      p.plan = planBatch(entries, p.ops, {
+        role: owner.role, alternationBefore: p.alternationBefore, alternation: p.alternation,
+        keepSetBefore: p.keepSetBefore, keepSet: p.requestedKeepSet,
+        today: manilaNow().dateStr, oneTimeWindow: p.semesterKey === current.currentKey ? thisWeekWindow() : null,
+        editableTypes: isOwner ? ['class', 'consultation', 'added'] : ['class'],
+        approved: inScope.filter(a => a.status === 'APPROVED'), pending: inScope.filter(a => a.status === 'PENDING'),
+        newId: () => new mongoose.Types.ObjectId().toString(),
+      });
+      if (!p.plan.ok) errors.push(...p.plan.errors.map(e => ({ semesterKey: p.semesterKey, ...e })));
+    }
+    if (errors.length) return res.status(422).json({ error: 'Nothing was saved. Fix the marked changes and try again.', errors });
+
+    // Claim every version first: of two saves made from the same version, only one gets past this point.
+    const reviewed = isOwner ? { reviewedAt: new Date() } : {};
+    const claimed = [];
+    const releaseClaims = () => Promise.all(claimed.map(p => FacultySemester.updateOne({ _id: p.claimed._id }, { $set: { alternation: p.alternationBefore, keepSet: p.keepSetBefore } }).catch(() => {})));
+    for (const p of parts) {
+      p.claimed = p.semRow
+        ? await FacultySemester.findOneAndUpdate({ _id: p.semRow._id, version: p.liveVersion }, { $inc: { version: 1 }, $set: { alternation: p.alternation, keepSet: p.plan.keepSet, ...reviewed } }, { new: true }).lean()
+        : await FacultySemester.create({ facultyId: owner._id, semesterKey: p.semesterKey, alternation: p.alternation, keepSet: p.plan.keepSet, version: 1, ...reviewed })
+          .then(d => d.toObject()).catch(e => { if (e && e.code === 11000) return null; throw e; });
+      if (!p.claimed) {
+        await releaseClaims();
+        const now = await FacultySemester.findOne({ facultyId: owner._id, semesterKey: p.semesterKey }).select('version').lean();
+        return stale(p.semesterKey, now ? now.version : 0);
+      }
+      claimed.push(p);
+    }
+
+    const applied = [];
+    try {
+      for (const p of parts) {
+        await applyWrites(batchStore(owner._id, p.semesterKey), p.plan.writes);
+        applied.push(p);
+      }
+    } catch (e) {
+      for (const p of applied.reverse()) {
+        await applyWrites(batchStore(owner._id, p.semesterKey), invertWrites(p.plan.writes)).catch(err => console.error('Schedule batch undo failed:', err.message));
+      }
+      await releaseClaims();
+      console.error('Schedule batch save failed:', e.cause ? e.cause.message : e.message);
+      return res.status(500).json({ error: 'Could not save the schedule. Nothing was changed.' });
+    }
+
+    const out = [];
+    for (const p of parts) {
+      const counts = { created: p.plan.writes.create.length, updated: p.plan.writes.update.length, removed: p.plan.writes.delete.length };
+      const alternationChanged = p.alternation !== p.alternationBefore || p.plan.keepSet !== p.keepSetBefore;
+      if (counts.created + counts.updated + counts.removed > 0 || alternationChanged) {
+        await appendHistoryEvent({
+          userId: owner._id, eventType: 'SCHEDULE_BATCH_SAVED', ...appendActor(req),
+          details: { semesterKey: p.semesterKey, ...counts, alternation: p.alternation, keepSet: p.plan.keepSet, alternationChanged },
+        });
+        if (hasSignedIn(owner) && !isOwner) {
+          await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your class schedule was changed', message: `${counts.created} added, ${counts.updated} changed, ${counts.removed} removed for ${p.semesterKey}.`, page: 'schedule' });
+        }
+      }
+      out.push({ semesterKey: p.semesterKey, version: p.claimed.version, alternation: p.alternation, keepSet: p.plan.keepSet, idMap: p.plan.idMap, entries: p.plan.result, counts });
+    }
+    res.json({ message: 'Schedule saved.', semesters: out, ...out[0] });
+  } catch (error) {
+    console.error('Schedule batch save error:', error.message);
+    res.status(500).json({ error: 'Server error saving the schedule. Nothing was changed.' });
   }
 });
 
@@ -781,42 +1017,51 @@ router.get('/announcements/:section', requireAuth(ALL_ROLES), async (req, res) =
 // Bookable slots for one faculty member over the next 4 weeks: hourly pieces of the official and added consultation
 // hours, plus vacant hours (Mon-Fri, 8 AM-5 PM). `busy` lists the class and approved-appointment times (no names)
 // so the calendar can show why a cell is not bookable.
-async function loadSlots(facultyId, flaggedDate = '') {
+// opts.partTime (Doc 3 Q5): only the faculty member's class days are requestable; the last slot of each is marked lastOfDay.
+async function loadSlots(facultyId, flaggedDate = '', { partTime = false } = {}) {
   const today = manilaNow().dateStr;
   const horizon = addDays(today, 28);
-  const [official, added, classes, appointments, blockers] = await Promise.all([
-    ConsultationHours.find({ facultyId }).lean(),
-    AddedConsultationHours.find({ facultyId, dayOfWeek: { $in: CONSULTATION_DAYS } }).lean(),
-    Schedule.find({ facultyId }).lean(),
+  const [dated, appointments, blockers] = await Promise.all([
+    loadDatedSchedule(facultyId, { from: today, to: horizon }),
     Appointment.find({ facultyId, status: { $in: ['PENDING', 'APPROVED'] }, date: { $gte: today, $lt: horizon } }).lean(),
     // A meeting or leave the faculty posted closes those hours to new bookings (existing bookings are left alone).
     FacultyStatusEntry.find({ facultyId, type: { $in: BOOKING_BLOCKING }, endAt: { $gt: new Date() } }).lean(),
   ]);
-  return {
-    slots: dropBlockedSlots(buildSlots({ official, added, classes, appointments, today, nowMs: Date.now(), weeks: 4, leadHours: BOOKING_LEAD_HOURS, flaggedDate }), blockers),
-    busy: buildBusy({ classes, appointments, today, weeks: 4, flaggedDate }),
-  };
+  // Doc 4: every day uses the schedule tab in use on that date (resolveActiveSet).
+  const cache = new Map();
+  const forDate = (d) => { if (!cache.has(d)) cache.set(d, dated.forDate(d)); return cache.get(d); };
+  let slots = dropBlockedSlots(buildSlots({ appointments, today, nowMs: Date.now(), weeks: 4, leadHours: BOOKING_LEAD_HOURS, flaggedDate, forDate }), blockers);
+  if (partTime) slots = partTimeSlots(slots, (d) => forDate(d).classes);
+  // A Saturday / Sunday is shown only when it has bookable added hours (Doc 3 Q4).
+  const weekendDates = new Set(slots.filter(s => [0, 6].includes(dayOfWeekOf(s.date))).map(s => s.date));
+  return { slots, busy: buildBusy({ appointments, today, weeks: 4, flaggedDate, forDate, weekendDates }) };
 }
+const isPartTime = (u) => Boolean(u && u.employmentType === 'Part-time');
 
 router.get('/slots/:facultyId', requireAuth(ALL_ROLES), async (req, res) => {
   try {
-    const faculty = await User.findOne(consultableFilter({ _id: req.params.facultyId })).select('flaggedDate accountStatus');
+    const faculty = await User.findOne(consultableFilter({ _id: req.params.facultyId })).select('flaggedDate accountStatus employmentType');
     if (!faculty || (req.user.role !== 'ADMIN' && ['RESTRICTED', 'ARCHIVED'].includes(faculty.accountStatus))) {
       return res.status(404).json({ error: 'Faculty member not found.' });
     }
-    const { slots, busy } = await loadSlots(faculty._id, faculty.flaggedDate);
-    res.json({ leadHours: BOOKING_LEAD_HOURS, slots, busy });
+    const { slots, busy } = await loadSlots(faculty._id, faculty.flaggedDate, { partTime: isPartTime(faculty) });
+    res.json({ leadHours: BOOKING_LEAD_HOURS, slots, busy, partTime: isPartTime(faculty) });
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching consultation slots.' });
   }
 });
 
-// --- Added consultation hours: extra WEEKLY hours in vacant time, on top of the 4 official weekly hours ---
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// --- Added consultation hours: extra hours in vacant time, on top of the 4 official weekly hours ---
+// Doc 3: "Every week" (repeat true) or "This week only" (repeat false + date), any day including Saturday and Sunday.
 
+// The owner's own list (current semester). Finished one-time hours are marked expired (they stay in the history).
 router.get('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) => {
   try {
-    res.json(await AddedConsultationHours.find({ facultyId: req.user.userId, dayOfWeek: { $in: CONSULTATION_DAYS } }).sort({ dayOfWeek: 1, startTime: 1 }));
+    await notifyEndedAddedHours(req.user.userId);
+    const sem = await editableSemesterFor(req.user.userId);
+    const today = manilaNow().dateStr;
+    const rows = await AddedConsultationHours.find({ facultyId: req.user.userId, semesterKey: sem.semesterKey || null }).sort({ dayOfWeek: 1, startTime: 1 }).lean();
+    res.json(rows.map(r => ({ ...r, repeat: r.repeat !== false, date: r.date || null, expired: isExpired(r, today) })));
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching added hours.' });
   }
@@ -825,32 +1070,50 @@ router.get('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) =>
 router.post('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) => {
   try {
     const facultyId = req.user.userId;
-    const { dayOfWeek, startTime, endTime } = req.body || {};
-    const dow = parseDay(dayOfWeek); // null / '' must not become 0
-    if (!Number.isInteger(dow) || !HHMM.test(String(startTime)) || !HHMM.test(String(endTime))) {
-      return res.status(400).json({ error: 'Choose a day, a start time and an end time.' });
-    }
-    if (!isConsultationDay(dow)) {
-      return res.status(400).json({ error: 'Consultation hours are only available Monday to Friday.' });
-    }
-    const s = timeToMinutes(startTime), e = timeToMinutes(endTime);
-    if (e - s < 30) return res.status(400).json({ error: 'Added hours must be at least 30 minutes long.' });
-    if (s < OPERATING_START || s > OPERATING_LAST_START || e > OPERATING_LAST_END) return res.status(400).json({ error: 'Added hours must start between 7:30 AM and 6:30 PM and end by 7:00 PM.' });
+    // The shared check (utils/scheduleRules.js): 30-minute grid, 7:30 AM - 7:00 PM, any day; "This week only" takes its
+    // day from the date.
+    const shape = validateEntryShape('added', req.body || {});
+    if (!shape.ok) return res.status(400).json({ error: shape.error });
+    const v = shape.value;
 
-    const [classes, official, added] = await Promise.all([
-      Schedule.find({ facultyId, dayOfWeek: dow }),
-      ConsultationHours.find({ facultyId, dayOfWeek: dow }),
-      AddedConsultationHours.find({ facultyId, dayOfWeek: dow }),
-    ]);
-    const hit = (list) => list.some(b => overlaps(s, e, timeToMinutes(b.startTime), timeToMinutes(b.endTime)));
+    // Doc 1: added hours belong to the semester shown today and to a week set; only rows whose sets meet can overlap.
+    const sem = await editableSemesterFor(facultyId);
+    const mode = await semesterModeOf(facultyId, sem.semesterKey);
+    if (v.weekSet !== 'ALL' && !mode.alternation) return res.status(400).json({ error: 'Turn on Set A / Set B for this semester first.' });
+    const today = manilaNow().dateStr;
+    if (!v.repeat) {
+      const w = thisWeekWindow(today);
+      if (v.date < w.from || v.date > w.to) return res.status(400).json({ error: `"This week only" hours must be on a date from ${w.from} to ${w.to}.` });
+    }
+    // Doc 4: "Every week" hours go into the tab in use today and are checked against that tab (and against "This week
+    // only" hours on its days this week); "This week only" hours are checked against the tab in use on their date.
+    const schedule = await loadDatedSchedule(facultyId);
+    const setId = schedule.weekFor(v.repeat ? today : v.date).setId;
+    let tab;
+    if (v.repeat) {
+      tab = schedule.forSet(setId);
+      const onceThisWeek = [];
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(today, i);
+        if (schedule.weekFor(d).setId === setId) onceThisWeek.push(...schedule.forDate(d).added.filter(r => r.repeat === false));
+      }
+      tab = { ...tab, added: [...tab.added, ...onceThisWeek] };
+    } else {
+      tab = schedule.forDate(v.date);
+    }
+    const live = (rows) => rows.filter(r => !isExpired(r, today)); // finished one-time hours do not block
+    const [classes, official, added] = [tab.classes, tab.official, tab.added].map(live);
+    const candidate = { ...v, type: 'added' };
+    const hit = (list) => list.some(b => entriesConflict(b, candidate));
     if (hit(classes)) return res.status(400).json({ error: 'That time overlaps your teaching schedule. Added hours go in your vacant time.' });
     if (hit(official)) return res.status(400).json({ error: 'That time is already part of your weekly consultation hours.' });
     if (hit(added)) return res.status(400).json({ error: 'You already added hours that overlap this time.' });
 
-    const addedHour = await AddedConsultationHours.create({ facultyId, dayOfWeek: dow, startTime, endTime });
+    const addedHour = await AddedConsultationHours.create({ facultyId, ...v, ...withSemester(sem.semesterKey), ...(v.repeat ? withTab(setId) : {}) });
+    await touchSemester(facultyId, sem.semesterKey);
     await appendHistoryEvent({
       userId: facultyId, eventType: 'ADDED_CONSULTATION_HOURS',
-      ...appendActor(req), details: { dayOfWeek: dow, startTime, endTime },
+      ...appendActor(req), details: { dayOfWeek: v.dayOfWeek, startTime: v.startTime, endTime: v.endTime, repeat: v.repeat, ...(v.date ? { date: v.date } : {}) },
     });
     res.json(addedHour);
   } catch (error) {
@@ -858,10 +1121,15 @@ router.post('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) =
   }
 });
 
-// Weekly added hours of any faculty member (shown on their public master schedule).
+// Weekly ("Every week") added hours of any faculty member in effect on a date; "This week only" ones are not included.
 router.get('/added-hours/of/:facultyId', requireAuth(ALL_ROLES), async (req, res) => {
   try {
-    res.json(await AddedConsultationHours.find({ facultyId: req.params.facultyId, dayOfWeek: { $in: CONSULTATION_DAYS } }).sort({ dayOfWeek: 1, startTime: 1 }).select('dayOfWeek startTime endTime'));
+    if (!mongoose.isValidObjectId(req.params.facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
+    const date = readDate(req);
+    if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
+    const rows = (await weekPatternOn(req.params.facultyId, date)).added; // Doc 4: the tab in use that week
+    res.json(rows.sort(byDayTime)
+      .map(({ _id, dayOfWeek, startTime, endTime, weekSet }) => ({ _id, dayOfWeek, startTime, endTime, weekSet: weekSet || 'ALL' })));
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching added hours.' });
   }
@@ -873,12 +1141,18 @@ router.delete('/added-hours/:id', requireAuth(['FACULTY', 'DEAN']), async (req, 
     if (!block) return res.status(404).json({ error: 'Not found.' });
     const s = timeToMinutes(block.startTime), e = timeToMinutes(block.endTime);
     const today = manilaNow().dateStr;
-    const open = await Appointment.find({ facultyId: block.facultyId, date: { $gte: today }, status: { $in: ['PENDING', 'APPROVED'] } });
-    // Upcoming requests on this weekday inside the hours being removed would be left stranded.
-    if (open.some(a => dayOfWeekOf(a.date) === block.dayOfWeek && overlaps(s, e, timeToMinutes(a.time), timeToMinutes(a.time) + (Number(a.duration) || 60)))) {
+    const upcomingOpen = await Appointment.find({ facultyId: block.facultyId, date: { $gte: today }, status: { $in: ['PENDING', 'APPROVED'] } }).select('date time duration').lean();
+    // Doc 4: only requests on dates when these hours' tab is in use count ("This week only" hours: their own date).
+    const schedule = await loadDatedSchedule(block.facultyId);
+    const open = block.repeat === false ? upcomingOpen : onDatesUsingTab(upcomingOpen, schedule, schedule.setOfRow(block));
+    // Upcoming requests on this weekday (or, for "This week only" hours, on that date) inside the hours being removed
+    // would be left stranded.
+    const sameDay = (a) => (block.repeat === false ? a.date === block.date : dayOfWeekOf(a.date) === block.dayOfWeek);
+    if (open.some(a => sameDay(a) && overlaps(s, e, timeToMinutes(a.time), timeToMinutes(a.time) + (Number(a.duration) || 60)))) {
       return res.status(400).json({ error: 'Students have upcoming requests in these hours. Decline or cancel them first.' });
     }
     await block.deleteOne();
+    await touchSemester(block.facultyId, block.semesterKey);
     await appendHistoryEvent({
       userId: block.facultyId, eventType: 'ADDED_CONSULTATION_HOURS_REMOVED',
       ...appendActor(req), details: { dayOfWeek: block.dayOfWeek, startTime: block.startTime, endTime: block.endTime },
@@ -897,9 +1171,11 @@ router.get('/group-offers', requireAuth(['STUDENT']), async (req, res) => {
     const { facultyId, date, time, reason } = req.query;
     if (!mongoose.isValidObjectId(facultyId) || !date) return res.json({ offers: [] });
     const approved = await Appointment.find({ facultyId, date, status: { $in: ['PENDING', 'APPROVED'] } }).select('facultyId date time duration reason status groupId createdAt').lean();
+    if (!isValidDateString(date)) return res.json({ offers: [] });
     const offers = joinOffers(approved.filter(a => a.status === 'APPROVED' || a.groupId), { facultyId, date, time, reason: String(reason || '') })
       .filter(o => minutesUntil(date, o.time) > 0);
-    res.json({ offers });
+    // Doc 4: never offer a session that now runs into a class of the schedule tab in use on that date.
+    res.json({ offers: offersClearOfClasses(offers, await entriesOn(facultyId, date), date) });
   } catch (error) {
     console.error('Group offers error:', error);
     res.status(500).json({ error: 'Could not check for open group sessions.' });
@@ -920,7 +1196,7 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     // The request must match a real, open slot (consultation hours or a vacant hour, Mon-Fri 8 AM-5 PM): this covers
     // the 1-hour lead time, operating hours, classes, approved appointments and the faculty's
     // out-of-office date. The duration comes from the slot, not from the student.
-    const faculty = await User.findOne(consultableFilter({ _id: facultyId })).select('name flaggedDate accountStatus weeklyRequestLimit');
+    const faculty = await User.findOne(consultableFilter({ _id: facultyId })).select('name flaggedDate accountStatus weeklyRequestLimit employmentType');
     if (!faculty || ['RESTRICTED', 'ARCHIVED'].includes(faculty.accountStatus)) {
       return res.status(404).json({ error: 'Faculty member not found.' });
     }
@@ -942,8 +1218,12 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     }
     const slot = joinStarter
       ? { date: joinStarter.date, start: joinStarter.time, duration: joinStarter.duration }
-      : (await loadSlots(faculty._id, faculty.flaggedDate)).slots.find(x => x.date === date && x.start === time);
+      : (await loadSlots(faculty._id, faculty.flaggedDate, { partTime: isPartTime(faculty) })).slots.find(x => x.date === date && x.start === time);
     if (!slot) {
+      if (!joinStarter && isPartTime(faculty) && isValidDateString(date)) {
+        const { classes } = await entriesOn(faculty._id, date);
+        if (!classes.length) return res.status(400).json({ error: 'This faculty member is part-time and is only on campus on their class days. Please choose one of those days.', code: 'PART_TIME_DAY' });
+      }
       return res.status(400).json({ error: 'That time slot is not available. Please choose one from the faculty\'s consultation hours.' });
     }
     const duration = slot.duration;
@@ -1346,15 +1626,15 @@ router.get('/appointments/me/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN']
     const today = manilaNow().dateStr;
     const isOpen = (a) => a.status === 'PENDING' && a.date >= today;
     if (!appointments.some(isOpen)) return res.json(appointments);
-    const [official, added, classes] = await Promise.all([
-      ConsultationHours.find({ facultyId }).lean(),
-      AddedConsultationHours.find({ facultyId, dayOfWeek: { $in: CONSULTATION_DAYS } }).lean(),
-      Schedule.find({ facultyId }).lean(),
-    ]);
+    // Doc 4: each request uses the schedule tab in use on its own date.
+    const openDates = appointments.filter(isOpen).map(a => a.date).sort();
+    const dated = await loadDatedSchedule(facultyId, { from: openDates[0], to: openDates[openDates.length - 1] });
     const approved = appointments.filter(a => a.status === 'APPROVED');
-    res.json(appointments.map(a => isOpen(a)
-      ? { ...a.toObject(), availableWindow: openWindow({ date: a.date, time: a.time, official, added, classes, appointments: approved, excludeId: a._id }) }
-      : a));
+    res.json(appointments.map(a => {
+      if (!isOpen(a)) return a;
+      const { official, added, classes } = dated.forDate(a.date);
+      return { ...a.toObject(), availableWindow: openWindow({ date: a.date, time: a.time, official, added, classes, appointments: approved, excludeId: a._id }) };
+    }));
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching my appointments' });
   }
@@ -1573,31 +1853,54 @@ router.post('/consultation-hours', requireAuth(['FACULTY', 'DEAN']), async (req,
     const facultyId = req.user.userId; // always the logged-in faculty, never trust the body
 
     // Consultation hours are Monday to Friday only (a weekend class may exist, a weekend consultation may not).
-    if (!Array.isArray(hours) || hours.some(h => !isConsultationDay(parseDay(h && h.dayOfWeek)))) {
+    if (!Array.isArray(hours) || hours.length > 60 || hours.some(h => !isConsultationDay(parseDay(h && h.dayOfWeek)))) {
       return res.status(400).json({ error: 'Consultation hours are only available Monday to Friday.' });
     }
 
+    // Doc 1: this replaces the official hours of the semester shown today. A semester with Set A / Set B weeks is
+    // saved through the batch editor instead (this form has no week sets).
+    // Also refused while Set A / Set B is off with a set on standby: replacing every row would delete the standby hours.
+    const sem = await editableSemesterFor(facultyId);
+    const mode = await semesterModeOf(facultyId, sem.semesterKey);
+    if (mode.alternation || mode.keepSet) {
+      return res.status(409).json({ error: 'This semester uses Set A / Set B weeks. Save consultation hours in the schedule editor.' });
+    }
+
+    // Each block: 30-minute grid, 7:00 AM - 7:00 PM, end after start (the shared rule, utils/scheduleRules.js).
+    const clean = [];
+    for (const h of hours) {
+      const r = validateEntryShape('consultation', { ...h, weekSet: 'ALL' });
+      if (!r.ok) return res.status(400).json({ error: r.error });
+      clean.push(r.value);
+    }
+
     // 1. Total must be exactly 4 hours (240 minutes)
-    const totalMinutes = hours.reduce((sum, h) => sum + (timeToMinutes(h.endTime) - timeToMinutes(h.startTime)), 0);
+    const totalMinutes = clean.reduce((sum, h) => sum + (timeToMinutes(h.endTime) - timeToMinutes(h.startTime)), 0);
     const totalError = hoursTotalError(req.user.role, totalMinutes);
     if (totalError) return res.status(400).json({ error: totalError });
 
+    // The blocks may not overlap each other.
+    const typed = clean.map(h => ({ ...h, type: 'consultation' }));
+    const [pair] = findConflicts(typed);
+    if (pair) return res.status(400).json({ error: `${describeEntry(typed[pair[0]])} overlaps ${describeEntry(typed[pair[1]])}.` });
+    // Doc 4: this replaces the official hours of the schedule tab in use today.
+    const schedule = await loadDatedSchedule(facultyId);
+    const setId = schedule.weekFor(manilaNow().dateStr).setId;
+    const tab = schedule.forSet(setId);
+
     // 2. None of these blocks may overlap the faculty's own teaching schedule
-    const teachingSchedule = await Schedule.find({ facultyId });
-    for (const block of hours) {
-      const conflict = teachingSchedule.some(cls => 
-        cls.dayOfWeek === block.dayOfWeek &&
-        timeToMinutes(block.startTime) < timeToMinutes(cls.endTime) &&
-        timeToMinutes(cls.startTime) < timeToMinutes(block.endTime)
-      );
-      if (conflict) {
-        return res.status(400).json({ error: `Consultation block on day ${block.dayOfWeek} overlaps your teaching schedule.` });
+    // (same tab; the day is compared as a number now, so a day sent as text can no longer slip past)
+    const teachingSchedule = tab.classes;
+    for (const block of typed) {
+      if (teachingSchedule.some(cls => entriesConflict(cls, block))) {
+        return res.status(400).json({ error: `Consultation block on ${DAY_LABELS[block.dayOfWeek]} overlaps your teaching schedule.` });
       }
     }
 
-    const previous = await ConsultationHours.find({ facultyId }).select('dayOfWeek startTime endTime').lean();
-    await ConsultationHours.deleteMany({ facultyId });
-    const created = await ConsultationHours.insertMany(hours.map(h => ({ ...h, facultyId })));
+    const previous = tab.official;
+    await ConsultationHours.deleteMany({ facultyId, _id: { $in: previous.map(h => h._id) } });
+    const created = await ConsultationHours.insertMany(clean.map(h => ({ ...h, facultyId, ...withSemester(sem.semesterKey), ...withTab(setId) })));
+    await touchSemester(facultyId, sem.semesterKey);
     await appendHistoryEvent({
       userId: facultyId, eventType: 'CONSULTATION_HOURS_REPLACED',
       ...appendActor(req),
@@ -1629,10 +1932,9 @@ const validateNote = async (facultyId, { date, startTime, endTime, text }) => {
 
   // Weekday of the specific date, timezone-safe. 0=Sun ... 6=Sat (matches Schedule/ConsultationHours).
   const dayOfWeek = new Date(date + 'T00:00:00Z').getUTCDay();
-  const fixed = [
-    ...(await Schedule.find({ facultyId, dayOfWeek })),
-    ...(await ConsultationHours.find({ facultyId, dayOfWeek })),
-  ];
+  // Doc 4: the schedule tab in use on that date.
+  const onDate = await entriesOn(facultyId, date);
+  const fixed = [...onDate.classes, ...onDate.official].filter(b => Number(b.dayOfWeek) === dayOfWeek);
   const conflict = fixed.some(b =>
     timeToMinutes(startTime) < timeToMinutes(b.endTime) &&
     timeToMinutes(b.startTime) < timeToMinutes(endTime)
@@ -1695,14 +1997,18 @@ router.delete('/notes/:id', requireAuth(['FACULTY', 'DEAN']), async (req, res) =
 
 router.get('/faculty/:id/public-schedule', async (req, res) => {
   try {
-    const classes = await Schedule.find({ facultyId: req.params.id });
-    const consultHours = await ConsultationHours.find({ facultyId: req.params.id });
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid faculty id.' });
+    const date = readDate(req);
+    if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
+    // Doc 4: the schedule tab in use in the week of ?date= (default today).
+    const { classes, official: consultHours } = await weekPatternOn(req.params.id, date);
 
     // Class blocks: strip subject/room entirely, just mark the hours as unavailable
     const publicClasses = classes.map(c => ({
       dayOfWeek: c.dayOfWeek,
       startTime: c.startTime,
       endTime: c.endTime,
+      weekSet: c.weekSet || 'ALL',
       label: 'Class (Unavailable)'
     }));
 
@@ -1711,6 +2017,7 @@ router.get('/faculty/:id/public-schedule', async (req, res) => {
       dayOfWeek: c.dayOfWeek,
       startTime: c.startTime,
       endTime: c.endTime,
+      weekSet: c.weekSet || 'ALL',
       label: 'Consultation Hours (Book Here)'
     }));
 
@@ -1956,9 +2263,16 @@ router.get('/consultation-log/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN'
 });
 
 // Anyone can check a faculty member's declared hours (students need this to book)
+// Doc 4: the official hours of the schedule tab in use in the week of ?date= (default today).
 router.get('/consultation-hours/:facultyId', requireAuth(ALL_ROLES), async (req, res) => {
-  const hours = await ConsultationHours.find({ facultyId: req.params.facultyId });
-  res.json(hours);
+  try {
+    if (!mongoose.isValidObjectId(req.params.facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
+    const date = readDate(req);
+    if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
+    res.json((await weekPatternOn(req.params.facultyId, date)).official.sort(byDayTime));
+  } catch (error) {
+    res.status(500).json({ error: 'Server error fetching consultation hours.' });
+  }
 });
 
 // =========================================================================
@@ -1967,6 +2281,8 @@ router.get('/consultation-hours/:facultyId', requireAuth(ALL_ROLES), async (req,
 router.get('/notifications', requireAuth(ALL_ROLES), async (req, res) => {
   try {
     const userId = req.user.userId;
+    // Doc 3 Q7: "This week only" hours that have ended get their notice here too (the hourly job may have been asleep).
+    if (['FACULTY', 'DEAN'].includes(req.user.role)) await notifyEndedAddedHours(userId);
     const [items, unreadCount] = await Promise.all([
       Notification.find({ userId }).sort({ createdAt: -1 }).limit(30),
       Notification.countDocuments({ userId, read: false }),
