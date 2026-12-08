@@ -15,6 +15,9 @@ const { buildCsv } = require('../utils/csvExport');
 const { ACTIVITY_GROUPS, presentEvent } = require('../utils/eventGroups');
 const { activityPipeline, activityRow } = require('../utils/activityFeed');
 const { formatManilaDateTime, manilaNow } = require('../utils/manilaTime');
+const { scheduleForWeek } = require('../utils/scheduleSnapshotStore');
+
+const byDayTime = (a, b) => (a.dayOfWeek - b.dayOfWeek) || String(a.startTime).localeCompare(String(b.startTime));
 
 const router = express.Router();
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
@@ -251,6 +254,37 @@ router.get('/me/export.csv', requireAuth(ALL_ROLES), async (req, res) => {
   } catch (error) {
     console.error('Personal history export failed:', error.message);
     res.status(500).json({ error: 'Could not export your history.' });
+  }
+});
+
+// One week of a faculty member's schedule as it stood then (docs/history-nav-plan.md 3.5):
+//   ?facultyId=  whose schedule: your own, or anyone's for the Admin and the Dean
+//   ?date=       a day of the week shown (YYYY-MM-DD)
+//   ?asOf=       optional moment (ISO), e.g. a history event's time: the schedule right after that change
+// Consultation hours are shown to the faculty member themselves only (Doc 3), as in the live calendar.
+router.get('/schedule-week', requireAuth(ALL_ROLES), async (req, res) => {
+  try {
+    const facultyId = String(req.query.facultyId || '');
+    const date = String(req.query.date || '');
+    if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
+    if (!isValidDateString(date)) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
+    const isOwner = facultyId === String(req.user.userId);
+    if (!isOwner && !['ADMIN', 'DEAN'].includes(req.user.role)) return res.status(404).json({ error: 'Schedule not found.' });
+    let asOf = null;
+    if (req.query.asOf !== undefined) {
+      asOf = new Date(String(req.query.asOf));
+      if (Number.isNaN(asOf.getTime())) return res.status(400).json({ error: 'asOf must be a date and time.' });
+    }
+    const week = await scheduleForWeek(facultyId, date, { asOf });
+    res.json({
+      ...week,
+      classes: [...week.classes].sort(byDayTime),
+      official: isOwner ? [...week.official].sort(byDayTime) : [],
+      added: isOwner ? [...week.added].sort(byDayTime) : [],
+    });
+  } catch (error) {
+    console.error('Schedule week load failed:', error.message);
+    res.status(500).json({ error: 'Could not load the schedule for that week.' });
   }
 });
 

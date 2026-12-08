@@ -20,7 +20,7 @@ const ScheduleActivation = require('../models/ScheduleActivation');
 const ScheduleImport = require('../models/ScheduleImport');
 const { requireAuth } = require('../middleware/auth');
 const { notify } = require('../utils/notify');
-const { appendHistoryEvent } = require('../utils/historyEvents');
+const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
 const { manilaNow } = require('../utils/manilaTime');
 const { addDays, dayOfWeekOf } = require('../utils/slots');
 const { isExpired } = require('../utils/scheduleRules');
@@ -205,7 +205,7 @@ router.post('/schedule-sets/:id/batch', requireAuth(EDITORS), async (req, res) =
 
     const counts = { created: plan.writes.create.length, updated: plan.writes.update.length, removed: plan.writes.delete.length };
     if (counts.created + counts.updated + counts.removed > 0) {
-      await appendHistoryEvent({ userId: owner._id, eventType: 'SCHEDULE_BATCH_SAVED', ...appendActor(req), details: { scheduleSetId: id, scheduleName: set.name, ...counts } });
+      await appendScheduleEvent({ userId: owner._id, eventType: 'SCHEDULE_BATCH_SAVED', ...appendActor(req), details: { scheduleSetId: id, scheduleName: set.name, ...counts } });
       if (hasSignedIn(owner) && !isOwner) {
         await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your class schedule was changed', message: `${counts.created} added, ${counts.updated} changed, ${counts.removed} removed in ${set.name}.`, page: 'schedule' });
       }
@@ -250,7 +250,7 @@ router.post('/schedule-sets', requireAuth(EDITORS), async (req, res) => {
       const kinds = { class: rows.classes, consultation: rows.official, added: rows.added };
       for (const type of TYPES) if (kinds[type].length) await MODEL_OF[type].insertMany(copy(kinds[type]));
     }
-    await appendHistoryEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_ADDED', ...appendActor(req), details: { scheduleSetId: String(created._id), scheduleName: name, copiedFrom: source ? source.name : null } });
+    await appendScheduleEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_ADDED', ...appendActor(req), details: { scheduleSetId: String(created._id), scheduleName: name, copiedFrom: source ? source.name : null } });
     await sendList(res, owner._id, { message: source ? `${name} added as a copy of ${source.name}.` : `${name} added.`, setId: String(created._id) });
   } catch (error) {
     if (created) {
@@ -331,7 +331,7 @@ router.put('/schedule-sets/:id', requireAuth(EDITORS), async (req, res) => {
         if (e && e.code === 11000) return res.status(409).json({ error: 'You already have a schedule with that name.' });
         throw e;
       }
-      await appendHistoryEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_RENAMED', ...appendActor(req), details: { scheduleSetId: String(set._id), from: set.name, to: name } });
+      await appendScheduleEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_RENAMED', ...appendActor(req), details: { scheduleSetId: String(set._id), from: set.name, to: name } });
     }
     await sendList(res, owner._id, { message: 'Schedule renamed.' });
   } catch (error) {
@@ -363,7 +363,7 @@ router.delete('/schedule-sets/:id', requireAuth(EDITORS), async (req, res) => {
     }
     await ScheduleSet.updateOne({ _id: set._id }, { $set: { deleted: true, deletedAt: new Date() }, $inc: { version: 1 } });
     const cancelled = await ScheduleImport.updateMany({ facultyId: owner._id, scheduleSetId: set._id, status: 'SCHEDULED' }, { $set: { status: 'CANCELLED' } });
-    await appendHistoryEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_DELETED', ...appendActor(req), details: { scheduleSetId: id, scheduleName: set.name, importsCancelled: cancelled.modifiedCount || 0 } });
+    await appendScheduleEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_DELETED', ...appendActor(req), details: { scheduleSetId: id, scheduleName: set.name, importsCancelled: cancelled.modifiedCount || 0 } });
     await sendList(res, owner._id, { message: `${set.name} deleted.` });
   } catch (error) {
     console.error('Delete schedule error:', error.message);
@@ -410,7 +410,7 @@ async function switchTo(req, res, { owner, isOwner }, tabs, next, stateSet, say)
     return res.status(500).json({ error: 'Could not change the schedule in use. Nothing was changed.' });
   }
 
-  await appendHistoryEvent({ userId: owner._id, eventType: say.event, ...appendActor(req), details: { ...say.details, from: day } });
+  await appendScheduleEvent({ userId: owner._id, eventType: say.event, ...appendActor(req), details: { ...say.details, from: day } });
   if (hasSignedIn(owner) && !isOwner) {
     await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your active schedule was changed', message: say.notice, page: 'schedule' });
   }

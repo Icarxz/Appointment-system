@@ -10,6 +10,7 @@ const { importTarget, appointmentsForTab } = require('../utils/importTab');
 const ScheduleSet = require('../models/ScheduleSet');
 const { importSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { appendHistoryEvent } = require('../utils/historyEvents');
+const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
 
 // Every hour (and once at startup, to catch up after downtime): a staged schedule whose effectivity date has arrived is applied.
 // It is checked AGAIN first, against the appointments as they are today. If it no longer passes, it is marked FAILED and the faculty is told;
@@ -52,7 +53,7 @@ async function activateDueImports() {
       await ScheduleImport.updateMany(activeImportsFilter(imp.facultyId, store), { $set: { status: 'SUPERSEDED' } });
       await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ACTIVE', semesterKey, scheduleSetId: store.setId || null, failureReason: '', activatedAt: new Date(), previousSnapshot: { classes: r.snapshot.classes, hours: r.snapshot.hours } } });
       try {
-        await appendHistoryEvent({
+        await appendScheduleEvent({
           userId: imp.facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorRole: 'SYSTEM',
           details: {
             importId: imp._id, effectivityDate: imp.effectivityDate, term: imp.term, academicYear: imp.academicYear,

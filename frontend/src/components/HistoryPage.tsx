@@ -4,6 +4,7 @@ import ExportBar from './ExportBar';
 import HistoryToolbar from './HistoryToolbar';
 import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { useEffect, useMemo, useState } from 'react';
+import type { ComponentProps } from 'react';
 import {
   Badge, Box, Button, Flex, Heading, HStack, Select, Spinner, Table, Tbody, Td, Text, Th, Thead, Tr, VStack,
   useColorModeValue,
@@ -41,7 +42,11 @@ interface HistoryEvent {
   // Wording and grouping come from the backend (utils/eventDescription.js, utils/eventGroups.js).
   description: string;
   group: 'ACCOUNT' | 'SCHEDULE' | 'APPOINTMENT' | null;
+  hasSnapshot: boolean; // the schedule right after this change was recorded (utils/scheduleSnapshot.js)
 }
+
+interface ImportBlock { dayOfWeek: number; startTime: string; endTime: string; subject?: string; room?: string }
+type CalendarView = Omit<ComponentProps<typeof FacultyScheduleModal>, 'faculty' | 'isOpen' | 'onClose'>;
 
 interface PersonalHistory {
   activatedAt: string | null;
@@ -54,6 +59,8 @@ interface PersonalHistory {
       term: string;
       academicYear: string;
       createdAt: string;
+      classes?: ImportBlock[];
+      consultationHours?: ImportBlock[];
     }>;
   };
 }
@@ -98,6 +105,19 @@ const endTime = (start: string, duration: number) => {
 const appointmentPerson = (appointment: Consultation) => appointment.historyRole === 'STUDENT'
   ? (typeof appointment.facultyId === 'object' ? appointment.facultyId?.name : appointment.facultyId)
   : (typeof appointment.studentId === 'object' ? appointment.studentId?.name : appointment.studentName);
+
+// A history line that opens the calendar (mouse, Enter or Space). The hint is screen-only.
+function ClickRow({ children, label, onOpen }: { children: React.ReactNode; label: string; onOpen: () => void }) {
+  const hover = useColorModeValue('gray.50', 'whiteAlpha.100');
+  return (
+    <Flex role="button" tabIndex={0} aria-label={label} onClick={onOpen} cursor="pointer" justify="space-between" align="center" gap={3}
+      py={1} px={2} mx={-2} borderRadius="md" fontSize="sm" _hover={{ bg: hover }} _focusVisible={{ outline: '2px solid', outlineColor: 'blue.400' }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
+      <Text>{children}</Text>
+      <Text className="no-print" fontSize="xs" color="blue.500" flexShrink={0}>View calendar</Text>
+    </Flex>
+  );
+}
 
 function HistoryCard({ children }: { children: React.ReactNode }) {
   const bg = useColorModeValue('white', 'gray.800');
@@ -171,7 +191,8 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   const currentRole = localStorage.getItem('userRole') || '';
   // Click a consultation to see its details; faculty and Dean can also open their schedule as a read-only calendar.
   const [detailsId, setDetailsId] = useState<string | null>(null);
-  const [calendarOpen, setCalendarOpen] = useState(false);
+  // The calendar dialog: this week (and earlier weeks as they stood), one change, or one import's contents.
+  const [calendarView, setCalendarView] = useState<CalendarView | null>(null);
   const ownId = localStorage.getItem('userId') || '';
   const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY'])].sort();
   // Status changes are in the Schedule group too; they are left out here and get their own tab later.
@@ -352,7 +373,8 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
             <HistoryCard>
               <Heading size="sm" color={heading} mb={2}>My schedule</Heading>
               <Text fontSize="sm" color={muted} mb={3}>Your classes and consultation hours as a weekly calendar. This view cannot be edited.</Text>
-              <Button size="sm" colorScheme="blue" variant="outline" onClick={() => setCalendarOpen(true)} isDisabled={!ownId}>View calendar</Button>
+              <Button size="sm" colorScheme="blue" variant="outline" isDisabled={!ownId}
+                onClick={() => setCalendarView({ history: {}, title: 'My schedule' })}>View calendar</Button>
             </HistoryCard>
           </Box>
           <HistoryCard>
@@ -360,18 +382,40 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
             {!imports.length
               ? <Text color={muted}>{from || to ? 'No schedule imports take effect in this period.' : 'No schedule imports yet.'}</Text>
               : imports.map((item) => (
-                <Text key={item._id} fontSize="sm" py={1}>
+                <ClickRow key={item._id} label={`View what the import effective ${item.effectivityDate} contained`}
+                  onOpen={() => setCalendarView({
+                    title: `Schedule import, effective ${item.effectivityDate}`,
+                    initialWeek: item.effectivityDate,
+                    initialWeekLabel: 'Effective week',
+                    fixed: {
+                      classes: item.classes || [],
+                      official: item.consultationHours || [],
+                      added: [],
+                      note: `What this import contained (${item.status.toLowerCase()}, effective ${item.effectivityDate}): its classes and consultation hours, every week. It is the import itself, not the whole schedule in use that week.`,
+                    },
+                  })}>
                   {item.status} · effective {item.effectivityDate} · {item.term || 'Term not specified'} {item.academicYear} · added {displayTimestamp(item.createdAt)}
-                </Text>
+                </ClickRow>
               ))}
           </HistoryCard>
           <HistoryCard>
             <Heading size="sm" color={heading} mb={3}>Manual schedule changes</Heading>
             {!scheduleEvents.length
               ? <Text color={muted}>{from || to ? 'No schedule changes in this period.' : 'No manual schedule changes recorded.'}</Text>
-              : scheduleEvents.map((event) => (
-                <Text key={event._id} fontSize="sm" py={1}>{event.description} · {displayTimestamp(event.occurredAt)}</Text>
-              ))}
+              : scheduleEvents.map((event) => event.eventType.startsWith('NOTICE_')
+                ? <Text key={event._id} fontSize="sm" py={1}>{event.description} · {displayTimestamp(event.occurredAt)}</Text>
+                : (
+                  // The schedule right after this change, from the week it was made (approximate for changes made before snapshots).
+                  <ClickRow key={event._id} label={`View the schedule after: ${event.description}`}
+                    onOpen={() => setCalendarView({
+                      title: `Schedule after this change: ${event.description}`,
+                      initialWeek: manilaDay(event.occurredAt),
+                      initialWeekLabel: 'Week of the change',
+                      history: { asOf: event.occurredAt },
+                    })}>
+                    {event.description} · {displayTimestamp(event.occurredAt)}
+                  </ClickRow>
+                ))}
           </HistoryCard>
           <HistoryCard>
             <Heading size="sm" color={heading} mb={3}>Account and role history</Heading>
@@ -389,7 +433,8 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
         </VStack>
       )}
       <AppointmentDetailsDrawer aptId={detailsId} onClose={() => setDetailsId(null)} />
-      <FacultyScheduleModal faculty={calendarOpen && ownId ? { _id: ownId, name: localStorage.getItem('userName') || 'My schedule' } : null} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
+      <FacultyScheduleModal {...(calendarView || {})} faculty={calendarView && ownId ? { _id: ownId, name: localStorage.getItem('userName') || 'My schedule' } : null}
+        isOpen={!!calendarView && !!ownId} onClose={() => setCalendarView(null)} />
     </Box>
   );
 }

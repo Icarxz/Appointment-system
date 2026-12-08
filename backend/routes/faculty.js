@@ -47,6 +47,7 @@ const { isEmploymentType } = require('../utils/employment');
 const { bulkCancelDecision, MAX_BULK } = require('../utils/bulkCancel');
 const { transition, CHANGED_MESSAGE } = require('../utils/statusTransition');
 const { appendHistoryEvent, appendAppointmentHistory } = require('../utils/historyEvents');
+const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
 const { activationAtForApproval } = require('../utils/activation');
 const { canMarkMissed, missOpensAt, canCorrectMiss, hasStarted, CORRECTION_HOURS, MISS_GRACE_MINUTES } = require('../utils/appointmentTime');
 const { validateId } = require('../utils/idValidator');
@@ -398,7 +399,7 @@ router.post('/schedule/add', requireAuth(SCHEDULE_EDITORS), async (req, res) => 
 
     const created = await Schedule.create({ facultyId: faculty._id, ...check.value, ...withSemester(sem.semesterKey), ...withTab(check.setId) });
     await touchSemester(faculty._id, sem.semesterKey);
-    await appendHistoryEvent({
+    await appendScheduleEvent({
       userId: faculty._id, eventType: 'CLASS_SCHEDULE_ADDED', ...appendActor(req),
       details: { dayOfWeek: created.dayOfWeek, startTime: created.startTime, endTime: created.endTime, subject: created.subject, room: created.room },
     });
@@ -427,7 +428,7 @@ router.put('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
     Object.assign(block, check.value); // the instructor, the semester and the schedule tab never change here
     await block.save();
     await touchSemester(block.facultyId, block.semesterKey);
-    await appendHistoryEvent({
+    await appendScheduleEvent({
       userId: block.facultyId, eventType: 'CLASS_SCHEDULE_UPDATED', ...appendActor(req),
       details: {
         before: { dayOfWeek: beforeSnapshot.dayOfWeek, startTime: beforeSnapshot.startTime, endTime: beforeSnapshot.endTime, subject: beforeSnapshot.subject, room: beforeSnapshot.room },
@@ -453,7 +454,7 @@ router.delete('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) =
     const block = await Schedule.findByIdAndDelete(req.params.id);
     if (!block) return res.status(404).json({ error: 'Class not found.' });
     await touchSemester(block.facultyId, block.semesterKey);
-    await appendHistoryEvent({
+    await appendScheduleEvent({
       userId: block.facultyId, eventType: 'CLASS_SCHEDULE_REMOVED', ...appendActor(req),
       details: { dayOfWeek: block.dayOfWeek, startTime: block.startTime, endTime: block.endTime, subject: block.subject, room: block.room },
     });
@@ -614,7 +615,7 @@ router.post('/schedule/batch', requireAuth(SCHEDULE_EDITORS), async (req, res) =
       const counts = { created: p.plan.writes.create.length, updated: p.plan.writes.update.length, removed: p.plan.writes.delete.length };
       const alternationChanged = p.alternation !== p.alternationBefore || p.plan.keepSet !== p.keepSetBefore;
       if (counts.created + counts.updated + counts.removed > 0 || alternationChanged) {
-        await appendHistoryEvent({
+        await appendScheduleEvent({
           userId: owner._id, eventType: 'SCHEDULE_BATCH_SAVED', ...appendActor(req),
           details: { semesterKey: p.semesterKey, ...counts, alternation: p.alternation, keepSet: p.plan.keepSet, alternationChanged },
         });
@@ -1111,7 +1112,7 @@ router.post('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) =
 
     const addedHour = await AddedConsultationHours.create({ facultyId, ...v, ...withSemester(sem.semesterKey), ...(v.repeat ? withTab(setId) : {}) });
     await touchSemester(facultyId, sem.semesterKey);
-    await appendHistoryEvent({
+    await appendScheduleEvent({
       userId: facultyId, eventType: 'ADDED_CONSULTATION_HOURS',
       ...appendActor(req), details: { dayOfWeek: v.dayOfWeek, startTime: v.startTime, endTime: v.endTime, repeat: v.repeat, ...(v.date ? { date: v.date } : {}) },
     });
@@ -1153,7 +1154,7 @@ router.delete('/added-hours/:id', requireAuth(['FACULTY', 'DEAN']), async (req, 
     }
     await block.deleteOne();
     await touchSemester(block.facultyId, block.semesterKey);
-    await appendHistoryEvent({
+    await appendScheduleEvent({
       userId: block.facultyId, eventType: 'ADDED_CONSULTATION_HOURS_REMOVED',
       ...appendActor(req), details: { dayOfWeek: block.dayOfWeek, startTime: block.startTime, endTime: block.endTime },
     });
@@ -1901,7 +1902,7 @@ router.post('/consultation-hours', requireAuth(['FACULTY', 'DEAN']), async (req,
     await ConsultationHours.deleteMany({ facultyId, _id: { $in: previous.map(h => h._id) } });
     const created = await ConsultationHours.insertMany(clean.map(h => ({ ...h, facultyId, ...withSemester(sem.semesterKey), ...withTab(setId) })));
     await touchSemester(facultyId, sem.semesterKey);
-    await appendHistoryEvent({
+    await appendScheduleEvent({
       userId: facultyId, eventType: 'CONSULTATION_HOURS_REPLACED',
       ...appendActor(req),
       details: {
