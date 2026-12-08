@@ -4,27 +4,25 @@ const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const ConsultationHours = require('../models/ConsultationHours');
 const AddedConsultationHours = require('../models/AddedConsultationHours');
-const { addDays, dayOfWeekOf } = require('../utils/slots');
 const { buildFacultyAnalytics } = require('../utils/facultyAnalytics');
 const { buildSharedReport } = require('../utils/reportMetrics');
 const { sharedReportCsv, facultyReportCsv } = require('../utils/csvExport');
 const { requireAuth } = require('../middleware/auth');
 const { manilaNow } = require('../utils/manilaTime');
 const { loadDatedSchedules } = require('../utils/scheduleResolver');
+const { weekHours } = require('../utils/tabReads');
 
-// Doc 1: the consultation hours that apply this week (semester and Set A / Set B week), so rows of other semesters or
-// the other set are not counted twice. Doc 3: "This week only" added hours count only in the week of their date
-// (Monday to Sunday); standby rows never count; weekend added hours count like any other.
+// Doc 4: the consultation hours of the schedule tab in use this week (resolveActiveSet), so rows of other tabs are
+// not counted. Doc 3: "This week only" added hours count only in the week of their date (Monday to Sunday); weekend
+// added hours count like any other. The rule itself: utils/tabReads.js weekHours().
 async function hoursThisWeek(facultyIds) {
   const today = manilaNow().dateStr;
-  const monday = addDays(today, -((dayOfWeekOf(today) + 6) % 7));
-  const dated = await loadDatedSchedules(facultyIds, { from: monday, to: addDays(monday, 6) });
+  const dated = await loadDatedSchedules(facultyIds);
   const official = [], added = [];
   for (const s of dated.values()) {
-    const d = s.forDate(today);
-    official.push(...d.official);
-    added.push(...d.added.filter(r => r.repeat !== false));
-    for (let i = 0; i < 7; i++) added.push(...s.forDate(addDays(monday, i)).added.filter(r => r.repeat === false));
+    const w = weekHours(s, today);
+    official.push(...w.official);
+    added.push(...w.added);
   }
   return { official, added };
 }

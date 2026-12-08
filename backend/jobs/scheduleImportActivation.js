@@ -5,7 +5,7 @@ const User = require('../models/User');
 const { notify } = require('../utils/notify');
 const { manilaNow } = require('../utils/manilaTime');
 const { revalidate, applyImport } = require('../utils/scheduleImportService');
-const { storeFor } = require('../utils/scheduleStore');
+const { storeForTab, activeImportsFilter } = require('../utils/scheduleStore');
 const { importSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { appendHistoryEvent } = require('../utils/historyEvents');
 
@@ -38,11 +38,13 @@ async function activateDueImports() {
       if (!check.ok) { await fail(check.errors.map(e => e.message).join(' ')); continue; }
       // Doc 1: staged imports made before semesters existed get their semester from the effectivity date now.
       const semesterKey = imp.semesterKey || await importSemesterFor(imp.facultyId, imp.effectivityDate);
-      const r = await applyImport({ facultyId: imp.facultyId, classes: check.rows.classes, consultationHours: check.rows.consultationHours }, { store: storeFor(semesterKey), enforceBase: false });
+      // Doc 4: the tab chosen when it was staged, else (staged before tabs) the tab in use on its effectivity date.
+      const store = await storeForTab(imp.facultyId, { setId: imp.scheduleSetId, date: imp.effectivityDate, semesterKey });
+      const r = await applyImport({ facultyId: imp.facultyId, classes: check.rows.classes, consultationHours: check.rows.consultationHours }, { store, enforceBase: false });
       if (!r.ok) { await fail(r.message); continue; }
       await touchSemester(imp.facultyId, semesterKey);
-      await ScheduleImport.updateMany({ facultyId: imp.facultyId, status: 'ACTIVE', semesterKey }, { $set: { status: 'SUPERSEDED' } });
-      await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ACTIVE', semesterKey, failureReason: '', activatedAt: new Date(), previousSnapshot: { classes: r.snapshot.classes, hours: r.snapshot.hours } } });
+      await ScheduleImport.updateMany(activeImportsFilter(imp.facultyId, store), { $set: { status: 'SUPERSEDED' } });
+      await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ACTIVE', semesterKey, scheduleSetId: store.setId || null, failureReason: '', activatedAt: new Date(), previousSnapshot: { classes: r.snapshot.classes, hours: r.snapshot.hours } } });
       try {
         await appendHistoryEvent({
           userId: imp.facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorRole: 'SYSTEM',

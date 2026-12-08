@@ -24,9 +24,11 @@ const { validateClassBlock } = require('../utils/classBlock');
 const FacultySemester = require('../models/FacultySemester');
 const {
   loadTerms, loadDatedSchedules, loadDatedSchedule, entriesOn, editableSemesterFor, isEditableKey, loadSemesterEntries,
-  touchSemester, appointmentsInSemester, batchStore, adoptLegacyRows, editorSemesters,
+  touchSemester, appointmentsInSemester, batchStore, adoptLegacyRows, editorSemesters, weekPatternOn, loadSemesterSchedule,
 } = require('../utils/scheduleResolver');
-const { validateEntryShape, findConflicts, entriesConflict, describe: describeEntry, setsIntersect, setOf, appliesInWeek, WEEK_SETS, effectiveSet, inEffect, isStandby, isExpired } = require('../utils/scheduleRules');
+const ScheduleSet = require('../models/ScheduleSet');
+const { onDatesUsingTab, offersClearOfClasses } = require('../utils/tabReads');
+const { validateEntryShape, findConflicts, entriesConflict, describe: describeEntry, WEEK_SETS, effectiveSet, isExpired } = require('../utils/scheduleRules');
 const { planBatch, applyWrites, invertWrites } = require('../utils/scheduleBatch');
 const { isValidDateString } = require('../utils/termCalendar');
 const { semesterInfo, isSemesterKey } = require('../utils/semesters');
@@ -128,7 +130,7 @@ router.get('/status', requireAuth(ALL_ROLES), async (req, res) => {
       FacultyStatusEntry.find({ facultyId: { $in: ids }, endAt: { $gt: now } }).lean(),
       Appointment.find({ facultyId: { $in: ids }, date: clock.dateStr, status: 'APPROVED' }).select('facultyId time duration').lean(),
     ]);
-    // Doc 1: today's semester and Set A / Set B week decide which schedule rows count.
+    // Doc 4: the schedule tab in use today (resolveActiveSet) decides which rows count.
     const todays = ids.map(id => dated.get(String(id)).forDate(clock.dateStr));
     const classes = todays.flatMap(t => t.classes), official = todays.flatMap(t => t.official), added = todays.flatMap(t => t.added);
     const inputs = groupStatusInputs(ids, { classes, official, added, entries, bookings }, nowMin);
@@ -218,7 +220,7 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
       const dayOfWeek = dayOfWeekOf(targetApt.date); // from the date text itself, not the server's timezone
 
       const [onDate, approvedAppointments] = await Promise.all([
-        entriesOn(facultyId, targetApt.date), // Doc 1: the schedule of that date's semester and Set A / Set B week
+        entriesOn(facultyId, targetApt.date), // Doc 4: the schedule tab in use on that date
         Appointment.find({ facultyId, date: targetApt.date, status: 'APPROVED', _id: { $ne: targetApt._id } }),
       ]);
       const { official, added } = onDate;
@@ -286,9 +288,9 @@ router.get('/my-schedule/:facultyId', requireAuth(ALL_ROLES), async (req, res) =
     if (!mongoose.isValidObjectId(req.params.facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
     const date = readDate(req);
     if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
-    // Doc 1: the classes of the semester in effect on ?date= (default today), every set, each row tagged with weekSet.
+    // Doc 4: the classes of the schedule tab in use in the week of ?date= (default today).
     // Students never receive classroom locations
-    const rows = (await semesterRowsOn(req.params.facultyId, date)).classes
+    const rows = (await weekPatternOn(req.params.facultyId, date)).classes
       .map(c => (req.user.role === 'STUDENT' ? (({ room, ...rest }) => rest)(c) : c))
       .sort(byDayTime);
     res.json(rows);
@@ -317,26 +319,41 @@ router.get('/schedule-bookings/:facultyId', requireAuth(ALL_ROLES), async (req, 
 // Every write is checked by utils/classBlock.js (30-minute times, no overlap with another class, no clash with an
 // approved consultation). The faculty member gets one mailbox notice per change, but not while the account has
 // never been signed in to (a new account is still being set up).
-// Doc 1: a class belongs to a semester and a week set. These single-entry routes act on the semester shown today, or on
-// body.semesterKey (preparing a coming semester). Only classes of the same semester whose sets meet can overlap, and
-// only approved consultations in weeks the class takes place block it.
-async function classBlockCheck(facultyId, raw, excludeId, semesterKey, savedWeekSet = null) {
+// Doc 4: a class belongs to a schedule tab (see writeTab below). Only classes of the same tab can overlap it, and only
+// approved consultations on dates when that tab is in use (resolveActiveSet) block it. The Doc 1 semester and week set
+// tags are still checked and stored for the Doc 1-3 editor until Doc 4 step 3.
+//   opts: { row (the class being edited) | requestedSetId (body.scheduleSetId for a new class), semesterKey, savedWeekSet }
+// Returns { ok, value, setId } or { ok: false, status?, error }.
+async function classBlockCheck(facultyId, raw, { row = null, requestedSetId = null, semesterKey = null, savedWeekSet = null } = {}) {
   const weekSet = raw && raw.weekSet ? raw.weekSet : 'ALL';
   if (!WEEK_SETS.includes(weekSet)) return { ok: false, error: 'Choose Every week, Set A or Set B.' };
   const mode = await semesterModeOf(facultyId, semesterKey);
-  const { alternation } = mode;
-  if (weekSet !== 'ALL' && !alternation && weekSet !== savedWeekSet) return { ok: false, error: 'Turn on Set A / Set B for this semester first.' };
+  if (weekSet !== 'ALL' && !mode.alternation && weekSet !== savedWeekSet) return { ok: false, error: 'Turn on Set A / Set B for this semester first.' };
   // Doc 3 Q6: with Set A / Set B off, the kept set applies every week and the other set is on standby.
   const live = effectiveSet({ weekSet }, mode);
   if (live === null) return { ok: false, error: `This class is on standby (Set ${weekSet}). Turn on Set A / Set B to change it.` };
-  const [siblings, approved] = await Promise.all([
-    Schedule.find({ facultyId, semesterKey: semesterKey || null, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).lean(),
+  const [schedule, approved] = await Promise.all([
+    loadDatedSchedule(facultyId),
     Appointment.find({ facultyId, status: 'APPROVED', date: { $gte: manilaNow().dateStr } }).select('date time duration').lean(),
   ]);
-  const inScope = await appointmentsInSemester(facultyId, semesterKey, alternation, approved);
-  const check = validateClassBlock(raw, inEffect(siblings, mode).filter(s => setsIntersect(setOf(s), live)), inScope.filter(a => appliesInWeek({ weekSet: live }, a.set)));
-  return check.ok ? { ok: true, value: { ...check.value, weekSet } } : check;
+  const setId = await writeTab(schedule, facultyId, requestedSetId, row);
+  if (setId === null) return { ok: false, error: 'Choose one of your schedules.' };
+  const siblings = schedule.forSet(setId).classes.filter(c => !row || String(c._id) !== String(row._id));
+  const check = validateClassBlock(raw, siblings, onDatesUsingTab(approved, schedule, setId));
+  return check.ok ? { ok: true, value: { ...check.value, weekSet }, setId } : check;
 }
+// Doc 4: the tab a single-entry write goes to. An existing row stays in its own tab; a new row goes to
+// body.scheduleSetId when that is one of the person's tabs, else to the tab in use today. '' while the person has no
+// tabs yet (all their rows are one schedule). null: the requested tab is not one of theirs.
+async function writeTab(schedule, facultyId, requested, row = null) {
+  if (row) return schedule.setOfRow(row);
+  if (requested !== undefined && requested !== null && requested !== '') {
+    const mine = mongoose.isValidObjectId(requested) && await ScheduleSet.exists({ _id: requested, facultyId, deleted: false });
+    return mine ? String(requested) : null;
+  }
+  return schedule.weekFor(manilaNow().dateStr).setId;
+}
+const withTab = (setId) => (setId ? { scheduleSetId: setId } : {});
 // { alternation, keepSet } of a semester (keepSet: the set kept active while Set A / Set B is off, Doc 3 Q6).
 async function semesterModeOf(facultyId, semesterKey) {
   if (!semesterKey) return { alternation: false, keepSet: null };
@@ -376,10 +393,10 @@ router.post('/schedule/add', requireAuth(SCHEDULE_EDITORS), async (req, res) => 
     const sem = await semesterForWrite(faculty._id, req.body && req.body.semesterKey);
     if (!sem.ok) return res.status(sem.status).json({ error: sem.error });
 
-    const check = await classBlockCheck(faculty._id, req.body, null, sem.semesterKey);
+    const check = await classBlockCheck(faculty._id, req.body, { semesterKey: sem.semesterKey, requestedSetId: req.body && req.body.scheduleSetId });
     if (!check.ok) return res.status(400).json({ error: check.error });
 
-    const created = await Schedule.create({ facultyId: faculty._id, ...check.value, ...withSemester(sem.semesterKey) });
+    const created = await Schedule.create({ facultyId: faculty._id, ...check.value, ...withSemester(sem.semesterKey), ...withTab(check.setId) });
     await touchSemester(faculty._id, sem.semesterKey);
     await appendHistoryEvent({
       userId: faculty._id, eventType: 'CLASS_SCHEDULE_ADDED', ...appendActor(req),
@@ -402,12 +419,12 @@ router.put('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
     if (!ownScheduleOnly(req, block.facultyId)) return res.status(403).json({ error: 'You can only change your own class schedule.' });
 
     const raw = { ...req.body, weekSet: req.body && req.body.weekSet ? req.body.weekSet : (block.weekSet || 'ALL') };
-    const check = await classBlockCheck(block.facultyId, raw, block._id, block.semesterKey || null, block.weekSet || 'ALL');
+    const check = await classBlockCheck(block.facultyId, raw, { row: block, semesterKey: block.semesterKey || null, savedWeekSet: block.weekSet || 'ALL' });
     if (!check.ok) return res.status(400).json({ error: check.error });
 
     const before = classLine(block);
     const beforeSnapshot = block.toObject();
-    Object.assign(block, check.value); // the instructor and the semester never change here
+    Object.assign(block, check.value); // the instructor, the semester and the schedule tab never change here
     await block.save();
     await touchSemester(block.facultyId, block.semesterKey);
     await appendHistoryEvent({
@@ -457,23 +474,6 @@ function readDate(req) {
   return isValidDateString(d) ? d : null;
 }
 const byDayTime = (a, b) => (Number(a.dayOfWeek) - Number(b.dayOfWeek)) || String(a.startTime).localeCompare(String(b.startTime));
-// The weekly pattern of the semester in effect on a date (every set, each row with its weekSet), plus that date's week:
-// { week, classes, official, added }. With Set A / Set B off, standby rows are left out and the kept set reads as every
-// week (Doc 3 Q6). "This week only" added hours are not part of the weekly pattern (they show in the booking slots on
-// their date, and in the owner's editor).
-async function semesterRowsOn(facultyId, date) {
-  const dated = await loadDatedSchedule(facultyId, { from: date });
-  const week = dated.weekFor(date);
-  const rows = dated.forSemester(week.semesterKey);
-  const mode = { alternation: week.alternation, keepSet: week.keepSet || null };
-  return {
-    week,
-    classes: inEffect(rows.classes, mode),
-    official: inEffect(rows.official, mode),
-    added: inEffect(rows.added.filter(r => r.repeat !== false), mode),
-  };
-}
-
 // One semester's whole schedule for the editor and the read views.
 //   ?semesterKey=2026-2027-S2   that semester (for preparing the next one), or
 //   ?date=YYYY-MM-DD            the semester in effect on that date (default today), with that date's Set A / Set B week.
@@ -485,7 +485,7 @@ router.get('/semester-schedule/:facultyId', requireAuth(ALL_ROLES), async (req, 
     if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
     if (req.query.semesterKey && !isSemesterKey(req.query.semesterKey)) return res.status(400).json({ error: 'Unknown semester.' });
     const terms = await loadTerms();
-    const dated = await loadDatedSchedule(facultyId, { from: date, terms });
+    const dated = await loadSemesterSchedule(facultyId, { from: date, terms }); // Doc 1 editor (until Doc 4 step 3)
     const week = dated.weekFor(date);
     const semesterKey = req.query.semesterKey || week.semesterKey;
     const editor = await editorSemesters(facultyId, manilaNow().dateStr, terms); // Doc 2: the semesters the editor offers
@@ -1027,7 +1027,7 @@ async function loadSlots(facultyId, flaggedDate = '', { partTime = false } = {})
     // A meeting or leave the faculty posted closes those hours to new bookings (existing bookings are left alone).
     FacultyStatusEntry.find({ facultyId, type: { $in: BOOKING_BLOCKING }, endAt: { $gt: new Date() } }).lean(),
   ]);
-  // Doc 1: every day uses the schedule of its own semester and Set A / Set B week.
+  // Doc 4: every day uses the schedule tab in use on that date (resolveActiveSet).
   const cache = new Map();
   const forDate = (d) => { if (!cache.has(d)) cache.set(d, dated.forDate(d)); return cache.get(d); };
   let slots = dropBlockedSlots(buildSlots({ appointments, today, nowMs: Date.now(), weeks: 4, leadHours: BOOKING_LEAD_HOURS, flaggedDate, forDate }), blockers);
@@ -1085,19 +1085,31 @@ router.post('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) =
       const w = thisWeekWindow(today);
       if (v.date < w.from || v.date > w.to) return res.status(400).json({ error: `"This week only" hours must be on a date from ${w.from} to ${w.to}.` });
     }
-    const scope = { facultyId, semesterKey: sem.semesterKey || null };
-    // Entries in effect only: standby rows (Doc 3 Q6) and finished one-time hours do not block.
-    const live = (rows) => inEffect(rows.filter(r => !isExpired(r, today)), mode);
-    const [classes, official, added] = (await Promise.all([
-      Schedule.find(scope).lean(), ConsultationHours.find(scope).lean(), AddedConsultationHours.find(scope).lean(),
-    ])).map(live);
+    // Doc 4: "Every week" hours go into the tab in use today and are checked against that tab (and against "This week
+    // only" hours on its days this week); "This week only" hours are checked against the tab in use on their date.
+    const schedule = await loadDatedSchedule(facultyId);
+    const setId = schedule.weekFor(v.repeat ? today : v.date).setId;
+    let tab;
+    if (v.repeat) {
+      tab = schedule.forSet(setId);
+      const onceThisWeek = [];
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(today, i);
+        if (schedule.weekFor(d).setId === setId) onceThisWeek.push(...schedule.forDate(d).added.filter(r => r.repeat === false));
+      }
+      tab = { ...tab, added: [...tab.added, ...onceThisWeek] };
+    } else {
+      tab = schedule.forDate(v.date);
+    }
+    const live = (rows) => rows.filter(r => !isExpired(r, today)); // finished one-time hours do not block
+    const [classes, official, added] = [tab.classes, tab.official, tab.added].map(live);
     const candidate = { ...v, type: 'added' };
     const hit = (list) => list.some(b => entriesConflict(b, candidate));
     if (hit(classes)) return res.status(400).json({ error: 'That time overlaps your teaching schedule. Added hours go in your vacant time.' });
     if (hit(official)) return res.status(400).json({ error: 'That time is already part of your weekly consultation hours.' });
     if (hit(added)) return res.status(400).json({ error: 'You already added hours that overlap this time.' });
 
-    const addedHour = await AddedConsultationHours.create({ facultyId, ...v, ...withSemester(sem.semesterKey) });
+    const addedHour = await AddedConsultationHours.create({ facultyId, ...v, ...withSemester(sem.semesterKey), ...(v.repeat ? withTab(setId) : {}) });
     await touchSemester(facultyId, sem.semesterKey);
     await appendHistoryEvent({
       userId: facultyId, eventType: 'ADDED_CONSULTATION_HOURS',
@@ -1115,7 +1127,7 @@ router.get('/added-hours/of/:facultyId', requireAuth(ALL_ROLES), async (req, res
     if (!mongoose.isValidObjectId(req.params.facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
     const date = readDate(req);
     if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
-    const rows = (await semesterRowsOn(req.params.facultyId, date)).added;
+    const rows = (await weekPatternOn(req.params.facultyId, date)).added; // Doc 4: the tab in use that week
     res.json(rows.sort(byDayTime)
       .map(({ _id, dayOfWeek, startTime, endTime, weekSet }) => ({ _id, dayOfWeek, startTime, endTime, weekSet: weekSet || 'ALL' })));
   } catch (error) {
@@ -1130,10 +1142,9 @@ router.delete('/added-hours/:id', requireAuth(['FACULTY', 'DEAN']), async (req, 
     const s = timeToMinutes(block.startTime), e = timeToMinutes(block.endTime);
     const today = manilaNow().dateStr;
     const upcomingOpen = await Appointment.find({ facultyId: block.facultyId, date: { $gte: today }, status: { $in: ['PENDING', 'APPROVED'] } }).select('date time duration').lean();
-    // Doc 1: only requests in weeks these hours take place (same semester, matching Set A / Set B week) count.
-    const mode = await semesterModeOf(block.facultyId, block.semesterKey);
-    const open = isStandby(block, mode) ? [] // on standby (Doc 3 Q6): takes no requests
-      : (await appointmentsInSemester(block.facultyId, block.semesterKey || null, mode.alternation, upcomingOpen)).filter(a => appliesInWeek(block, a.set));
+    // Doc 4: only requests on dates when these hours' tab is in use count ("This week only" hours: their own date).
+    const schedule = await loadDatedSchedule(block.facultyId);
+    const open = block.repeat === false ? upcomingOpen : onDatesUsingTab(upcomingOpen, schedule, schedule.setOfRow(block));
     // Upcoming requests on this weekday (or, for "This week only" hours, on that date) inside the hours being removed
     // would be left stranded.
     const sameDay = (a) => (block.repeat === false ? a.date === block.date : dayOfWeekOf(a.date) === block.dayOfWeek);
@@ -1160,9 +1171,11 @@ router.get('/group-offers', requireAuth(['STUDENT']), async (req, res) => {
     const { facultyId, date, time, reason } = req.query;
     if (!mongoose.isValidObjectId(facultyId) || !date) return res.json({ offers: [] });
     const approved = await Appointment.find({ facultyId, date, status: { $in: ['PENDING', 'APPROVED'] } }).select('facultyId date time duration reason status groupId createdAt').lean();
+    if (!isValidDateString(date)) return res.json({ offers: [] });
     const offers = joinOffers(approved.filter(a => a.status === 'APPROVED' || a.groupId), { facultyId, date, time, reason: String(reason || '') })
       .filter(o => minutesUntil(date, o.time) > 0);
-    res.json({ offers });
+    // Doc 4: never offer a session that now runs into a class of the schedule tab in use on that date.
+    res.json({ offers: offersClearOfClasses(offers, await entriesOn(facultyId, date), date) });
   } catch (error) {
     console.error('Group offers error:', error);
     res.status(500).json({ error: 'Could not check for open group sessions.' });
@@ -1613,7 +1626,7 @@ router.get('/appointments/me/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN']
     const today = manilaNow().dateStr;
     const isOpen = (a) => a.status === 'PENDING' && a.date >= today;
     if (!appointments.some(isOpen)) return res.json(appointments);
-    // Doc 1: each request uses the schedule of its own date (semester and Set A / Set B week).
+    // Doc 4: each request uses the schedule tab in use on its own date.
     const openDates = appointments.filter(isOpen).map(a => a.date).sort();
     const dated = await loadDatedSchedule(facultyId, { from: openDates[0], to: openDates[openDates.length - 1] });
     const approved = appointments.filter(a => a.status === 'APPROVED');
@@ -1870,20 +1883,23 @@ router.post('/consultation-hours', requireAuth(['FACULTY', 'DEAN']), async (req,
     const typed = clean.map(h => ({ ...h, type: 'consultation' }));
     const [pair] = findConflicts(typed);
     if (pair) return res.status(400).json({ error: `${describeEntry(typed[pair[0]])} overlaps ${describeEntry(typed[pair[1]])}.` });
-    const scope = { facultyId, semesterKey: sem.semesterKey || null };
+    // Doc 4: this replaces the official hours of the schedule tab in use today.
+    const schedule = await loadDatedSchedule(facultyId);
+    const setId = schedule.weekFor(manilaNow().dateStr).setId;
+    const tab = schedule.forSet(setId);
 
     // 2. None of these blocks may overlap the faculty's own teaching schedule
-    // (same semester; the day is compared as a number now, so a day sent as text can no longer slip past)
-    const teachingSchedule = await Schedule.find(scope).lean();
+    // (same tab; the day is compared as a number now, so a day sent as text can no longer slip past)
+    const teachingSchedule = tab.classes;
     for (const block of typed) {
       if (teachingSchedule.some(cls => entriesConflict(cls, block))) {
         return res.status(400).json({ error: `Consultation block on ${DAY_LABELS[block.dayOfWeek]} overlaps your teaching schedule.` });
       }
     }
 
-    const previous = await ConsultationHours.find(scope).select('dayOfWeek startTime endTime').lean();
-    await ConsultationHours.deleteMany(scope);
-    const created = await ConsultationHours.insertMany(clean.map(h => ({ ...h, facultyId, ...withSemester(sem.semesterKey) })));
+    const previous = tab.official;
+    await ConsultationHours.deleteMany({ facultyId, _id: { $in: previous.map(h => h._id) } });
+    const created = await ConsultationHours.insertMany(clean.map(h => ({ ...h, facultyId, ...withSemester(sem.semesterKey), ...withTab(setId) })));
     await touchSemester(facultyId, sem.semesterKey);
     await appendHistoryEvent({
       userId: facultyId, eventType: 'CONSULTATION_HOURS_REPLACED',
@@ -1916,7 +1932,7 @@ const validateNote = async (facultyId, { date, startTime, endTime, text }) => {
 
   // Weekday of the specific date, timezone-safe. 0=Sun ... 6=Sat (matches Schedule/ConsultationHours).
   const dayOfWeek = new Date(date + 'T00:00:00Z').getUTCDay();
-  // Doc 1: the schedule of that date's semester and Set A / Set B week.
+  // Doc 4: the schedule tab in use on that date.
   const onDate = await entriesOn(facultyId, date);
   const fixed = [...onDate.classes, ...onDate.official].filter(b => Number(b.dayOfWeek) === dayOfWeek);
   const conflict = fixed.some(b =>
@@ -1984,8 +2000,8 @@ router.get('/faculty/:id/public-schedule', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid faculty id.' });
     const date = readDate(req);
     if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
-    // Doc 1: the semester in effect on ?date= (default today); weekSet tells Set A / Set B rows apart.
-    const { classes, official: consultHours } = await semesterRowsOn(req.params.id, date);
+    // Doc 4: the schedule tab in use in the week of ?date= (default today).
+    const { classes, official: consultHours } = await weekPatternOn(req.params.id, date);
 
     // Class blocks: strip subject/room entirely, just mark the hours as unavailable
     const publicClasses = classes.map(c => ({
@@ -2247,13 +2263,13 @@ router.get('/consultation-log/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN'
 });
 
 // Anyone can check a faculty member's declared hours (students need this to book)
-// Doc 1: the official hours of the semester in effect on ?date= (default today), every set, tagged with weekSet.
+// Doc 4: the official hours of the schedule tab in use in the week of ?date= (default today).
 router.get('/consultation-hours/:facultyId', requireAuth(ALL_ROLES), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
     const date = readDate(req);
     if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
-    res.json((await semesterRowsOn(req.params.facultyId, date)).official.sort(byDayTime));
+    res.json((await weekPatternOn(req.params.facultyId, date)).official.sort(byDayTime));
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching consultation hours.' });
   }

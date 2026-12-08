@@ -6,6 +6,7 @@ const Appointment = require('../models/Appointment');
 const HistoryEvent = require('../models/HistoryEvent');
 const Term = require('../models/Term');
 const { loadDatedSchedule } = require('../utils/scheduleResolver');
+const { weekPattern } = require('../utils/tabReads');
 const ScheduleImport = require('../models/ScheduleImport');
 const StatusHistory = require('../models/StatusHistory');
 const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv } = require('../utils/personalHistory');
@@ -216,11 +217,12 @@ async function loadActivity(query, pagination) {
 }
 
 async function loadPersonalHistory(userId) {
-  // Doc 1: the schedule shown is the semester in effect today (every set; each row carries weekSet).
+  // Doc 4: the schedule shown is the tab in use this week (resolveActiveSet), plus every "This week only" entry.
   const today = manilaNow().dateStr;
   const semesterRows = (async () => {
-    const dated = await loadDatedSchedule(userId, { from: today });
-    const rows = dated.forSemester(dated.weekFor(today).semesterKey);
+    const schedule = await loadDatedSchedule(userId);
+    const week = weekPattern(schedule, today);
+    const rows = { ...week, added: [...week.added, ...schedule.oneTimeAdded] };
     const keep = (list, fields) => list.map(r => Object.fromEntries(['_id', ...fields, 'weekSet'].map(f => [f, f === 'weekSet' ? (r.weekSet || 'ALL') : r[f]])))
       .sort((a, b) => (a.dayOfWeek - b.dayOfWeek) || String(a.startTime).localeCompare(String(b.startTime)));
     return [

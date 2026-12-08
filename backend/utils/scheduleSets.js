@@ -110,7 +110,7 @@ function makeTabSchedule({ log = [], defaultSetId = null, entries = {} } = {}) {
   // Rows of one tab ("Every week" rows only; "This week only" hours are not in any tab).
   function forSet(setId) {
     const id = idOf(setId);
-    const mine = (r) => setOfRow(r) === id;
+    const mine = (r) => !fallback || setOfRow(r) === id; // no tabs at all: every row is the one schedule
     return {
       classes: rows.classes.filter(mine),
       official: rows.official.filter(mine),
@@ -125,7 +125,9 @@ function makeTabSchedule({ log = [], defaultSetId = null, entries = {} } = {}) {
     return { week, ...tab, added: [...tab.added, ...rows.added.filter(r => isOneTime(r) && r.date === date)] };
   }
 
-  return { weekFor, forSet, forDate };
+  // defaultSetId / setOfRow: the first tab, and the tab a row belongs to (rows without one read as the first tab).
+  // oneTimeAdded: every "This week only" row (they belong to their date, not to a tab).
+  return { weekFor, forSet, forDate, defaultSetId: fallback, setOfRow, oneTimeAdded: rows.added.filter(isOneTime) };
 }
 
 // --- Upcoming appointments affected by a change of tab ---------------------------------------------------------------

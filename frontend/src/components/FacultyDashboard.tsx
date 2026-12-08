@@ -374,6 +374,8 @@ const saveConsultLogChanges = async (apt: any) => {
   );
 
   const weekDates = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
+  // The Monday of the week shown, "YYYY-MM-DD": with Alternate weekly on, another week may use another schedule (Doc 4).
+  const shownMonday = `${weekDates[0].getFullYear()}-${String(weekDates[0].getMonth() + 1).padStart(2, '0')}-${String(weekDates[0].getDate()).padStart(2, '0')}`;
   // Monday to Friday always. Saturday / Sunday only when this faculty has a class that day, or "Show weekend" is on
   // (a weekend column that holds a class is always shown). Weekend columns are for notes only: no consultation hours or requests.
   const weekColumns = visibleDays({ classDays: mySchedule.map((c: any) => c.dayOfWeek), showWeekend }).map(columnOfStoredDay);
@@ -434,11 +436,11 @@ const saveConsultLogChanges = async (apt: any) => {
         .then(res => res.json())
         .then(data => setMyAppointments(data));
         
-            authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}`)
+      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}?date=${shownMonday}`)
         .then(res => res.json())
         .then(data => setMySchedule(data));
 
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}`)
+      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}?date=${shownMonday}`)
         .then(res => res.json())
         .then(data => setMyConsultHours(data));
 
@@ -458,7 +460,7 @@ const saveConsultLogChanges = async (apt: any) => {
     fetchData();
     const intervalId = setInterval(fetchData, 5000);
     return () => clearInterval(intervalId);
-  }, [userId]);
+  }, [userId, shownMonday]);
 
   // ── Existing Status Handlers ────────────────────────────────────────
   const STATUS_LABELS: Record<string, string> = {

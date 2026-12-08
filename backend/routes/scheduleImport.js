@@ -17,7 +17,7 @@ const ScheduleImport = require('../models/ScheduleImport');
 const { notify } = require('../utils/notify');
 const { fingerprint, replaceSchedule } = require('../utils/scheduleSwap');
 const { checkEffectivityDate, revalidate, applyImport, checkRestore } = require('../utils/scheduleImportService');
-const { storeFor } = require('../utils/scheduleStore');
+const { storeForTab, activeImportsFilter } = require('../utils/scheduleStore');
 const { importSemesterFor, editableSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { isValidDateString } = require('../utils/termCalendar');
 const { manilaNow } = require('../utils/manilaTime');
@@ -87,10 +87,12 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
       approved: mine.filter(a => a.status === 'APPROVED'),
       pending: mine.filter(a => a.status === 'PENDING'),
     });
-    // Doc 1: the fingerprint is of the semester the import will fill (from the sheet's effectivity date, else today).
+    // Doc 4: the fingerprint is of the schedule tab the import will fill: the tab in use on the sheet's effectivity
+    // date, else today (resolveActiveSet). The semester key is still stamped for the Doc 1-3 editor.
     const md = rows.metadata || {};
-    const previewKey = await importSemesterFor(facultyId, isValidDateString(md.effectivityDate) ? md.effectivityDate : today);
-    const current = await storeFor(previewKey).load(facultyId);
+    const effDate = isValidDateString(md.effectivityDate) ? md.effectivityDate : today;
+    const previewKey = await importSemesterFor(facultyId, effDate);
+    const current = await (await storeForTab(facultyId, { date: effDate, semesterKey: previewKey })).load(facultyId);
     res.json({ ...report, classes: rows.classes, consultationHours: rows.consultationHours, metadata: rows.metadata, workload: rows.workload,
       scheduleFingerprint: fingerprint(current.classes, current.hours) }); // the confirm step sends this back to prove the schedule did not change meanwhile
   } catch (error) {
@@ -129,9 +131,9 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
     const when = checkEffectivityDate(effectivityDate, today);
     if (!when.ok) return res.status(400).json({ error: when.error });
 
-    // Doc 1: an import fills the semester of its effectivity date and leaves the other semesters alone.
+    // Doc 4: an import fills the schedule tab in use on its effectivity date and leaves the other tabs alone.
     const semesterKey = await importSemesterFor(facultyId, effectivityDate);
-    const store = storeFor(semesterKey);
+    const store = await storeForTab(facultyId, { date: effectivityDate, semesterKey });
 
     return await withLock(facultyId, res, async () => {
       // Check everything again on the server, against the appointments as they are right now
@@ -144,7 +146,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
         facultyId, uploadedBy: req.user.userId, uploaderRole: req.user.role,
         fileHash: typeof fileHash === 'string' && /^[0-9a-f]{64}$/.test(fileHash) ? fileHash : '',
         parserVersion: String((rows.metadata && rows.metadata.parserVersion) || ''), term: String((rows.metadata && rows.metadata.term) || ''), academicYear: String((rows.metadata && rows.metadata.academicYear) || ''),
-        effectivityDate, semesterKey, identityConfirmedByReviewer: identityConfirmed === true,
+        effectivityDate, semesterKey, scheduleSetId: store.setId || null, identityConfirmedByReviewer: identityConfirmed === true,
         classes: toRows(rows.classes.map(c => toScheduleRecord(c))),
         consultationHours: toRows(rows.consultationHours), warnings: check.warnings.map(w => ({ code: w.code, message: w.message })),
         baseFingerprint: typeof scheduleFingerprint === 'string' ? scheduleFingerprint : '',
@@ -171,7 +173,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
       }
       scheduleChanged = true;
       await touchSemester(facultyId, semesterKey);
-      await ScheduleImport.updateMany({ facultyId, status: 'ACTIVE', semesterKey }, { $set: { status: 'SUPERSEDED' } });
+      await ScheduleImport.updateMany(activeImportsFilter(facultyId, store), { $set: { status: 'SUPERSEDED' } });
       const done = await ScheduleImport.create({ ...record, status: 'ACTIVE', previousSnapshot: { classes: toRows(applied.snapshot.classes), hours: toRows(applied.snapshot.hours) }, activatedAt: new Date() });
       await appendHistoryEvent({
         userId: facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorId: req.user.userId, actorRole: req.user.role,
@@ -229,7 +231,8 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
     return await withLock(facultyId, res, async () => {
       if (imp.status !== 'ACTIVE') return res.status(409).json({ error: 'Only the schedule that is currently applied from an import can be undone.' });
       const rollbackKey = imp.semesterKey || (await editableSemesterFor(facultyId)).semesterKey;
-      const store = storeFor(rollbackKey);
+      // Doc 4: the tab the import filled (imports from before tabs: the tab in use today).
+      const store = await storeForTab(facultyId, { setId: imp.scheduleSetId, date: manilaNow().dateStr, semesterKey: rollbackKey });
       const cur = await store.load(facultyId);
       if (fingerprint(cur.classes, cur.hours) !== fingerprint(imp.classes, imp.consultationHours)) {
         return res.status(409).json({ error: 'The schedule was changed after this import, so it cannot be undone automatically (that would erase the newer changes).' });

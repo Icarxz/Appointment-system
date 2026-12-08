@@ -60,8 +60,8 @@ const VACANT_END = 1020;   // 5:00 PM (the last vacant slot is 4:00-5:00 PM)
 //   today:        "YYYY-MM-DD" (Manila)   nowMs: epoch ms   flaggedDate: date the faculty is out
 // Slot kinds: OFFICIAL and ADDED (consultation hours) and VACANT (any other free hour, Mon-Fri 8 AM-5 PM).
 // Set includeVacant to false to get the consultation-hour slots only.
-// forDate (optional, Doc 1): date -> { official, added, classes } for that date's semester and Set A / Set B week
-// (utils/datedSchedule.js). Without it the same weekly rows are used for every week, as before.
+// forDate (optional, Doc 4): date -> { official, added, classes } of the schedule tab in use on that date
+// (utils/scheduleResolver.js loadDatedSchedule). Without it the same weekly rows are used for every week, as before.
 function buildSlots({ official, added, classes, appointments, today, nowMs, weeks = 4, leadHours = 1, flaggedDate = '', includeVacant = true, forDate = null }) {
   const slots = [];
   const days = weeks * 7;

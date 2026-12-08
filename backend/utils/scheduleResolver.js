@@ -1,6 +1,12 @@
-// Database side of the semester / Set A-B schedule (Doc 1). Loads rows and hands them to the pure resolver in
-// utils/datedSchedule.js. Routes use these helpers instead of querying Schedule / ConsultationHours /
-// AddedConsultationHours directly, so every reader sees the same semester and week set for a date.
+// Database side of schedule reads. Routes use these helpers instead of querying Schedule / ConsultationHours /
+// AddedConsultationHours directly, so every reader sees the same schedule for a date.
+//
+// Doc 4 (schedule tabs): loadDatedSchedules / loadDatedSchedule / entriesOn / weekPatternOn decide which tab applies on
+// each date through the activation log (utils/scheduleSets.js resolveActiveSet, via makeTabSchedule). Rows without a
+// scheduleSetId read as the person's first tab ("Schedule 1"); a person with no tabs yet reads every row.
+//
+// Doc 1 (semesters, Set A / Set B): loadSemesterSchedules / loadSemesterSchedule and the editor helpers below are used
+// only by the Doc 1-3 editor (semester-schedule, the batch save) until Doc 4 step 3 moves it to tabs.
 
 const Term = require('../models/Term');
 const Schedule = require('../models/Schedule');
@@ -8,6 +14,9 @@ const ConsultationHours = require('../models/ConsultationHours');
 const AddedConsultationHours = require('../models/AddedConsultationHours');
 const FacultySemester = require('../models/FacultySemester');
 const { makeDatedSchedule } = require('./datedSchedule');
+const { makeTabSchedule } = require('./scheduleSets');
+const { loadTabContexts } = require('./scheduleSetStore');
+const { weekPattern } = require('./tabReads');
 const { ceilingKeyForDate, semesterKeyForDate, isSemesterKey, nextSemesterKey } = require('./semesters');
 const { manilaNow } = require('./manilaTime');
 
@@ -15,10 +24,48 @@ const MODEL_OF = { class: Schedule, consultation: ConsultationHours, added: Adde
 
 const loadTerms = () => Term.find().select('academicYear name startDate endDate semester firstWeekSet').lean();
 
-// Dated schedules for several faculty members over a date range: Map(facultyId string -> makeDatedSchedule(...)).
-// Only the semesters that can apply somewhere in [from, to] are loaded, plus legacy rows (no semesterKey).
+// Doc 4: tab schedules for several people: Map(facultyId string -> makeTabSchedule(...)), each with
+// forDate(date) -> { week: { setId, mode, weekSet }, classes, official, added }, forSet(setId) and weekFor(date).
+// Every tab's rows are loaded (a past date may use a tab that is no longer active or was deleted).
 //   opts.dayOfWeek   load only rows on that weekday (the status board needs one day)
-async function loadDatedSchedules(facultyIds, { from, to = from, dayOfWeek, terms } = {}) {
+// from / to are accepted for the callers' sake; the rows do not depend on them.
+async function loadDatedSchedules(facultyIds, { dayOfWeek } = {}) {
+  const ids = facultyIds.map(String);
+  const day = Number.isInteger(dayOfWeek) ? { dayOfWeek } : {};
+  const filter = { facultyId: { $in: ids }, ...day };
+  const [contexts, classes, official, added] = await Promise.all([
+    loadTabContexts(ids),
+    Schedule.find(filter).lean(),
+    ConsultationHours.find(filter).lean(),
+    AddedConsultationHours.find(filter).lean(), // any day: added hours may be on a weekend (Doc 3 Q4)
+  ]);
+  const group = (rows) => { const m = new Map(ids.map(id => [id, []])); for (const r of rows) m.get(String(r.facultyId)).push(r); return m; };
+  const [gc, go, ga] = [group(classes), group(official), group(added)];
+  const out = new Map();
+  for (const id of ids) {
+    const { log, defaultSetId } = contexts.get(id);
+    out.set(id, makeTabSchedule({ log, defaultSetId, entries: { classes: gc.get(id), official: go.get(id), added: ga.get(id) } }));
+  }
+  return out;
+}
+
+async function loadDatedSchedule(facultyId, range) {
+  return (await loadDatedSchedules([facultyId], range)).get(String(facultyId));
+}
+
+// What applies on one date for one faculty member: { week, classes, official, added }.
+async function entriesOn(facultyId, date = manilaNow().dateStr) {
+  return (await loadDatedSchedule(facultyId)).forDate(date);
+}
+
+// The weekly pattern of the tab in use in the week of a date: { week, classes, official, added } ("Every week" rows).
+async function weekPatternOn(facultyId, date = manilaNow().dateStr) {
+  return weekPattern(await loadDatedSchedule(facultyId), date);
+}
+
+// Doc 1 (editor only until Doc 4 step 3): dated semester schedules, Map(facultyId string -> makeDatedSchedule(...)).
+// Only the semesters that can apply somewhere in [from, to] are loaded, plus legacy rows (no semesterKey).
+async function loadSemesterSchedules(facultyIds, { from, to = from, dayOfWeek, terms } = {}) {
   const ids = facultyIds.map(String);
   const allTerms = terms || await loadTerms();
   const low = ceilingKeyForDate(from, allTerms);
@@ -54,13 +101,8 @@ async function loadDatedSchedules(facultyIds, { from, to = from, dayOfWeek, term
   return out;
 }
 
-async function loadDatedSchedule(facultyId, range) {
-  return (await loadDatedSchedules([facultyId], range)).get(String(facultyId));
-}
-
-// What applies on one date for one faculty member: { week, classes, official, added }.
-async function entriesOn(facultyId, date = manilaNow().dateStr) {
-  return (await loadDatedSchedule(facultyId, { from: date })).forDate(date);
+async function loadSemesterSchedule(facultyId, range) {
+  return (await loadSemesterSchedules([facultyId], range)).get(String(facultyId));
 }
 
 // The semester shown (and edited by the single-entry routes) for a date: the one that applies, or for a faculty member
@@ -161,5 +203,6 @@ function batchStore(facultyId, semesterKey) {
 
 module.exports = {
   MODEL_OF, loadTerms, importSemesterFor, appointmentsInSemester, adoptLegacyRows, editorSemesters, loadDatedSchedules, loadDatedSchedule, entriesOn, editableSemesterFor,
+  weekPatternOn, loadSemesterSchedules, loadSemesterSchedule,
   isEditableKey, editableRange, loadSemesterEntries, touchSemester, batchStore,
 };
