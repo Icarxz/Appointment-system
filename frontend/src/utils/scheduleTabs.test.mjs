@@ -37,3 +37,25 @@ test('legend uses the plain wording and names a standby tab', () => {
 test('affected appointment line', () => {
   assert.equal(affectedLine({ _id: 'a', date: '2026-12-14', time: '13:30', duration: 60, status: 'APPROVED', studentName: 'Ana Cruz' }), 'Mon, Dec 14 · 1:30 PM · Approved · Ana Cruz');
 });
+
+import { draftKey, readDraft, draftDecision, firstWeekOf } from './scheduleTabs.ts';
+
+const memory = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
+
+test('drafts: a standby schedule restores its draft only if nobody saved it since', () => {
+  const store = memory();
+  const key = draftKey('f1', 's2');
+  assert.equal(readDraft(store, key), null);
+  store.setItem(key, JSON.stringify({ version: 3, entries: [{ key: 'new:t1', type: 'class', dayOfWeek: 1, startTime: '09:00', endTime: '10:00', weekSet: 'ALL' }], savedAt: '2026-12-08T01:00:00Z' }));
+  const d = readDraft(store, key);
+  assert.equal(draftDecision(d, { version: 3, inUse: false }), 'restore');
+  assert.equal(draftDecision(d, { version: 4, inUse: false }), 'stale');
+  assert.equal(draftDecision(d, { version: 3, inUse: true }), 'inUse'); // the active schedule is never drafted
+  store.setItem(key, '{not json');
+  assert.equal(readDraft(store, key), null);
+});
+
+test('Alternate weekly dialog starts on the current Set A week', () => {
+  assert.equal(firstWeekOf(info), 'this');
+  assert.equal(firstWeekOf({ ...info, alternate: { enabled: true, setAId: 's1', setBId: 's2', anchorWeekStart: '2026-12-14' }, today: { ...info.today, weekSet: 'B' } }), 'next');
+});

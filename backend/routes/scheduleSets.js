@@ -27,7 +27,7 @@ const { isExpired } = require('../utils/scheduleRules');
 const { applyWrites } = require('../utils/scheduleBatch');
 const { MODEL_OF } = require('../utils/scheduleResolver');
 const { ensureScheduleSets, loadTabContexts } = require('../utils/scheduleSetStore');
-const { makeTabSchedule, setsInUse, cleanName, nameKey, nameError, nextSlot } = require('../utils/scheduleSets');
+const { makeTabSchedule, setsInUse, cleanName, nameKey, nameError, nextSlot, anchorFor } = require('../utils/scheduleSets');
 const { onDatesUsingTab } = require('../utils/tabReads');
 const { planTabBatch } = require('../utils/tabBatch');
 const { checkSwitch, checkDelete } = require('../utils/tabSwitch');
@@ -263,6 +263,55 @@ router.post('/schedule-sets', requireAuth(EDITORS), async (req, res) => {
   }
 });
 
+// PUT /schedule-sets/alternate  Alternate weekly (decisions 6 and 7). Declared before PUT /schedule-sets/:id.
+//   On (or changed): { enabled: true, setAId, setBId, firstWeek: 'this' | 'next' }  both tabs are active; the week
+//     chosen as Set A uses setAId, the next week setBId, and so on (weeks keep counting through breaks and holidays).
+//   Off: { enabled: false, keepSetId }  the schedule kept active is used every week; the other stays on standby.
+router.put('/schedule-sets/alternate', requireAuth(EDITORS), async (req, res) => {
+  try {
+    const t = await targetOf(req, { manage: true });
+    if (t.error) return res.status(t.status).json({ error: t.error });
+    const body = req.body || {};
+    if (typeof body.enabled !== 'boolean') return res.status(400).json({ error: 'Turn Alternate weekly on or off.' });
+    const tabs = await loadTabs(t.owner._id);
+    const tabOf = (id) => tabs.sets.find(s => String(s._id) === String(id || '')) || null;
+    const wasOn = Boolean(tabs.state.alternate && tabs.state.alternate.enabled);
+
+    if (!body.enabled) {
+      if (!wasOn) return res.status(400).json({ error: 'Alternate weekly is already off.' });
+      const keep = tabOf(body.keepSetId);
+      if (!keep) return res.status(400).json({ error: 'Choose which schedule stays active.' });
+      const id = String(keep._id);
+      return await switchTo(req, res, t, tabs, { mode: 'SINGLE', setIds: [id] }, { activeSetId: keep._id, 'alternate.enabled': false }, {
+        unchanged: 'Alternate weekly is already off.',
+        blocked: `These upcoming appointments do not fit ${keep.name}. Cancel or move them first.`,
+        done: `Alternate weekly is off. ${keep.name} is now the active schedule.`,
+        event: 'SCHEDULE_ALTERNATE_OFF', details: { scheduleSetId: id, scheduleName: keep.name },
+        notice: `Alternate weekly was turned off. ${keep.name} is now your active schedule.`,
+      });
+    }
+
+    const a = tabOf(body.setAId), b = tabOf(body.setBId);
+    if (!a || !b) return res.status(400).json({ error: 'Choose a schedule for Set A and one for Set B.' });
+    if (String(a._id) === String(b._id)) return res.status(400).json({ error: 'Set A and Set B must be different schedules.' });
+    if (!['this', 'next'].includes(body.firstWeek)) return res.status(400).json({ error: 'Choose which week is Set A: this week or next week.' });
+    const anchorWeekStart = anchorFor(today(), body.firstWeek);
+    const setIds = [String(a._id), String(b._id)];
+    await switchTo(req, res, t, tabs, { mode: 'ALTERNATE', setIds, anchorWeekStart },
+      { activeSetId: a._id, alternate: { enabled: true, setAId: a._id, setBId: b._id, anchorWeekStart } }, {
+        unchanged: 'Alternate weekly already uses these schedules and weeks.',
+        blocked: 'These upcoming appointments do not fit the schedule of their week. Cancel or move them first.',
+        done: `Alternate weekly is on: ${a.name} in Set A weeks, ${b.name} in Set B weeks.`,
+        event: wasOn ? 'SCHEDULE_ALTERNATE_CHANGED' : 'SCHEDULE_ALTERNATE_ON',
+        details: { setAId: setIds[0], setAName: a.name, setBId: setIds[1], setBName: b.name, anchorWeekStart },
+        notice: `Alternate weekly is on: ${a.name} in Set A weeks, ${b.name} in Set B weeks.`,
+      });
+  } catch (error) {
+    console.error('Alternate weekly error:', error.message);
+    res.status(500).json({ error: 'Server error changing Alternate weekly.' });
+  }
+});
+
 // PUT /schedule-sets/:id  { name }: rename.
 router.put('/schedule-sets/:id', requireAuth(EDITORS), async (req, res) => {
   try {
@@ -322,56 +371,69 @@ router.delete('/schedule-sets/:id', requireAuth(EDITORS), async (req, res) => {
   }
 });
 
+// Changes which tab(s) are in use from today on: "Set active", and Alternate weekly on / off / changed. Needs 4 hours
+// of official consultation hours in every tab that becomes active; blocked with a list when upcoming Pending or
+// Approved appointments would no longer fit the schedule of their date (decision 9). Claims the state version, then
+// closes the open log row and opens one from today (past dates keep what was in use then).
+//   next:     { mode, setIds, anchorWeekStart? } for the log
+//   stateSet: the $set for models/ScheduleState.js
+//   say:      { unchanged, blocked, done, event, details, notice } messages and the history event
+async function switchTo(req, res, { owner, isOwner }, tabs, next, stateSet, say) {
+  const day = today();
+  const check = checkSwitch({
+    role: owner.role, log: tabs.log, defaultSetId: tabs.defaultSetId, entries: tabs.entries, today: day,
+    appointments: await upcoming(owner._id), names: new Map(tabs.sets.map(s => [String(s._id), s.name])),
+  }, next);
+  if (!check.plan.insert) return sendList(res, owner._id, { message: say.unchanged });
+  if (check.hoursErrors.length) return res.status(400).json({ code: 'HOURS', error: check.hoursErrors.map(e => e.message).join(' ') });
+  if (check.affected.length) return res.status(409).json({ code: 'AFFECTED', error: say.blocked, appointments: listed(check.affected) });
+
+  const state = tabs.state;
+  const before = { activeSetId: state.activeSetId, alternate: state.alternate };
+  const claimed = await ScheduleState.findOneAndUpdate(
+    { _id: state._id, version: state.version || 0 },
+    { $inc: { version: 1 }, $set: stateSet },
+    { returnDocument: 'after' },
+  ).lean();
+  if (!claimed) return res.status(409).json({ code: 'STALE', error: 'Your schedules were changed somewhere else. Reload and try again.' });
+
+  const { close, remove, insert } = check.plan;
+  let closed = false;
+  try {
+    if (remove) await ScheduleActivation.deleteOne({ _id: remove, facultyId: owner._id });
+    if (close) { await ScheduleActivation.updateOne({ _id: close.id, facultyId: owner._id }, { $set: { to: close.to } }); closed = true; }
+    await ScheduleActivation.create({ facultyId: owner._id, ...insert });
+  } catch (e) {
+    if (closed) await ScheduleActivation.updateOne({ _id: close.id }, { $set: { to: null } }).catch(() => {});
+    await ScheduleState.updateOne({ _id: state._id }, { $set: before }).catch(() => {});
+    console.error('Schedule switch failed:', e.message);
+    return res.status(500).json({ error: 'Could not change the schedule in use. Nothing was changed.' });
+  }
+
+  await appendHistoryEvent({ userId: owner._id, eventType: say.event, ...appendActor(req), details: { ...say.details, from: day } });
+  if (hasSignedIn(owner) && !isOwner) {
+    await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your active schedule was changed', message: say.notice, page: 'schedule' });
+  }
+  return sendList(res, owner._id, { message: say.done });
+}
+
 // POST /schedule-sets/:id/activate  "Set active": this tab is used every week from today on (Alternate weekly, if on,
-// is turned off). Needs 4 hours of official consultation hours; blocked with a list when upcoming Pending or Approved
-// appointments would no longer fit (decision 9).
+// is turned off).
 router.post('/schedule-sets/:id/activate', requireAuth(EDITORS), async (req, res) => {
   try {
     const t = await targetOf(req, { manage: true });
     if (t.error) return res.status(t.status).json({ error: t.error });
-    const { owner, isOwner } = t;
-    const tabs = await loadTabs(owner._id);
-    const set = await findSet(owner._id, req.params.id);
+    const tabs = await loadTabs(t.owner._id);
+    const set = await findSet(t.owner._id, req.params.id);
     if (!set) return res.status(404).json({ error: 'Schedule not found.' });
     const id = String(set._id);
-    const day = today();
-    const check = checkSwitch({
-      role: owner.role, log: tabs.log, defaultSetId: tabs.defaultSetId, entries: tabs.entries, today: day,
-      appointments: await upcoming(owner._id), names: new Map(tabs.sets.map(s => [String(s._id), s.name])),
-    }, { mode: 'SINGLE', setIds: [id] });
-    if (!check.plan.insert) return sendList(res, owner._id, { message: `${set.name} is already the active schedule.` });
-    if (check.hoursErrors.length) return res.status(400).json({ code: 'HOURS', error: check.hoursErrors.map(e => e.message).join(' ') });
-    if (check.affected.length) {
-      return res.status(409).json({ code: 'AFFECTED', error: `These upcoming appointments do not fit ${set.name}. Cancel or move them first.`, appointments: listed(check.affected) });
-    }
-
-    const state = tabs.state;
-    const before = { activeSetId: state.activeSetId, alternate: state.alternate };
-    const claimed = await ScheduleState.findOneAndUpdate(
-      { _id: state._id, version: state.version || 0 },
-      { $inc: { version: 1 }, $set: { activeSetId: set._id, 'alternate.enabled': false } },
-      { returnDocument: 'after' },
-    ).lean();
-    if (!claimed) return res.status(409).json({ code: 'STALE', error: 'Your schedules were changed somewhere else. Reload and try again.' });
-
-    const { close, remove, insert } = check.plan;
-    let closed = false;
-    try {
-      if (remove) await ScheduleActivation.deleteOne({ _id: remove, facultyId: owner._id });
-      if (close) { await ScheduleActivation.updateOne({ _id: close.id, facultyId: owner._id }, { $set: { to: close.to } }); closed = true; }
-      await ScheduleActivation.create({ facultyId: owner._id, ...insert });
-    } catch (e) {
-      if (closed) await ScheduleActivation.updateOne({ _id: close.id }, { $set: { to: null } }).catch(() => {});
-      await ScheduleState.updateOne({ _id: state._id }, { $set: before }).catch(() => {});
-      console.error('Set active failed:', e.message);
-      return res.status(500).json({ error: 'Could not set the schedule active. Nothing was changed.' });
-    }
-
-    await appendHistoryEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_ACTIVATED', ...appendActor(req), details: { scheduleSetId: id, scheduleName: set.name, from: day } });
-    if (hasSignedIn(owner) && !isOwner) {
-      await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your active schedule was changed', message: `${set.name} is now your active schedule.`, page: 'schedule' });
-    }
-    await sendList(res, owner._id, { message: `${set.name} is now the active schedule.` });
+    await switchTo(req, res, t, tabs, { mode: 'SINGLE', setIds: [id] }, { activeSetId: set._id, 'alternate.enabled': false }, {
+      unchanged: `${set.name} is already the active schedule.`,
+      blocked: `These upcoming appointments do not fit ${set.name}. Cancel or move them first.`,
+      done: `${set.name} is now the active schedule.`,
+      event: 'SCHEDULE_TAB_ACTIVATED', details: { scheduleSetId: id, scheduleName: set.name },
+      notice: `${set.name} is now your active schedule.`,
+    });
   } catch (error) {
     console.error('Set active error:', error.message);
     res.status(500).json({ error: 'Server error setting the schedule active.' });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
   Badge, Box, Button, ButtonGroup, Flex, FormControl, FormErrorMessage, FormHelperText, FormLabel, HStack, Input, List, ListItem,
-  Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalOverlay, Select, Text, useColorModeValue, useToast,
+  Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalOverlay, Select, Switch, Text, useColorModeValue, useToast,
 } from '@chakra-ui/react';
 import { EditIcon } from '@chakra-ui/icons';
 import { authFetch } from './authFetch';
@@ -15,7 +15,7 @@ import {
   changeCount, conflictPairs, diffToOps, errorsByKey, fromServer, newTempId, overlapsWith, totalsProblem, weeklyHoursProblem,
 } from '../utils/scheduleEditorState';
 import type { EditorEntry, SemesterEdit, ServerError, Working } from '../utils/scheduleEditorState';
-import { affectedLine, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
+import { affectedLine, draftDecision, draftKey, firstWeekOf, readDraft, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTabs';
 
 // Master Schedule > Edit Schedule (CCIS SYNC Doc 2, schedule tabs from Doc 4).
@@ -28,8 +28,12 @@ import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTa
 //     red and Save is disabled until it is fixed. This difference is on purpose (rearranging needs a temporary overlap).
 //   - A drag or resize that would be invalid (outside 7:00 AM - 7:00 PM, a consultation on a weekend, ...) snaps back.
 //   - Overlap rule: utils/scheduleRules.ts (the same cases as the server). The server checks everything again on save.
-//   - Add schedule, rename, Set active and Delete wait until the pending changes are saved or discarded. Set active and
-//     Delete are refused with a list when upcoming Pending / Approved appointments would be affected (decision 9).
+//   - Set active, Delete and Alternate weekly wait until every pending change is saved or discarded; Add schedule and
+//     rename wait for pending changes in the schedule in use. Set active, Delete and Alternate weekly are refused with a
+//     list when upcoming Pending / Approved appointments would be affected (decision 9).
+//   - Drafts: unsaved changes in a schedule on standby are kept in this browser (localStorage) and come back the next
+//     time the editor opens; leaving does not ask about them. Changes in the schedule in use are never drafted: leaving
+//     asks first, as before.
 // Touch screens: tap a block to edit it in the modal (dragging is mouse / pen only, so scrolling keeps working).
 // Keyboard: every block is a button; Enter opens the modal, where day and times can be changed.
 // Doc 3: added hours can be "Every week" or "This week only" (a date this week, in the schedule in use this week) and
@@ -72,6 +76,8 @@ type Dialog =
   | { kind: 'rename'; id: string; name: string; error: string }
   | { kind: 'delete'; id: string; error: string }
   | { kind: 'activate'; id: string; error: string }
+  | { kind: 'alternate'; setAId: string; setBId: string; firstWeek: 'this' | 'next'; error: string }
+  | { kind: 'alternateOff'; keepSetId: string; error: string }
   | { kind: 'affected'; message: string; appointments: AffectedAppointment[] };
 
 interface Props {
@@ -108,7 +114,8 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   const [note, setNote] = useState('');
   const [showWeekend, setShowWeekend] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [busy, setBusy] = useState(false); // a tab action (add, rename, Set active, delete) is running
+  const [busy, setBusy] = useState(false); // a tab action (add, rename, Set active, delete, Alternate weekly) is running
+  const [draftNote, setDraftNote] = useState('');
 
   const q = `facultyId=${encodeURIComponent(facultyId)}`;
   const nameOf = (id: string): string => tabs?.sets.find(s => s._id === id)?.name || 'Schedule';
@@ -128,11 +135,27 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     return data;
   }, [q]);
 
-  const store = (id: string, data: TabResponse) => {
+  // restore: the first load of a tab, which brings back its draft (a schedule on standby only).
+  const store = useCallback((id: string, data: TabResponse, restore = false) => {
     const entries = tabEntries(data);
-    setEdits(prev => ({ ...prev, [id]: { saved: { semesterKey: id, alternation: false, keepSet: null, version: data.version || 0, entries }, working: { ...NO_SETS, entries } } }));
+    let working = entries;
+    if (restore) {
+      const key = draftKey(facultyId, id);
+      const draft = readDraft(localStorage, key);
+      const decision = draftDecision(draft, { version: data.version || 0, inUse: Boolean(data.inUse) });
+      if (decision === 'restore' && draft) {
+        working = draft.entries.map(e => ({ ...e, weekSet: 'ALL' as const }));
+        setDraftNote(`Your unsaved changes to ${data.name} were kept as a draft. Save or discard them below.`);
+      } else if (decision !== 'none') {
+        localStorage.removeItem(key);
+        setDraftNote(decision === 'stale'
+          ? `Your draft of ${data.name} was dropped because the schedule was saved somewhere else since.`
+          : `Your draft of ${data.name} was dropped because that schedule is now in use. Drafts are kept only for schedules on standby.`);
+      }
+    }
+    setEdits(prev => ({ ...prev, [id]: { saved: { semesterKey: id, alternation: false, keepSet: null, version: data.version || 0, entries }, working: { ...NO_SETS, entries: working } } }));
     setMeta(prev => ({ ...prev, [id]: { oneTimeWindow: data.oneTimeWindow || null, inUse: Boolean(data.inUse) } }));
-  };
+  }, [facultyId]);
 
   // New tab list from the server (load, or after add / rename / Set active / delete). Nothing is pending then, so the
   // tabs are read again as they are opened. prefer: the tab to open (else the one open, else the one in use today).
@@ -163,10 +186,10 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   useEffect(() => {
     if (!selectedId || edits[selectedId] || loading) return;
     let cancelled = false;
-    fetchTab(selectedId).then(d => { if (!cancelled) store(selectedId, d); })
+    fetchTab(selectedId).then(d => { if (!cancelled) store(selectedId, d, true); })
       .catch(e => { if (!cancelled) setLoadError(friendlyError(e, 'Could not load that schedule. Please try again.')); });
     return () => { cancelled = true; };
-  }, [selectedId, edits, loading, fetchTab]);
+  }, [selectedId, edits, loading, fetchTab, store]);
 
   // ---- derived ------------------------------------------------------------------------------------------------
   const edit = edits[selectedId];
@@ -181,15 +204,31 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   // The 4-hour total is required of a tab in use; a tab on standby is checked when it is set active.
   const totals = useMemo(() => Object.entries(edits).filter(([k]) => meta[k]?.inUse).map(([k, e]) => [k, totalsProblem(e, role)] as const).filter(([, p]) => p), [edits, meta, role]);
   const canSave = dirty && !saving && conflictTotal === 0 && totals.length === 0;
-  const locked = dirty || busy || saving; // tab actions wait for pending changes
+  // Pending changes in a schedule in use (never drafted: leaving asks first).
+  const activeDirty = Object.entries(pendingByTab).some(([k, n]) => n > 0 && meta[k]?.inUse);
+  const locked = dirty || busy || saving;            // Set active, Delete, Alternate weekly
+  const lockedSoft = activeDirty || busy || saving;  // Add schedule, rename (drafts of standby schedules survive them)
 
-  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => { onDirtyChange?.(activeDirty); }, [activeDirty, onDirtyChange]);
   useEffect(() => {
-    if (!dirty) return;
+    if (!activeDirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [activeDirty]);
+
+  // Drafts: keep the pending changes of each schedule on standby in this browser; none for a schedule in use.
+  useEffect(() => {
+    for (const [id, e] of Object.entries(edits)) {
+      const m = meta[id];
+      if (!m) continue;
+      const key = draftKey(facultyId, id);
+      try {
+        if (!m.inUse && changeCount(e) > 0) localStorage.setItem(key, JSON.stringify({ version: e.saved.version, entries: e.working.entries, savedAt: new Date().toISOString() }));
+        else localStorage.removeItem(key);
+      } catch { /* storage full or blocked: the changes stay on screen until saved */ }
+    }
+  }, [edits, meta, facultyId]);
 
   // A weekend column with any entry (a class, or added hours on Saturday / Sunday) is always shown.
   const DAY_VALUES = visibleDays({ classDays: working.entries.map(e => e.dayOfWeek), showWeekend });
@@ -413,6 +452,19 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     }
   };
 
+  const openAlternate = () => {
+    if (!tabs) return;
+    const on = tabs.alternate.enabled;
+    const a = on ? tabs.alternate.setAId : tabs.activeSetId || tabs.sets[0]?._id || '';
+    const b = on ? tabs.alternate.setBId : tabs.sets.find(s => s._id !== a)?._id || '';
+    setDialog({ kind: 'alternate', setAId: a, setBId: b, firstWeek: firstWeekOf(tabs), error: '' });
+  };
+  const toggleAlternate = (on: boolean) => {
+    if (!tabs) return;
+    if (on) openAlternate();
+    else setDialog({ kind: 'alternateOff', keepSetId: tabs.today.setId || tabs.alternate.setAId, error: '' });
+  };
+
   const freeSlotName = (sets: TabInfo[]): string => {
     for (let slot = 1; slot <= (tabs?.maxSets || 4); slot++) if (!sets.some(s => s.slot === slot)) return `Schedule ${slot}`;
     return 'Schedule';
@@ -424,10 +476,16 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     if (dialog.kind === 'add') r = await tabRequest('', 'POST', { name: dialog.name.trim() || undefined, copyFromId: dialog.copyFrom || undefined });
     else if (dialog.kind === 'rename') r = await tabRequest(`/${dialog.id}`, 'PUT', { name: dialog.name });
     else if (dialog.kind === 'delete') r = await tabRequest(`/${dialog.id}`, 'DELETE');
-    else r = await tabRequest(`/${dialog.id}/activate`, 'POST');
+    else if (dialog.kind === 'activate') r = await tabRequest(`/${dialog.id}/activate`, 'POST');
+    else if (dialog.kind === 'alternate') r = await tabRequest('/alternate', 'PUT', { enabled: true, setAId: dialog.setAId, setBId: dialog.setBId, firstWeek: dialog.firstWeek });
+    else r = await tabRequest('/alternate', 'PUT', { enabled: false, keepSetId: dialog.keepSetId });
     if (r.ok) {
+      if (dialog.kind === 'delete') localStorage.removeItem(draftKey(facultyId, dialog.id));
       setDialog(null);
-      showTabs(r.data, dialog.kind === 'add' ? r.data.setId : dialog.kind === 'delete' ? undefined : dialog.id);
+      const open = dialog.kind === 'add' ? r.data.setId
+        : dialog.kind === 'rename' || dialog.kind === 'activate' ? dialog.id
+          : dialog.kind === 'alternate' ? dialog.setAId : dialog.kind === 'alternateOff' ? dialog.keepSetId : undefined;
+      showTabs(r.data, open);
     } else if (r.error) {
       setDialog(d => (d && d.kind !== 'affected' ? { ...d, error: r.error } : d));
     }
@@ -481,7 +539,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                 <Button key={s._id} role="tab" aria-selected={open} variant={open ? 'solid' : 'outline'} colorScheme="blue"
                   title={`${s.name}${badge ? ` (${badge})` : ' (standby)'}. Double-click to rename.`}
                   onClick={() => setSelectedId(s._id)}
-                  onDoubleClick={() => { if (!locked) setDialog({ kind: 'rename', id: s._id, name: s.name, error: '' }); }}>
+                  onDoubleClick={() => { if (!lockedSoft) setDialog({ kind: 'rename', id: s._id, name: s.name, error: '' }); }}>
                   {s.name}{pendingByTab[s._id] ? ' •' : ''}
                   {badge && <Badge ml={2} fontSize="9px" colorScheme={badge === 'Active' ? 'green' : 'purple'}>{badge}</Badge>}
                 </Button>
@@ -489,15 +547,15 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
             })}
           </ButtonGroup>
           {tabs.sets.length < tabs.maxSets && (
-            <Button size="sm" variant="outline" colorScheme="blue" isDisabled={locked}
-              title={dirty ? 'Save or discard your changes first.' : undefined}
+            <Button size="sm" variant="outline" colorScheme="blue" isDisabled={lockedSoft}
+              title={activeDirty ? 'Save or discard your changes to the schedule in use first.' : undefined}
               onClick={() => setDialog({ kind: 'add', name: '', copyFrom: '', error: '' })}>+ Add schedule</Button>
           )}
         </Flex>
       )}
       {tabs && selectedTab && (
         <Flex gap={2} mb={2} wrap="wrap" align="center">
-          <Button size="xs" variant="ghost" leftIcon={<EditIcon />} isDisabled={locked} aria-label={`Rename ${selectedTab.name}`}
+          <Button size="xs" variant="ghost" leftIcon={<EditIcon />} isDisabled={lockedSoft} aria-label={`Rename ${selectedTab.name}`}
             onClick={() => setDialog({ kind: 'rename', id: selectedTab._id, name: selectedTab.name, error: '' })}>Rename</Button>
           {!selectedInUse && (
             <>
@@ -507,10 +565,29 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                 onClick={() => setDialog({ kind: 'delete', id: selectedTab._id, error: '' })}>Delete</Button>
             </>
           )}
-          {dirty && <Text fontSize="xs" color={muted}>Save or discard your changes to add, rename, set active or delete a schedule.</Text>}
+          {dirty && (
+            <Text fontSize="xs" color={muted}>
+              {activeDirty ? 'Save or discard your changes to add, rename, set active or delete a schedule, or to change Alternate weekly.'
+                : 'Save or discard your changes to set a schedule active, delete one, or change Alternate weekly.'}
+            </Text>
+          )}
+        </Flex>
+      )}
+      {/* Alternate weekly (Doc 4 decisions 6 and 7): on asks for Set A, Set B and the first Set A week; off asks which stays active. */}
+      {tabs && (
+        <Flex gap={3} mb={2} wrap="wrap" align="center">
+          <FormControl display="flex" alignItems="center" w="auto">
+            <Switch id="alternate-weekly" isChecked={tabs.alternate.enabled} isDisabled={locked || (!tabs.alternate.enabled && tabs.sets.length < 2)}
+              onChange={e => toggleAlternate(e.target.checked)} mr={2} />
+            <FormLabel htmlFor="alternate-weekly" mb={0} fontSize="sm" color={text}>Alternate weekly</FormLabel>
+          </FormControl>
+          {tabs.alternate.enabled && <Button size="xs" variant="outline" colorScheme="purple" isDisabled={locked} onClick={openAlternate}>Change</Button>}
+          {!tabs.alternate.enabled && tabs.sets.length < 2 && <Text fontSize="xs" color={muted}>Add a second schedule to alternate weekly.</Text>}
         </Flex>
       )}
       {tabs && <Text fontSize="xs" color={muted} mb={2}>{scheduleLegend(tabs, selectedId)}</Text>}
+      {draftNote && <Text fontSize="xs" color="blue.500" mb={2} role="status">{draftNote}</Text>}
+      {dirty && !activeDirty && <Text fontSize="xs" color={muted} mb={2}>Unsaved changes in a schedule on standby are kept as a draft in this browser until you save or discard them.</Text>}
 
       {savedHoursProblem && (
         <Box borderWidth="1px" borderColor="orange.300" bg={reviewBg} borderRadius="md" p={3} mb={3} role="status">
@@ -675,6 +752,71 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
               <ModalFooter>
                 <Button variant="ghost" mr={3} onClick={() => setDialog(null)} isDisabled={busy}>Cancel</Button>
                 <Button colorScheme="green" onClick={() => void runDialog()} isLoading={busy}>Set active</Button>
+              </ModalFooter>
+            </>
+          )}
+          {dialog && dialog.kind === 'alternate' && tabs && (
+            <>
+              <ModalHeader>Alternate weekly</ModalHeader>
+              <ModalCloseButton />
+              <ModalBody>
+                <Text fontSize="sm" color={text} mb={3}>
+                  Two schedules take turns week by week. Both are active; students see the one for the week they look at.
+                </Text>
+                <FormControl mb={3}>
+                  <FormLabel>Set A</FormLabel>
+                  <Select value={dialog.setAId} onChange={e => setDialog({ ...dialog, setAId: e.target.value, error: '' })}>
+                    {tabs.sets.map(s => <option key={s._id} value={s._id}>{s.name}</option>)}
+                  </Select>
+                </FormControl>
+                <FormControl mb={3}>
+                  <FormLabel>Set B</FormLabel>
+                  <Select value={dialog.setBId} onChange={e => setDialog({ ...dialog, setBId: e.target.value, error: '' })}>
+                    {tabs.sets.map(s => <option key={s._id} value={s._id}>{s.name}</option>)}
+                  </Select>
+                </FormControl>
+                <FormControl>
+                  <FormLabel>Which week is Set A?</FormLabel>
+                  <ButtonGroup size="sm" isAttached variant="outline" role="group" aria-label="Which week is Set A">
+                    <Button variant={dialog.firstWeek === 'this' ? 'solid' : 'outline'} colorScheme="purple" aria-pressed={dialog.firstWeek === 'this'}
+                      onClick={() => setDialog({ ...dialog, firstWeek: 'this', error: '' })}>This week</Button>
+                    <Button variant={dialog.firstWeek === 'next' ? 'solid' : 'outline'} colorScheme="purple" aria-pressed={dialog.firstWeek === 'next'}
+                      onClick={() => setDialog({ ...dialog, firstWeek: 'next', error: '' })}>Next week</Button>
+                  </ButtonGroup>
+                  <FormHelperText>
+                    {dialog.firstWeek === 'this' ? 'This week uses Set A, next week Set B, and so on.' : 'This week uses Set B, next week Set A, and so on.'}
+                    {' '}Weeks keep counting through breaks and holidays. Each schedule needs 4 hours of consultation hours.
+                  </FormHelperText>
+                </FormControl>
+                {dialog.setAId === dialog.setBId && <Text mt={3} fontSize="sm" color="red.500">Set A and Set B must be different schedules.</Text>}
+                {dialog.error && <Text mt={3} fontSize="sm" color="red.500" role="alert">{dialog.error}</Text>}
+              </ModalBody>
+              <ModalFooter>
+                <Button variant="ghost" mr={3} onClick={() => setDialog(null)} isDisabled={busy}>Cancel</Button>
+                <Button colorScheme="purple" onClick={() => void runDialog()} isLoading={busy} isDisabled={!dialog.setAId || !dialog.setBId || dialog.setAId === dialog.setBId}>
+                  {tabs.alternate.enabled ? 'Save' : 'Turn on'}
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+          {dialog && dialog.kind === 'alternateOff' && tabs && (
+            <>
+              <ModalHeader>Which schedule do you want to keep active?</ModalHeader>
+              <ModalCloseButton />
+              <ModalBody>
+                <Text fontSize="sm" color={text} mb={3}>
+                  The schedule you keep is used every week from today. The other stays on standby: it is kept, not deleted.
+                </Text>
+                <Select value={dialog.keepSetId} onChange={e => setDialog({ ...dialog, keepSetId: e.target.value, error: '' })} aria-label="Schedule to keep active">
+                  {tabs.sets.filter(s => s._id === tabs.alternate.setAId || s._id === tabs.alternate.setBId).map(s => (
+                    <option key={s._id} value={s._id}>{s.name} ({s._id === tabs.alternate.setAId ? 'Set A' : 'Set B'})</option>
+                  ))}
+                </Select>
+                {dialog.error && <Text mt={3} fontSize="sm" color="red.500" role="alert">{dialog.error}</Text>}
+              </ModalBody>
+              <ModalFooter>
+                <Button variant="ghost" mr={3} onClick={() => setDialog(null)} isDisabled={busy}>Cancel</Button>
+                <Button colorScheme="purple" onClick={() => void runDialog()} isLoading={busy} isDisabled={!dialog.keepSetId}>Turn off</Button>
               </ModalFooter>
             </>
           )}

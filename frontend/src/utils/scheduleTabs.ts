@@ -49,3 +49,40 @@ export function affectedLine(a: AffectedAppointment): string {
   const status = a.status === 'APPROVED' ? 'Approved' : a.status === 'PENDING' ? 'Pending' : a.status;
   return [dateLabel(a.date), clock12(a.time), status, a.studentName].filter(Boolean).join(' · ');
 }
+
+// --- Drafts (Doc 4 step 4) ---------------------------------------------------------------------------------------------
+// Unsaved changes in a schedule that is NOT in use (on standby) are kept as a draft in this browser, so they are still
+// there the next time the editor opens. Changes in the schedule in use (the active one, or either alternating one) are
+// never drafted: students see that schedule, so it is saved or discarded before leaving.
+
+export interface TabDraft { version: number; entries: EditorEntry[]; savedAt: string }
+interface DraftStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }
+
+export const draftKey = (facultyId: string, setId: string): string => `scheduleDraft:${facultyId}:${setId}`;
+
+/** The stored draft, or null when there is none or it cannot be read. */
+export function readDraft(storage: DraftStorage, key: string): TabDraft | null {
+  try {
+    const d = JSON.parse(storage.getItem(key) || 'null') as TabDraft | null;
+    return d && Number.isInteger(d.version) && Array.isArray(d.entries) ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What to do with a stored draft when its schedule is loaded:
+ *   restore      the schedule is on standby and unchanged since the draft was made
+ *   stale        the schedule was saved somewhere else since then (the draft would overwrite those changes)
+ *   inUse        the schedule is in use now (drafts are only for schedules on standby)
+ */
+export function draftDecision(draft: TabDraft | null, tab: { version: number; inUse: boolean }): 'restore' | 'stale' | 'inUse' | 'none' {
+  if (!draft) return 'none';
+  if (tab.inUse) return 'inUse';
+  return draft.version === tab.version ? 'restore' : 'stale';
+}
+
+/** Which week is Set A in the Alternate weekly dialog: the current choice when it is on, else this week. */
+export function firstWeekOf(info: TabsInfo): 'this' | 'next' {
+  return info.alternate.enabled && info.today.weekSet === 'B' ? 'next' : 'this';
+}

@@ -111,3 +111,49 @@ test('Delete: the tab in use cannot be deleted; another tab can', () => {
   const alternating = { activeSetId: 's1', alternate: { enabled: true, setAId: 's1', setBId: 's2', anchorWeekStart: '2026-12-07' } };
   assert.equal(checkDelete(alternating, 's2', base).reason, 'IN_USE');
 });
+
+// --- Doc 4 step 4: Alternate weekly ----------------------------------------------------------------------------------
+const { anchorFor, makeTabSchedule } = require('./scheduleSets');
+const { buildSlots } = require('./slots');
+
+test('Alternate weekly on: "Set A is next week" makes this week a Set B week', () => {
+  const anchor = anchorFor('2026-12-08', 'next');
+  assert.equal(anchor, '2026-12-14');
+  const r = checkSwitch(base, { mode: 'ALTERNATE', setIds: ['s1', 's2'], anchorWeekStart: anchor });
+  const after = makeTabSchedule({ log: applyPlan(log, r.plan), defaultSetId: 's1', entries });
+  assert.equal(after.weekFor('2026-12-09').setId, 's2'); // this week: Set B
+  assert.equal(after.weekFor('2026-12-16').setId, 's1'); // next week: Set A
+  assert.equal(after.weekFor('2026-12-01').setId, 's1'); // last week: still Schedule 1 (before the change)
+});
+
+test('Alternate weekly on is blocked only by appointments in the weeks that change schedule', () => {
+  const appointments = [
+    { _id: 'a-week', date: '2026-12-14', time: '09:00', duration: 60, status: 'APPROVED' }, // Set A week: s1 stays
+    { _id: 'b-week', date: '2026-12-21', time: '09:00', duration: 60, status: 'PENDING' },  // Set B week: s2 class at 9:00
+  ];
+  const r = checkSwitch({ ...base, appointments }, { mode: 'ALTERNATE', setIds: ['s1', 's2'], anchorWeekStart: '2026-12-14' });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.affected.map(a => a._id), ['b-week']);
+});
+
+test('Alternate weekly needs 4 hours in BOTH schedules', () => {
+  const r = checkSwitch({ ...base, entries: { ...entries, official: entries.official.slice(0, 1) } }, { mode: 'ALTERNATE', setIds: ['s1', 's2'], anchorWeekStart: '2026-12-07' });
+  assert.deepEqual(r.hoursErrors.map(e => e.setId), ['s2']);
+});
+
+test('Alternate weekly off keeps the chosen schedule every week; the same pair again changes nothing', () => {
+  const altLog = [{ _id: 'r2', mode: 'ALTERNATE', setIds: ['s1', 's2'], anchorWeekStart: '2026-12-07', from: '1970-01-01', to: null }];
+  const off = checkSwitch({ ...base, log: altLog }, { mode: 'SINGLE', setIds: ['s2'] });
+  const after = makeTabSchedule({ log: applyPlan(altLog, off.plan), defaultSetId: 's1', entries });
+  assert.equal(after.weekFor('2026-12-09').setId, 's2');
+  assert.equal(after.weekFor('2026-12-16').setId, 's2');
+  assert.equal(checkSwitch({ ...base, log: altLog }, { mode: 'ALTERNATE', setIds: ['s1', 's2'], anchorWeekStart: '2026-12-07' }).plan.insert, null);
+});
+
+test('student booking calendar: each week offers only the hours of the schedule in use that week', () => {
+  const altLog = [{ _id: 'r2', mode: 'ALTERNATE', setIds: ['s1', 's2'], anchorWeekStart: '2026-12-07', from: '1970-01-01', to: null }];
+  const schedule = makeTabSchedule({ log: altLog, defaultSetId: 's1', entries });
+  const slots = buildSlots({ appointments: [], today: '2026-12-07', nowMs: Date.parse('2026-12-06T08:00:00+08:00'), weeks: 2, includeVacant: false, forDate: schedule.forDate });
+  const days = [...new Set(slots.map(s => s.date))];
+  assert.deepEqual(days, ['2026-12-07', '2026-12-15']); // Set A week: Monday (s1 hours); Set B week: Tuesday (s2 hours)
+});
