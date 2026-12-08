@@ -1,33 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
-  Badge, Box, Button, ButtonGroup, Flex, FormControl, FormHelperText, FormLabel, HStack, Input, Modal, ModalBody,
-  ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalOverlay, Select, Switch, Text, useColorModeValue, useToast,
+  Badge, Box, Button, ButtonGroup, Flex, FormControl, FormErrorMessage, FormHelperText, FormLabel, HStack, Input, List, ListItem,
+  Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalOverlay, Select, Text, useColorModeValue, useToast,
 } from '@chakra-ui/react';
+import { EditIcon } from '@chakra-ui/icons';
 import { authFetch } from './authFetch';
 import { visibleDays, DAY_SHORT, DAY_LONG, CONSULTATION_DAYS } from '../utils/daySettings';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import { moveInterval, resizeInterval } from '../utils/calendarMath';
-import { ADDED_FIRST_MINUTE, validateEntryShape, describe as describeEntry, inEffect } from '../utils/scheduleRules';
-import type { EntryType, WeekSet } from '../utils/scheduleRules';
+import { ADDED_FIRST_MINUTE, validateEntryShape, describe as describeEntry } from '../utils/scheduleRules';
+import type { EntryType } from '../utils/scheduleRules';
 import {
-  changeCount, conflictPairs, diffToOps, errorsByKey, fromServer, isStandbyEntry, modeChanged, newTempId, overlapsWith,
-  semesterLabel, setAlternation, setCounts, totalsProblem, weeklyHoursProblem,
+  changeCount, conflictPairs, diffToOps, errorsByKey, fromServer, newTempId, overlapsWith, totalsProblem, weeklyHoursProblem,
 } from '../utils/scheduleEditorState';
-import type { BatchOp, EditorEntry, KeepSet, SemesterEdit, ServerError, Working } from '../utils/scheduleEditorState';
+import type { EditorEntry, SemesterEdit, ServerError, Working } from '../utils/scheduleEditorState';
+import { affectedLine, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
+import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTabs';
 
-// Master Schedule > Edit Schedule (CCIS SYNC Doc 2). One weekly grid for classes AND consultation hours.
-// Every change (add, edit, delete, drag, resize, Set A / Set B switch) stays PENDING until "Save Changes", which sends
-// all pending changes of every semester in one request (POST /api/faculty/schedule/batch, all or nothing).
+// Master Schedule > Edit Schedule (CCIS SYNC Doc 2, schedule tabs from Doc 4).
+// Up to 4 schedule tabs ("Schedule 1" ... by default, renameable). One tab is active (students see it), or two
+// alternate weekly (Set A / Set B, Doc 4 step 4); the others are on standby. Each tab is one weekly grid for classes
+// AND consultation hours, with no Set A / Set B inside it.
+// Every change (add, edit, delete, drag, resize) stays PENDING until "Save Changes", which saves each changed tab in
+// one request (POST /api/faculty/schedule-sets/:id/batch, all or nothing per tab).
 //   - The modal BLOCKS an overlap (inline error, it stays open). The calendar ALLOWS one while dragging: the blocks turn
 //     red and Save is disabled until it is fixed. This difference is on purpose (rearranging needs a temporary overlap).
 //   - A drag or resize that would be invalid (outside 7:00 AM - 7:00 PM, a consultation on a weekend, ...) snaps back.
 //   - Overlap rule: utils/scheduleRules.ts (the same cases as the server). The server checks everything again on save.
+//   - Add schedule, rename, Set active and Delete wait until the pending changes are saved or discarded. Set active and
+//     Delete are refused with a list when upcoming Pending / Approved appointments would be affected (decision 9).
 // Touch screens: tap a block to edit it in the modal (dragging is mouse / pen only, so scrolling keeps working).
 // Keyboard: every block is a button; Enter opens the modal, where day and times can be changed.
-// Doc 3: added hours can be "Every week" or "This week only" (a date this week, current semester only) and may be on
-// Saturday or Sunday. Turning Set A / Set B off asks which set to keep active; the other set's entries stay on standby
-// (shown greyed on request, not editable, removable) until Set A / Set B is turned on again.
+// Doc 3: added hours can be "Every week" or "This week only" (a date this week, in the schedule in use this week) and
+// may be on Saturday or Sunday.
 
 const FIRST = 7 * 60;
 const LAST = 19 * 60;
@@ -42,29 +48,31 @@ const toHHMM = (min: number): string => `${String(Math.floor(min / 60)).padStart
 const clock = (min: number): string => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, '0')} ${Math.floor(min / 60) >= 12 ? 'PM' : 'AM'}`;
 const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, Math.floor((to - from) / STEP) + 1) }, (_, i) => from + i * STEP);
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 0];
-const SET_LABEL: Record<WeekSet, string> = { ALL: 'Every week', A: 'Set A', B: 'Set B' };
 const shortDate = (d: string): string => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const longDate = (d: string): string => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
 const dayOfIso = (d: string): number => new Date(`${d}T00:00:00Z`).getUTCDay();
 const TYPE_LABEL: Record<EntryType, string> = { class: 'Class', consultation: 'Consultation hours', added: 'Added consultation hours' };
+const NO_SETS: Working = { alternation: false, keepSet: null, entries: [] };
 
-type View = 'A' | 'B' | 'BOTH';
 type DragMode = 'move' | 'start' | 'end';
 interface DragState { key: string; mode: DragMode; x: number; y: number; colWidth: number; colIndex: number; moved: boolean; preview: { dayOfWeek: number; startTime: string; endTime: string } | null }
 interface Draft {
   key: string | null; group: 'class' | 'consultation'; consultKind: 'consultation' | 'added';
-  dayOfWeek: number; start: number; end: number; subject: string; room: string; weekSet: WeekSet; error: string;
-  repeat: boolean; date: string; standby: boolean;   // added hours: Every week / This week only (+ date); a standby entry is read-only
+  dayOfWeek: number; start: number; end: number; subject: string; room: string; error: string;
+  repeat: boolean; date: string;   // added hours: Every week / This week only (+ date)
 }
-interface Window { from: string; to: string }
-interface Meta { carriedFrom: string | null; needsReview: boolean; oneTimeWindow: Window | null }
+interface DateWindow { from: string; to: string }
+interface TabMeta { oneTimeWindow: DateWindow | null; inUse: boolean }
 interface SaveProblem { general: string[]; byKey: Map<string, string>; stale: boolean }
-interface SemesterResponse {
-  semesterKey: string | null; currentKey: string; nextKey: string; alternation: boolean; keepSet?: KeepSet; version: number;
-  carriedFrom: string | null; needsReview: boolean; oneTimeWindow?: Window | null;
-  classes: Parameters<typeof fromServer>[0]['classes']; official: Parameters<typeof fromServer>[0]['official']; added: Parameters<typeof fromServer>[0]['added'];
-  error?: string;
-}
+type Rows = Parameters<typeof fromServer>[0];
+interface TabResponse extends Rows { setId: string; name: string; version: number; inUse: boolean; oneTimeWindow?: DateWindow | null; error?: string }
+type TabsResponse = TabsInfo & { error?: string; message?: string; setId?: string; code?: string; appointments?: AffectedAppointment[] };
+type Dialog =
+  | { kind: 'add'; name: string; copyFrom: string; error: string }
+  | { kind: 'rename'; id: string; name: string; error: string }
+  | { kind: 'delete'; id: string; error: string }
+  | { kind: 'activate'; id: string; error: string }
+  | { kind: 'affected'; message: string; appointments: AffectedAppointment[] };
 
 interface Props {
   facultyId: string;
@@ -87,50 +95,62 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     conflict: { bg: useColorModeValue('#fecaca', '#7f1d1d'), fg: useColorModeValue('#7f1d1d', '#fee2e2') },
   };
 
-  const [keys, setKeys] = useState<{ currentKey: string; nextKey: string } | null>(null);
-  const [selectedKey, setSelectedKey] = useState<string>('');
+  const [tabs, setTabs] = useState<TabsInfo | null>(null);
+  const [selectedId, setSelectedId] = useState<string>('');
   const [edits, setEdits] = useState<Record<string, SemesterEdit>>({});
-  const [meta, setMeta] = useState<Record<string, Meta>>({});
+  const [meta, setMeta] = useState<Record<string, TabMeta>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [view, setView] = useState<View>('A');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [note, setNote] = useState('');
   const [showWeekend, setShowWeekend] = useState(false);
-  const [keepChoice, setKeepChoice] = useState<{ A: number; B: number } | null>(null); // "Which schedule to keep active?"
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [busy, setBusy] = useState(false); // a tab action (add, rename, Set active, delete) is running
+
+  const q = `facultyId=${encodeURIComponent(facultyId)}`;
+  const nameOf = (id: string): string => tabs?.sets.find(s => s._id === id)?.name || 'Schedule';
 
   // ---- loading ------------------------------------------------------------------------------------------------
-  const fetchSemester = useCallback(async (semesterKey?: string): Promise<SemesterResponse> => {
-    const q = semesterKey ? `?semesterKey=${encodeURIComponent(semesterKey)}` : '';
-    const res = await authFetch(`${API}/api/faculty/semester-schedule/${facultyId}${q}`);
-    const data = await res.json() as SemesterResponse;
+  const fetchTabs = useCallback(async (): Promise<TabsResponse> => {
+    const res = await authFetch(`${API}/api/faculty/schedule-sets?${q}`);
+    const data = await res.json() as TabsResponse;
+    if (!res.ok) throw responseError(res, data.error || 'Could not load your schedules. Please try again.');
+    return data;
+  }, [q]);
+
+  const fetchTab = useCallback(async (id: string): Promise<TabResponse> => {
+    const res = await authFetch(`${API}/api/faculty/schedule-sets/${id}/entries?${q}`);
+    const data = await res.json() as TabResponse;
     if (!res.ok) throw responseError(res, data.error || 'Could not load the schedule. Please try again.');
     return data;
-  }, [facultyId]);
+  }, [q]);
 
-  const store = (key: string, data: SemesterResponse) => {
-    const entries = fromServer(data);
-    const alt = Boolean(data.alternation);
-    const keepSet: KeepSet = !alt && (data.keepSet === 'A' || data.keepSet === 'B') ? data.keepSet : null;
-    setEdits(prev => ({ ...prev, [key]: { saved: { semesterKey: key, alternation: alt, keepSet, version: data.version || 0, entries }, working: { alternation: alt, keepSet, entries } } }));
-    setMeta(prev => ({ ...prev, [key]: { carriedFrom: data.carriedFrom, needsReview: Boolean(data.needsReview), oneTimeWindow: data.oneTimeWindow || null } }));
+  const store = (id: string, data: TabResponse) => {
+    const entries = tabEntries(data);
+    setEdits(prev => ({ ...prev, [id]: { saved: { semesterKey: id, alternation: false, keepSet: null, version: data.version || 0, entries }, working: { ...NO_SETS, entries } } }));
+    setMeta(prev => ({ ...prev, [id]: { oneTimeWindow: data.oneTimeWindow || null, inUse: Boolean(data.inUse) } }));
   };
 
-  // Loads the current semester (and learns which one is next). Also used by "Try again" and after a stale save.
-  const loadAll = useCallback((isCancelled: () => boolean = () => false) => fetchSemester()
-    .then(first => {
-      if (isCancelled()) return;
-      setKeys({ currentKey: first.currentKey, nextKey: first.nextKey });
-      setEdits({});
-      store(first.currentKey, first);
-      setSelectedKey(k => (k && (k === first.currentKey || k === first.nextKey) ? k : first.currentKey));
-      setProblem(null);
-    })
-    .catch(e => { if (!isCancelled()) setLoadError(friendlyError(e, 'Could not load the schedule. Please try again.')); })
-    .finally(() => { if (!isCancelled()) setLoading(false); }), [fetchSemester]);
+  // New tab list from the server (load, or after add / rename / Set active / delete). Nothing is pending then, so the
+  // tabs are read again as they are opened. prefer: the tab to open (else the one open, else the one in use today).
+  const showTabs = useCallback((info: TabsInfo, prefer?: string) => {
+    setTabs(info);
+    setEdits({});
+    setMeta({});
+    setProblem(null);
+    setSelectedId(cur => {
+      const has = (id?: string) => Boolean(id) && info.sets.some(s => s._id === id);
+      return (has(prefer) && prefer) || (has(cur) && cur) || (has(info.today.setId) && info.today.setId) || info.sets[0]?._id || '';
+    });
+  }, []);
+
+  const loadAll = useCallback((isCancelled: () => boolean = () => false) => fetchTabs()
+    .then(info => { if (!isCancelled()) showTabs(info); })
+    .catch(e => { if (!isCancelled()) setLoadError(friendlyError(e, 'Could not load your schedules. Please try again.')); })
+    .finally(() => { if (!isCancelled()) setLoading(false); }), [fetchTabs, showTabs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,30 +159,29 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   }, [loadAll]);
   const reload = () => { setLoading(true); setLoadError(''); void loadAll(); };
 
-  // The next semester is loaded the first time it is opened.
+  // A tab is loaded the first time it is opened.
   useEffect(() => {
-    if (!selectedKey || edits[selectedKey] || loading) return;
+    if (!selectedId || edits[selectedId] || loading) return;
     let cancelled = false;
-    fetchSemester(selectedKey).then(d => { if (!cancelled) store(selectedKey, d); })
-      .catch(e => { if (!cancelled) setLoadError(friendlyError(e, 'Could not load that semester. Please try again.')); });
+    fetchTab(selectedId).then(d => { if (!cancelled) store(selectedId, d); })
+      .catch(e => { if (!cancelled) setLoadError(friendlyError(e, 'Could not load that schedule. Please try again.')); });
     return () => { cancelled = true; };
-  }, [selectedKey, edits, loading, fetchSemester]);
+  }, [selectedId, edits, loading, fetchTab]);
 
   // ---- derived ------------------------------------------------------------------------------------------------
-  const edit = edits[selectedKey];
-  const working: Working = edit ? edit.working : { alternation: false, keepSet: null, entries: [] as EditorEntry[] };
-  const alternation = working.alternation;
-  const keepSet = working.keepSet;
-  const standbySet: 'A' | 'B' | null = !alternation && keepSet ? (keepSet === 'A' ? 'B' : 'A') : null;
-  const standbyCount = standbySet ? working.entries.filter(e => isStandbyEntry(e, working)).length : 0;
-  const pendingBySemester = useMemo(() => Object.fromEntries(Object.entries(edits).map(([k, e]) => [k, changeCount(e)])), [edits]);
-  const pendingTotal = Object.values(pendingBySemester).reduce((a, b) => a + b, 0);
+  const edit = edits[selectedId];
+  const working: Working = edit ? edit.working : NO_SETS;
+  const tabMeta = meta[selectedId];
+  const pendingByTab = useMemo(() => Object.fromEntries(Object.entries(edits).map(([k, e]) => [k, changeCount(e)])), [edits]);
+  const pendingTotal = Object.values(pendingByTab).reduce((a, b) => a + b, 0);
   const dirty = pendingTotal > 0;
-  const conflictsBySemester = useMemo(() => Object.fromEntries(Object.entries(edits).map(([k, e]) => [k, conflictPairs(e.working.entries, e.working)])), [edits]);
-  const conflictTotal = Object.values(conflictsBySemester).reduce((a, p) => a + p.length, 0);
-  const redKeys = useMemo(() => new Set((conflictsBySemester[selectedKey] || []).flat()), [conflictsBySemester, selectedKey]);
-  const totals = useMemo(() => Object.entries(edits).map(([k, e]) => [k, totalsProblem(e, role)] as const).filter(([, p]) => p), [edits, role]);
+  const conflictsByTab = useMemo(() => Object.fromEntries(Object.entries(edits).map(([k, e]) => [k, conflictPairs(e.working.entries, e.working)])), [edits]);
+  const conflictTotal = Object.values(conflictsByTab).reduce((a, p) => a + p.length, 0);
+  const redKeys = useMemo(() => new Set((conflictsByTab[selectedId] || []).flat()), [conflictsByTab, selectedId]);
+  // The 4-hour total is required of a tab in use; a tab on standby is checked when it is set active.
+  const totals = useMemo(() => Object.entries(edits).filter(([k]) => meta[k]?.inUse).map(([k, e]) => [k, totalsProblem(e, role)] as const).filter(([, p]) => p), [edits, meta, role]);
   const canSave = dirty && !saving && conflictTotal === 0 && totals.length === 0;
+  const locked = dirty || busy || saving; // tab actions wait for pending changes
 
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => {
@@ -172,16 +191,12 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  // Set A / Set B on: the chosen view. Off: the entries in effect, plus the standby set (greyed) when asked for.
-  const visible = working.entries.filter(e => (alternation
-    ? view === 'BOTH' || e.weekSet === 'ALL' || e.weekSet === view
-    : !isStandbyEntry(e, working) || view === standbySet)); // off: the standby set's tab also shows its entries, greyed
   // A weekend column with any entry (a class, or added hours on Saturday / Sunday) is always shown.
   const DAY_VALUES = visibleDays({ classDays: working.entries.map(e => e.dayOfWeek), showWeekend });
   const weekendHasClass = working.entries.some(e => e.dayOfWeek === 0 || e.dayOfWeek === 6);
 
-  const updateWorking = (fn: (w: SemesterEdit['working']) => SemesterEdit['working']) => {
-    setEdits(prev => (prev[selectedKey] ? { ...prev, [selectedKey]: { ...prev[selectedKey], working: fn(prev[selectedKey].working) } } : prev));
+  const updateWorking = (fn: (w: Working) => Working) => {
+    setEdits(prev => (prev[selectedId] ? { ...prev, [selectedId]: { ...prev[selectedId], working: fn(prev[selectedId].working) } } : prev));
     setProblem(p => (p && p.stale ? p : null)); // a new edit clears the old save errors (they may no longer apply)
   };
 
@@ -191,7 +206,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   const suppressClick = useRef(false);
 
   const startDrag = (e: ReactPointerEvent<HTMLElement>, entry: EditorEntry, mode: DragMode, colIndex: number) => {
-    if (e.pointerType === 'touch' || e.button !== 0 || saving || isStandbyEntry(entry, working)) return; // standby: read-only
+    if (e.pointerType === 'touch' || e.button !== 0 || saving) return;
     e.preventDefault();      // no text selection or native drag, which used to cancel the gesture (upward drags)
     e.stopPropagation();
     const column = e.currentTarget.closest('[data-grid-column]') as HTMLElement | null;
@@ -239,7 +254,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
       if (p.dayOfWeek === entry.dayOfWeek && p.startTime === entry.startTime && p.endTime === entry.endTime) return;
       const check = validateEntryShape(entry.type, { ...entry, ...p });
       if (!check.ok) { setNote(`${check.error} The block went back.`); return; }        // hard-invalid: snap back
-      updateWorking(w => ({ ...w, entries: w.entries.map(x => (x.key === d.key ? { ...x, ...p } : x)) })); // set and semester never change
+      updateWorking(w => ({ ...w, entries: w.entries.map(x => (x.key === d.key ? { ...x, ...p } : x)) })); // the tab never changes
     };
     const onUp = (ev: PointerEvent) => finish(ev, false);
     const onCancel = (ev: PointerEvent) => finish(ev, true);
@@ -256,17 +271,17 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   }, [drag, working.entries, previewFor]);
 
   // ---- modal ---------------------------------------------------------------------------------------------------
-  const defaultSet: WeekSet = alternation && view !== 'BOTH' ? view : 'ALL';
+  const win = tabMeta?.oneTimeWindow || null;
   const openNew = (day: number, start: number) => {
     setConfirmDelete(false);
-    setDraft({ key: null, group: 'class', consultKind: 'consultation', dayOfWeek: day, start, end: Math.min(start + 60, LAST), subject: '', room: '', weekSet: defaultSet, error: '', repeat: true, date: '', standby: false });
+    setDraft({ key: null, group: 'class', consultKind: 'consultation', dayOfWeek: day, start, end: Math.min(start + 60, LAST), subject: '', room: '', error: '', repeat: true, date: '' });
   };
   const openEdit = (e: EditorEntry) => {
     setConfirmDelete(false);
     setDraft({
       key: e.key, group: e.type === 'class' ? 'class' : 'consultation', consultKind: e.type === 'added' ? 'added' : 'consultation',
-      dayOfWeek: e.dayOfWeek, start: toMin(e.startTime), end: toMin(e.endTime), subject: e.subject || '', room: e.room || '', weekSet: e.weekSet, error: '',
-      repeat: e.repeat !== false, date: e.date || '', standby: isStandbyEntry(e, working),
+      dayOfWeek: e.dayOfWeek, start: toMin(e.startTime), end: toMin(e.endTime), subject: e.subject || '', room: e.room || '', error: '',
+      repeat: e.repeat !== false, date: e.date || '',
     });
   };
   const onColumnClick = (day: number, e: ReactMouseEvent<HTMLDivElement>) => {
@@ -281,25 +296,22 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   const applyDraft = () => {
     if (!draft || !draftType) return;
     const existing = draft.key ? working.entries.find(x => x.key === draft.key) : undefined;
-    if (draft.standby) return;
     const oneTime = draftType === 'added' && !draft.repeat;
-    // With Set A / Set B off, an entry of the kept set keeps its tag (it applies every week while it is off).
-    const weekSet: WeekSet = alternation ? draft.weekSet : (existing && existing.weekSet === keepSet ? existing.weekSet : 'ALL');
     const raw = {
-      dayOfWeek: draft.dayOfWeek, startTime: toHHMM(draft.start), endTime: toHHMM(draft.end), weekSet, subject: draft.subject, room: draft.room,
+      dayOfWeek: draft.dayOfWeek, startTime: toHHMM(draft.start), endTime: toHHMM(draft.end), weekSet: 'ALL', subject: draft.subject, room: draft.room,
       ...(draftType === 'added' ? { repeat: draft.repeat, date: oneTime ? draft.date : null } : {}),
     };
     const check = validateEntryShape(draftType, raw);
     if (!check.ok) { setDraft({ ...draft, error: check.error }); return; }
-    const win = m?.oneTimeWindow;
-    if (oneTime && (!win || draft.date < win.from || draft.date > win.to)) {
-      setDraft({ ...draft, error: win ? `Choose a date from ${longDate(win.from)} to ${longDate(win.to)}.` : '"This week only" hours can only be added to the current semester.' });
+    const unchangedDate = existing && existing.repeat === false && existing.date === draft.date;
+    if (oneTime && !unchangedDate && (!win || draft.date < win.from || draft.date > win.to)) {
+      setDraft({ ...draft, error: win ? `Choose a date from ${longDate(win.from)} to ${longDate(win.to)}.` : '"This week only" hours can only be added to the schedule in use this week.' });
       return;
     }
     const tempId = existing?.tempId || (existing ? undefined : newTempId());
     const candidate: EditorEntry = {
       key: existing ? existing.key : `new:${tempId}`, ...(existing?.id ? { id: existing.id } : {}), ...(tempId ? { tempId } : {}),
-      type: draftType, dayOfWeek: check.value.dayOfWeek, startTime: check.value.startTime, endTime: check.value.endTime, weekSet: check.value.weekSet,
+      type: draftType, dayOfWeek: check.value.dayOfWeek, startTime: check.value.startTime, endTime: check.value.endTime, weekSet: 'ALL',
       ...(draftType === 'class' ? { subject: check.value.subject, room: check.value.room } : {}),
       ...(draftType === 'added' ? { repeat: check.value.repeat !== false, date: check.value.repeat === false ? check.value.date || null : null } : {}),
     };
@@ -315,83 +327,120 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     setDraft(null);
   };
 
-  // ---- alternation, discard, save ------------------------------------------------------------------------------
-  // Doc 3 Q6: turning it off keeps one set active (asked when both sets have entries); the other goes on standby.
-  const toggleAlternation = (on: boolean, keep?: 'A' | 'B') => {
-    const r = setAlternation(working, on, keep);
-    if (!r.ok) {
-      if (r.needsChoice) { setKeepChoice(r.counts); return; }
-      setNote(`Set A / Set B cannot be turned off yet. ${r.error}`);
-      return;
-    }
-    setKeepChoice(null);
-    setNote('');
-    updateWorking(() => r.working);
-    setView(on ? 'A' : r.working.keepSet || 'A');
-  };
-
+  // ---- discard, save -------------------------------------------------------------------------------------------
   const discard = () => {
-    setEdits(prev => Object.fromEntries(Object.entries(prev).map(([k, e]) => [k, { ...e, working: { alternation: e.saved.alternation, keepSet: e.saved.keepSet, entries: e.saved.entries } }])));
+    setEdits(prev => Object.fromEntries(Object.entries(prev).map(([k, e]) => [k, { ...e, working: { ...NO_SETS, entries: e.saved.entries } }])));
     setProblem(null);
     setNote('');
   };
 
+  // Each changed tab is saved in its own request, one after the other. A tab that fails stops the rest; the tabs
+  // saved before it stay saved (and are shown as saved).
   const save = async () => {
     if (!canSave) return;
-    const parts = Object.entries(edits).filter(([k]) => pendingBySemester[k] > 0);
-    const opsByKey: Record<string, BatchOp[]> = Object.fromEntries(parts.map(([k, e]) => [k, diffToOps(e)]));
+    const parts = Object.entries(edits).filter(([k]) => pendingByTab[k] > 0);
     setSaving(true);
     setProblem(null);
+    const general: string[] = [];
+    const byKey = new Map<string, string>();
+    let stale = false;
+    const saved: string[] = [];
     try {
-      const res = await authFetch(`${API}/api/faculty/schedule/batch`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          facultyId,
-          semesters: parts.map(([k, e]) => ({
-            semesterKey: k, baseVersion: e.saved.version, ops: opsByKey[k],
-            ...(modeChanged(e) ? { alternation: e.working.alternation, keepSet: e.working.alternation ? null : e.working.keepSet } : {}),
-          })),
-        }),
-      });
-      const data = await res.json() as { error?: string; code?: string; errors?: ServerError[] };
-      if (res.status === 422 && Array.isArray(data.errors)) {
-        const byKey = new Map<string, string>();
-        const general: string[] = [];
-        for (const [k] of parts) {
-          const r = errorsByKey(data.errors, k, opsByKey[k]);
+      for (const [id, e] of parts) {
+        const ops = diffToOps(e);
+        const res = await authFetch(`${API}/api/faculty/schedule-sets/${id}/batch?${q}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ baseVersion: e.saved.version, ops }),
+        });
+        const data = await res.json() as { error?: string; code?: string; errors?: ServerError[] };
+        const prefix = parts.length > 1 ? `${nameOf(id)}: ` : '';
+        if (res.status === 422 && Array.isArray(data.errors)) {
+          const r = errorsByKey(data.errors, id, ops);
           r.byKey.forEach((v, key) => byKey.set(key, v));
-          general.push(...r.general.map(m => (parts.length > 1 ? `${semesterLabel(k)}: ${m}` : m)));
+          general.push(...r.general.map(m => `${prefix}${m}`));
+          if (!r.general.length) general.push(`${prefix}Nothing was saved in this schedule.`);
+          break;
         }
-        setProblem({ general, byKey, stale: false });
-      } else if (res.status === 409 && data.code === 'STALE') {
-        setProblem({ general: [data.error || 'This schedule was changed somewhere else.'], byKey: new Map(), stale: true });
-      } else if (!res.ok) {
-        throw responseError(res, data.error || 'Could not save the schedule. Please try again.');
-      } else {
-        // Saved: show what the server now has (new entries get their real ids from it).
-        const fresh = await Promise.all(Object.keys(edits).map(async k => [k, await fetchSemester(k)] as const));
-        fresh.forEach(([k, d]) => store(k, d));
-        toast({ title: 'Schedule saved', description: 'Your weekly view now shows these changes.', status: 'success', duration: 3000 });
+        if (res.status === 409 && data.code === 'STALE') {
+          general.push(`${prefix}${data.error || 'This schedule was changed somewhere else.'}`);
+          stale = true;
+          break;
+        }
+        if (!res.ok) throw responseError(res, data.error || 'Could not save the schedule. Please try again.');
+        saved.push(id);
       }
     } catch (e) {
-      setProblem({ general: [friendlyError(e, 'Could not save the schedule. Your changes are still here; try again.')], byKey: new Map(), stale: false });
+      general.push(friendlyError(e, 'Could not save the schedule. Your changes are still here; try again.'));
+    }
+    if (saved.length) {
+      // Show what the server now has (new entries get their real ids from it).
+      try {
+        const fresh = await Promise.all(saved.map(async id => [id, await fetchTab(id)] as const));
+        fresh.forEach(([id, d]) => store(id, d));
+      } catch {
+        general.push('Saved, but the schedule could not be shown again. Reload the page.');
+      }
+    }
+    if (general.length || byKey.size) {
+      if (saved.length) general.unshift(`Saved: ${saved.map(nameOf).join(', ')}.`);
+      setProblem({ general, byKey, stale });
+    } else {
+      toast({ title: 'Schedule saved', description: 'Your weekly view now shows these changes.', status: 'success', duration: 3000 });
     }
     setSaving(false);
   };
 
+  // ---- tabs: add, rename, Set active, delete --------------------------------------------------------------------
+  // Returns the new tab list, or the error message. A list of affected appointments opens its own dialog.
+  const tabRequest = async (path: string, method: string, body?: object): Promise<{ ok: true; data: TabsResponse } | { ok: false; error: string }> => {
+    setBusy(true);
+    try {
+      const res = await authFetch(`${API}/api/faculty/schedule-sets${path}?${q}`, {
+        method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const data = await res.json() as TabsResponse;
+      if (res.status === 409 && data.code === 'AFFECTED') {
+        setDialog({ kind: 'affected', message: data.error || 'Some upcoming appointments would be affected.', appointments: data.appointments || [] });
+        return { ok: false, error: '' };
+      }
+      if (!res.ok) throw responseError(res, data.error || 'Could not change your schedules. Please try again.');
+      if (data.message) toast({ title: data.message, status: 'success', duration: 3000 });
+      return { ok: true, data };
+    } catch (e) {
+      return { ok: false, error: friendlyError(e, 'Could not change your schedules. Please try again.') };
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const freeSlotName = (sets: TabInfo[]): string => {
+    for (let slot = 1; slot <= (tabs?.maxSets || 4); slot++) if (!sets.some(s => s.slot === slot)) return `Schedule ${slot}`;
+    return 'Schedule';
+  };
+
+  const runDialog = async () => {
+    if (!dialog || dialog.kind === 'affected') return;
+    let r: Awaited<ReturnType<typeof tabRequest>>;
+    if (dialog.kind === 'add') r = await tabRequest('', 'POST', { name: dialog.name.trim() || undefined, copyFromId: dialog.copyFrom || undefined });
+    else if (dialog.kind === 'rename') r = await tabRequest(`/${dialog.id}`, 'PUT', { name: dialog.name });
+    else if (dialog.kind === 'delete') r = await tabRequest(`/${dialog.id}`, 'DELETE');
+    else r = await tabRequest(`/${dialog.id}/activate`, 'POST');
+    if (r.ok) {
+      setDialog(null);
+      showTabs(r.data, dialog.kind === 'add' ? r.data.setId : dialog.kind === 'delete' ? undefined : dialog.id);
+    } else if (r.error) {
+      setDialog(d => (d && d.kind !== 'affected' ? { ...d, error: r.error } : d));
+    }
+  };
+
   // ---- render --------------------------------------------------------------------------------------------------
   const rowLabels = Array.from({ length: ROWS }, (_, i) => FIRST + i * STEP);
-  const officialMinutes = (set: 'A' | 'B' | null) => inEffect(working.entries, working)   // standby hours do not count
-    .filter(e => e.type === 'consultation' && (!set || e.weekSet === 'ALL' || e.weekSet === set))
-    .reduce((t, e) => t + toMin(e.endTime) - toMin(e.startTime), 0);
-  const hoursText = (min: number) => `${(min / 60).toFixed(1)} / 4.0 hours`;
-  const counts = setCounts(working.entries);
-  // Doc 3 Q1: everyone, the Dean included, needs exactly 4 hours. Saved hours that do not add up are flagged here; the
-  // next change to the consultation hours must fix them (other changes still save).
-  const savedHoursProblem = edit && working.entries.some(e => e.type === 'consultation') && !totalsProblem(edit, role) ? weeklyHoursProblem(working, role) : null;
-
-  const m = meta[selectedKey];
-  const win = m?.oneTimeWindow || null;
+  const officialMinutes = working.entries.filter(e => e.type === 'consultation').reduce((t, e) => t + toMin(e.endTime) - toMin(e.startTime), 0);
+  // Doc 3 Q1: everyone, the Dean included, needs exactly 4 hours in a schedule in use. Saved hours that do not add up
+  // are flagged here; the next change to the consultation hours must fix them (other changes still save).
+  const savedHoursProblem = edit && tabMeta?.inUse && working.entries.some(e => e.type === 'consultation') && !totalsProblem(edit, role) ? weeklyHoursProblem(working, role) : null;
+  const selectedTab = tabs?.sets.find(s => s._id === selectedId) || null;
+  const selectedInUse = Boolean(tabs && tabs.inUse.includes(selectedId));
 
   if (loadError && !edit) {
     return (
@@ -421,53 +470,52 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
         </HStack>
       </Flex>
 
-      {/* Semester, Set A / Set B switch and set view */}
-      {keys && (
-        <Flex gap={3} mb={3} wrap="wrap" align="center">
-          {/* Four tabs: each semester's Set A and Set B. "Both sets" (alternation on) highlights both tabs of the semester. */}
-          <ButtonGroup size="sm" isAttached variant="outline" role="tablist" aria-label="Semester and week set">
-            {[keys.currentKey, keys.nextKey].flatMap((k, i) => (['A', 'B'] as const).map(s => {
-              const active = selectedKey === k && (view === s || (view === 'BOTH' && edits[k]?.working.alternation));
+      {/* Schedule tabs (Doc 4): up to 4; "+ Add schedule" is hidden at 4. Double-click a tab to rename it. */}
+      {tabs && (
+        <Flex gap={2} mb={2} wrap="wrap" align="center">
+          <ButtonGroup size="sm" isAttached variant="outline" role="tablist" aria-label="Schedules">
+            {tabs.sets.map(s => {
+              const badge = tabBadge(tabs, s._id);
+              const open = s._id === selectedId;
               return (
-                <Button key={`${k}-${s}`} role="tab" aria-selected={!!active} variant={active ? 'solid' : 'outline'} colorScheme="blue"
-                  title={`${semesterLabel(k)} ${i === 0 ? '(current)' : '(next)'}, Set ${s} weeks`}
-                  onClick={() => { setSelectedKey(k); setView(s); }}>
-                  {semesterLabel(k).replace(' Semester', ' Sem')} · Set {s}{pendingBySemester[k] ? ' •' : ''}
+                <Button key={s._id} role="tab" aria-selected={open} variant={open ? 'solid' : 'outline'} colorScheme="blue"
+                  title={`${s.name}${badge ? ` (${badge})` : ' (standby)'}. Double-click to rename.`}
+                  onClick={() => setSelectedId(s._id)}
+                  onDoubleClick={() => { if (!locked) setDialog({ kind: 'rename', id: s._id, name: s.name, error: '' }); }}>
+                  {s.name}{pendingByTab[s._id] ? ' •' : ''}
+                  {badge && <Badge ml={2} fontSize="9px" colorScheme={badge === 'Active' ? 'green' : 'purple'}>{badge}</Badge>}
                 </Button>
               );
-            }))}
+            })}
           </ButtonGroup>
-          <FormControl display="flex" alignItems="center" w="auto">
-            <Switch id="alternation" isChecked={alternation} isDisabled={!edit || saving} onChange={e => toggleAlternation(e.target.checked)} mr={2} />
-            <FormLabel htmlFor="alternation" mb={0} fontSize="sm" color={text}>Alternate weekly (Set A / Set B)</FormLabel>
-          </FormControl>
-          {alternation && (
-            <Button size="sm" variant={view === 'BOTH' ? 'solid' : 'outline'} colorScheme="purple" aria-pressed={view === 'BOTH'}
-              onClick={() => setView(v => (v === 'BOTH' ? 'A' : 'BOTH'))}>Both sets</Button>
+          {tabs.sets.length < tabs.maxSets && (
+            <Button size="sm" variant="outline" colorScheme="blue" isDisabled={locked}
+              title={dirty ? 'Save or discard your changes first.' : undefined}
+              onClick={() => setDialog({ kind: 'add', name: '', copyFrom: '', error: '' })}>+ Add schedule</Button>
           )}
         </Flex>
       )}
-
-      {edit && !alternation && (
-        <Text fontSize="xs" color={muted} mb={2}>
-          {standbySet
-            ? `Set A / Set B is off. Set ${keepSet} is your active schedule every week${standbyCount ? `; the Set ${standbySet} tab also shows its ${standbyCount} ${standbyCount === 1 ? 'entry' : 'entries'} on standby (greyed: kept, not used)` : ''}.`
-            : 'Set A / Set B is off for this semester, so both tabs show the same every-week schedule. Turn on Alternate weekly to plan Set A and Set B weeks separately.'}
-        </Text>
+      {tabs && selectedTab && (
+        <Flex gap={2} mb={2} wrap="wrap" align="center">
+          <Button size="xs" variant="ghost" leftIcon={<EditIcon />} isDisabled={locked} aria-label={`Rename ${selectedTab.name}`}
+            onClick={() => setDialog({ kind: 'rename', id: selectedTab._id, name: selectedTab.name, error: '' })}>Rename</Button>
+          {!selectedInUse && (
+            <>
+              <Button size="xs" colorScheme="green" variant="outline" isDisabled={locked}
+                onClick={() => setDialog({ kind: 'activate', id: selectedTab._id, error: '' })}>Set active</Button>
+              <Button size="xs" colorScheme="red" variant="outline" isDisabled={locked}
+                onClick={() => setDialog({ kind: 'delete', id: selectedTab._id, error: '' })}>Delete</Button>
+            </>
+          )}
+          {dirty && <Text fontSize="xs" color={muted}>Save or discard your changes to add, rename, set active or delete a schedule.</Text>}
+        </Flex>
       )}
+      {tabs && <Text fontSize="xs" color={muted} mb={2}>{scheduleLegend(tabs, selectedId)}</Text>}
+
       {savedHoursProblem && (
         <Box borderWidth="1px" borderColor="orange.300" bg={reviewBg} borderRadius="md" p={3} mb={3} role="status">
           <Text fontSize="sm" color={text}>
             {savedHoursProblem} Consultation hours must total exactly 4 hours a week. Other changes still save; your next change to the consultation hours must bring them to 4 hours.
-          </Text>
-        </Box>
-      )}
-
-      {m && m.needsReview && (
-        <Box borderWidth="1px" borderColor="orange.300" bg={reviewBg} borderRadius="md" p={3} mb={3} role="status">
-          <Text fontSize="sm" color={text}>
-            This schedule was carried over from {semesterLabel(m.carriedFrom)} because nothing was prepared for {semesterLabel(selectedKey)}.
-            Please review it; saving any change marks it as reviewed.
           </Text>
         </Box>
       )}
@@ -477,9 +525,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
         <HStack><Box w="12px" h="12px" borderRadius="sm" bg={colors.consultation.bg} /><Text>Consultation hours</Text></HStack>
         <HStack><Box w="12px" h="12px" borderRadius="sm" bg={colors.added.bg} borderWidth="1px" borderStyle="dashed" borderColor={colors.added.fg} /><Text>Added hours</Text></HStack>
         <HStack><Box w="12px" h="12px" borderRadius="sm" bg={colors.conflict.bg} /><Text>Overlap</Text></HStack>
-        <Text>
-          Consultation hours: {alternation ? `Set A weeks ${hoursText(officialMinutes('A'))} · Set B weeks ${hoursText(officialMinutes('B'))}` : hoursText(officialMinutes(null))}
-        </Text>
+        <Text>Consultation hours: {(officialMinutes / 60).toFixed(1)} / 4.0 hours</Text>
       </Flex>
 
       <Box overflowX="auto" opacity={loading || !edit ? 0.6 : 1}>
@@ -498,48 +544,41 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                   <Box key={min} position="absolute" left={0} right={0} top={`${r * ROW_PX}px`} borderTopWidth={r ? '1px' : 0}
                     borderTopStyle={min % 60 === 0 ? 'solid' : 'dashed'} borderColor={border} opacity={min % 60 === 0 ? 0.9 : 0.5} pointerEvents="none" />
                 ))}
-                {visible.map(e => (drag && drag.moved && drag.preview && drag.key === e.key ? { ...e, ...drag.preview } : e)).filter(e => e.dayOfWeek === day).map(e => {
+                {working.entries.map(e => (drag && drag.moved && drag.preview && drag.key === e.key ? { ...e, ...drag.preview } : e)).filter(e => e.dayOfWeek === day).map(e => {
                   const top = ((toMin(e.startTime) - FIRST) / STEP) * ROW_PX;
                   const height = Math.max(ROW_PX - 2, ((toMin(e.endTime) - toMin(e.startTime)) / STEP) * ROW_PX - 2);
                   const dragging = !!drag && drag.moved && drag.key === e.key;
                   const red = redKeys.has(e.key);
                   const serverError = problem?.byKey.get(e.key);
-                  const standby = isStandbyEntry(e, working);
                   const palette = red ? colors.conflict : colors[e.type];
-                  // "Both sets" view: Set A on the left half, Set B on the right half, every-week entries full width.
-                  // Standby entries (when shown) take the right half, greyed.
-                  const half = (alternation && view === 'BOTH' && e.weekSet !== 'ALL') || standby;
-                  const left = half && (standby || e.weekSet === 'B') ? '50%' : '2px';
-                  const right = half && !standby && e.weekSet === 'A' ? '50%' : '2px';
                   const once = e.repeat === false && e.date ? ` · ${shortDate(e.date)} only` : '';
-                  const label = (e.type === 'class' ? (e.subject || 'Class') : TYPE_LABEL[e.type]) + (standby ? ' (standby)' : '');
+                  const label = e.type === 'class' ? (e.subject || 'Class') : TYPE_LABEL[e.type];
                   return (
                     <Box
-                      as="button" key={e.key} position="absolute" left={left} right={right} top={`${top + 1}px`} h={`${height}px`}
+                      as="button" key={e.key} position="absolute" left="2px" right="2px" top={`${top + 1}px`} h={`${height}px`}
                       bg={palette.bg} color={palette.fg} borderRadius="sm" px={1} py="1px" overflow="hidden" textAlign="left"
                       borderWidth={red || serverError ? '2px' : e.type === 'added' ? '1px' : 0}
                       borderStyle={e.type === 'added' && !red && !serverError ? 'dashed' : 'solid'}
                       borderColor={red ? 'red.500' : serverError ? 'orange.400' : colors.added.fg}
-                      cursor={standby ? 'pointer' : dragging ? 'grabbing' : 'grab'} opacity={standby ? 0.45 : dragging ? 0.85 : 1} zIndex={dragging ? 3 : red ? 2 : 1}
+                      cursor={dragging ? 'grabbing' : 'grab'} opacity={dragging ? 0.85 : 1} zIndex={dragging ? 3 : red ? 2 : 1}
                       style={{ userSelect: 'none', touchAction: 'manipulation' }}
                       _hover={{ boxShadow: '0 0 0 2px #2563eb' }}
                       onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'move', i)}
                       onClick={(ev: ReactMouseEvent) => { ev.stopPropagation(); if (suppressClick.current) return; openEdit(e); }}
-                      title={`${label}${e.type === 'class' && e.room ? ` · ${e.room}` : ''} · ${clock(toMin(e.startTime))} to ${clock(toMin(e.endTime))}${once}${alternation || standby ? ` · ${SET_LABEL[e.weekSet]}` : ''}${red ? ' · overlaps another entry' : ''}${serverError ? ` · ${serverError}` : ''}`}
-                      aria-label={`${label}, ${DAY_LONG[day]} ${clock(toMin(e.startTime))} to ${clock(toMin(e.endTime))}${once}${alternation || standby ? `, ${SET_LABEL[e.weekSet]}` : ''}${red ? ', overlaps another entry' : ''}. ${standby ? 'View' : 'Edit'}`}
+                      title={`${label}${e.type === 'class' && e.room ? ` · ${e.room}` : ''} · ${clock(toMin(e.startTime))} to ${clock(toMin(e.endTime))}${once}${red ? ' · overlaps another entry' : ''}${serverError ? ` · ${serverError}` : ''}`}
+                      aria-label={`${label}, ${DAY_LONG[day]} ${clock(toMin(e.startTime))} to ${clock(toMin(e.endTime))}${once}${red ? ', overlaps another entry' : ''}. Edit`}
                     >
-                      {!standby && <Box position="absolute" left={0} right={0} top={0} h="6px" cursor="ns-resize" bg="blackAlpha.200" _hover={{ bg: 'blackAlpha.400' }}
+                      <Box position="absolute" left={0} right={0} top={0} h="6px" cursor="ns-resize" bg="blackAlpha.200" _hover={{ bg: 'blackAlpha.400' }}
                         title="Drag to change the start time" aria-hidden="true"
-                        onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'start', i)} />}
+                        onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'start', i)} />
                       <Flex justify="space-between" gap={1} mt="4px">
                         <Text fontSize="10px" fontWeight="700" lineHeight="1.2" noOfLines={2}>{label}</Text>
-                        {(alternation || standby) && e.weekSet !== 'ALL' && <Badge fontSize="8px" colorScheme="purple" flexShrink={0}>{e.weekSet}</Badge>}
                         {e.repeat === false && e.date && <Badge fontSize="8px" colorScheme="teal" flexShrink={0}>{shortDate(e.date)}</Badge>}
                       </Flex>
                       {height > 40 && e.type === 'class' && <Text fontSize="9px" lineHeight="1.1">{e.room}</Text>}
-                      {!standby && <Box position="absolute" left={0} right={0} bottom={0} h="6px" cursor="ns-resize" bg="blackAlpha.200" _hover={{ bg: 'blackAlpha.400' }}
+                      <Box position="absolute" left={0} right={0} bottom={0} h="6px" cursor="ns-resize" bg="blackAlpha.200" _hover={{ bg: 'blackAlpha.400' }}
                         title="Drag to change the end time" aria-hidden="true"
-                        onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'end', i)} />}
+                        onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'end', i)} />
                     </Box>
                   );
                 })}
@@ -549,7 +588,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
         </Flex>
       </Box>
       {!loading && edit && working.entries.length === 0 && (
-        <Text fontSize="xs" color={muted} mt={2}>Nothing in {semesterLabel(selectedKey)} yet. Select Add Schedule Entry, or click an empty spot.</Text>
+        <Text fontSize="xs" color={muted} mt={2}>Nothing in {selectedTab?.name || 'this schedule'} yet. Select Add Schedule Entry, or click an empty spot.</Text>
       )}
 
       {/* Sticky save bar: visible while there are pending changes or a save problem */}
@@ -559,9 +598,9 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
             <Box fontSize="sm" color={text}>
               <Text fontWeight="600">{dirty ? `${pendingTotal} unsaved change${pendingTotal === 1 ? '' : 's'}` : 'Not saved'}</Text>
               {conflictTotal > 0 && <Text color="red.500">Resolve {conflictTotal} conflict{conflictTotal === 1 ? '' : 's'} to save.</Text>}
-              {totals.map(([k, p]) => <Text key={k} color="red.500">{Object.keys(edits).length > 1 ? `${semesterLabel(k)}: ` : ''}{p}</Text>)}
+              {totals.map(([k, p]) => <Text key={k} color="red.500">{totals.length > 1 || k !== selectedId ? `${nameOf(k)}: ` : ''}{p}</Text>)}
               {problem && problem.general.map((g, i) => <Text key={i} color="red.500" role="alert">{g}</Text>)}
-              {problem && problem.byKey.size > 0 && <Text color="red.500" role="alert">{problem.byKey.size} entr{problem.byKey.size === 1 ? 'y has' : 'ies have'} a problem (outlined in orange; hover for details). Nothing was saved.</Text>}
+              {problem && problem.byKey.size > 0 && <Text color="red.500" role="alert">{problem.byKey.size} entr{problem.byKey.size === 1 ? 'y has' : 'ies have'} a problem (outlined in orange; hover for details).</Text>}
             </Box>
             <HStack>
               {problem?.stale && <Button size="sm" variant="outline" onClick={reload}>Reload schedule (drops your changes)</Button>}
@@ -572,21 +611,109 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
         </Box>
       )}
 
-      {/* Doc 3 Q6: turning Set A / Set B off with entries in both sets */}
-      <Modal isOpen={!!keepChoice} onClose={() => setKeepChoice(null)} isCentered>
+      {/* Tab dialogs: add, rename, Set active, delete */}
+      <Modal isOpen={!!dialog && dialog.kind !== 'affected'} onClose={() => { if (!busy) setDialog(null); }} isCentered>
         <ModalOverlay />
         <ModalContent>
-          <ModalHeader>Which schedule do you want to keep active?</ModalHeader>
+          {dialog && dialog.kind === 'add' && tabs && (
+            <>
+              <ModalHeader>Add schedule</ModalHeader>
+              <ModalCloseButton />
+              <ModalBody>
+                <FormControl mb={3} isInvalid={!!dialog.error}>
+                  <FormLabel>Name</FormLabel>
+                  <Input value={dialog.name} maxLength={30} placeholder={freeSlotName(tabs.sets)} autoFocus
+                    onChange={e => setDialog({ ...dialog, name: e.target.value, error: '' })} />
+                  <FormHelperText>Leave it empty to use “{freeSlotName(tabs.sets)}”. You can rename it later.</FormHelperText>
+                </FormControl>
+                <FormControl isInvalid={!!dialog.error}>
+                  <FormLabel>Start from</FormLabel>
+                  <Select value={dialog.copyFrom} onChange={e => setDialog({ ...dialog, copyFrom: e.target.value, error: '' })}>
+                    <option value="">Start blank</option>
+                    {tabs.sets.map(s => <option key={s._id} value={s._id}>Copy from {s.name}</option>)}
+                  </Select>
+                  <FormHelperText>A copy takes the classes, consultation hours and weekly added hours. The new schedule is on standby until you set it active.</FormHelperText>
+                  {dialog.error && <FormErrorMessage>{dialog.error}</FormErrorMessage>}
+                </FormControl>
+              </ModalBody>
+              <ModalFooter>
+                <Button variant="ghost" mr={3} onClick={() => setDialog(null)} isDisabled={busy}>Cancel</Button>
+                <Button colorScheme="blue" onClick={() => void runDialog()} isLoading={busy}>Add schedule</Button>
+              </ModalFooter>
+            </>
+          )}
+          {dialog && dialog.kind === 'rename' && (
+            <>
+              <ModalHeader>Rename schedule</ModalHeader>
+              <ModalCloseButton />
+              <ModalBody>
+                <FormControl isInvalid={!!dialog.error}>
+                  <FormLabel>Name</FormLabel>
+                  <Input value={dialog.name} maxLength={30} autoFocus
+                    onChange={e => setDialog({ ...dialog, name: e.target.value, error: '' })}
+                    onKeyDown={e => { if (e.key === 'Enter') void runDialog(); }} />
+                  {dialog.error && <FormErrorMessage>{dialog.error}</FormErrorMessage>}
+                </FormControl>
+              </ModalBody>
+              <ModalFooter>
+                <Button variant="ghost" mr={3} onClick={() => setDialog(null)} isDisabled={busy}>Cancel</Button>
+                <Button colorScheme="blue" onClick={() => void runDialog()} isLoading={busy} isDisabled={!dialog.name.trim()}>Rename</Button>
+              </ModalFooter>
+            </>
+          )}
+          {dialog && dialog.kind === 'activate' && (
+            <>
+              <ModalHeader>Set {nameOf(dialog.id)} active?</ModalHeader>
+              <ModalCloseButton />
+              <ModalBody>
+                <Text fontSize="sm" color={text}>
+                  From today, students see {nameOf(dialog.id)} every week{tabs?.alternate.enabled ? ', and Alternate weekly is turned off' : ''}.
+                  The schedule in use now stays on standby (kept, not deleted). Past dates keep the schedule that was in use then.
+                </Text>
+                {dialog.error && <Text mt={3} fontSize="sm" color="red.500" role="alert">{dialog.error}</Text>}
+              </ModalBody>
+              <ModalFooter>
+                <Button variant="ghost" mr={3} onClick={() => setDialog(null)} isDisabled={busy}>Cancel</Button>
+                <Button colorScheme="green" onClick={() => void runDialog()} isLoading={busy}>Set active</Button>
+              </ModalFooter>
+            </>
+          )}
+          {dialog && dialog.kind === 'delete' && (
+            <>
+              <ModalHeader>Delete {nameOf(dialog.id)}?</ModalHeader>
+              <ModalCloseButton />
+              <ModalBody>
+                <Text fontSize="sm" color={text}>
+                  The schedule and its tab are removed from the editor, and its scheduled imports are cancelled. Past dates that used it keep showing it in History.
+                </Text>
+                {dialog.error && <Text mt={3} fontSize="sm" color="red.500" role="alert">{dialog.error}</Text>}
+              </ModalBody>
+              <ModalFooter>
+                <Button variant="ghost" mr={3} onClick={() => setDialog(null)} isDisabled={busy}>Cancel</Button>
+                <Button colorScheme="red" onClick={() => void runDialog()} isLoading={busy}>Delete schedule</Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
+
+      {/* Decision 9: blocked because upcoming appointments would be affected */}
+      <Modal isOpen={!!dialog && dialog.kind === 'affected'} onClose={() => setDialog(null)} isCentered scrollBehavior="inside">
+        <ModalOverlay />
+        <ModalContent>
+          <ModalHeader>Upcoming appointments are affected</ModalHeader>
           <ModalCloseButton />
-          <ModalBody>
-            <Text fontSize="sm" color={text}>
-              The set you keep applies every week. The other set stays on standby: it is kept, not deleted, and comes back when you turn Set A / Set B on again.
-            </Text>
-          </ModalBody>
-          <ModalFooter gap={2}>
-            <Button variant="ghost" mr="auto" onClick={() => setKeepChoice(null)}>Cancel</Button>
-            <Button colorScheme="purple" variant="outline" onClick={() => toggleAlternation(false, 'A')}>Keep Set A ({keepChoice?.A ?? 0})</Button>
-            <Button colorScheme="purple" onClick={() => toggleAlternation(false, 'B')}>Keep Set B ({keepChoice?.B ?? 0})</Button>
+          {dialog && dialog.kind === 'affected' && (
+            <ModalBody>
+              <Text fontSize="sm" color={text} mb={3}>{dialog.message}</Text>
+              <List spacing={1} fontSize="sm" color={text}>
+                {dialog.appointments.map(a => <ListItem key={a._id}>{affectedLine(a)}</ListItem>)}
+              </List>
+              <Text fontSize="xs" color={muted} mt={3}>Decline, cancel or reschedule these on your Requests page, then try again.</Text>
+            </ModalBody>
+          )}
+          <ModalFooter>
+            <Button colorScheme="blue" onClick={() => setDialog(null)}>OK</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
@@ -610,11 +737,6 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                   ))}
                 </ButtonGroup>
 
-                {draft.standby && (
-                  <Text mb={3} fontSize="sm" color="orange.500" role="status">
-                    This entry is on standby (Set {draft.weekSet}): it is kept but not used while Set A / Set B is off. Turn Set A / Set B on to change it, or remove it.
-                  </Text>
-                )}
                 {draft.group === 'class' ? (
                   <>
                     <FormControl isRequired mb={3}>
@@ -649,8 +771,8 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                         onClick={() => setD({ repeat: false, date: draft.date || (win ? win.from : '') })}>This week only</Button>
                     </ButtonGroup>
                     <FormHelperText>
-                      {draft.repeat ? 'These hours repeat every week.' : 'These hours are for one date only. They end after that day, and you get a notification.'}
-                      {!win ? ' "This week only" hours can only be added to the current semester.' : ''}
+                      {draft.repeat ? 'These hours repeat every week in this schedule.' : 'These hours are for one date only. They end after that day, and you get a notification.'}
+                      {!win ? ' "This week only" hours can only be added to the schedule in use this week.' : ''}
                     </FormHelperText>
                   </FormControl>
                 )}
@@ -660,17 +782,6 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                     <Input type="date" value={draft.date} min={win?.from} max={win?.to}
                       onChange={e => setD({ date: e.target.value, ...(e.target.value ? { dayOfWeek: dayOfIso(e.target.value) } : {}) })} />
                     {win && <FormHelperText>From today to {longDate(win.to)}.</FormHelperText>}
-                  </FormControl>
-                )}
-
-                {alternation && !(draftType === 'added' && !draft.repeat) && (
-                  <FormControl mb={3}>
-                    <FormLabel>Applies to</FormLabel>
-                    <Select value={draft.weekSet} onChange={e => setD({ weekSet: e.target.value as WeekSet })}>
-                      <option value="ALL">Every week</option>
-                      <option value="A">Set A weeks</option>
-                      <option value="B">Set B weeks</option>
-                    </Select>
                   </FormControl>
                 )}
 
@@ -698,7 +809,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                 </HStack>
                 {draft.error && <Text mt={3} fontSize="sm" color="red.500" role="alert">{draft.error}</Text>}
                 {draft.key && problem?.byKey.get(draft.key) && <Text mt={2} fontSize="sm" color="orange.500">Last save: {problem.byKey.get(draft.key)}</Text>}
-                <Text mt={3} fontSize="xs" color={muted}>The change stays pending until you select Save Changes.{alternation ? ` Set A: ${counts.A}, Set B: ${counts.B}.` : ''}</Text>
+                <Text mt={3} fontSize="xs" color={muted}>The change stays pending until you select Save Changes. It goes into {selectedTab?.name || 'this schedule'}.</Text>
               </ModalBody>
               <ModalFooter>
                 {draft.key && (
@@ -707,7 +818,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                   </Button>
                 )}
                 <Button variant="ghost" mr={3} onClick={() => setDraft(null)}>Cancel</Button>
-                <Button colorScheme="blue" onClick={applyDraft} isDisabled={draft.standby || (draft.group === 'class' && (!draft.subject.trim() || !draft.room.trim()))}>
+                <Button colorScheme="blue" onClick={applyDraft} isDisabled={draft.group === 'class' && (!draft.subject.trim() || !draft.room.trim())}>
                   {draft.key ? 'Apply' : 'Add'}
                 </Button>
               </ModalFooter>

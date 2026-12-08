@@ -40,6 +40,7 @@ app.use(express.json()); // Allows the server to accept JSON data in requests
 // ROUTES
 const facultyRoutes = require('./routes/faculty');
 app.use('/api/faculty', facultyRoutes);
+app.use('/api/faculty', require('./routes/scheduleSets')); // Doc 4: schedule tabs (add, rename, delete, Set active, per-tab save)
 
 const authRoutes = require('./routes/auth');
 app.use('/api/auth', authRoutes); // This adds the /api/auth prefix

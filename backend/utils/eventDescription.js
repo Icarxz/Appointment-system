@@ -49,6 +49,14 @@ function describeEvent(event = {}) {
       return 'Consultation hours updated.';
     case 'SCHEDULE_BATCH_SAVED':
       return 'Schedule changes saved.';
+    case 'SCHEDULE_TAB_ADDED':
+      return 'Schedule added.';
+    case 'SCHEDULE_TAB_RENAMED':
+      return 'Schedule renamed.';
+    case 'SCHEDULE_TAB_DELETED':
+      return 'Schedule deleted.';
+    case 'SCHEDULE_TAB_ACTIVATED':
+      return 'Schedule set active.';
     case 'SCHEDULE_CARRIED_OVER':
       return 'Schedule carried over from the previous semester.';
     case 'NOTICE_POSTED':

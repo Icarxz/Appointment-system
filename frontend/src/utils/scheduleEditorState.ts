@@ -1,6 +1,7 @@
 // Pending changes of the Edit Schedule screen (CCIS SYNC Doc 2). Pure: no React, no fetch.
-// Nothing is sent while the faculty member edits. Each semester has its last SAVED copy and a WORKING copy; the
-// difference becomes the operations of one batch save (POST /api/faculty/schedule/batch), all or nothing.
+// Nothing is sent while the faculty member edits. Each schedule tab (Doc 4) has its last SAVED copy and a WORKING copy;
+// the difference becomes the operations of one batch save (POST /api/faculty/schedule-sets/:id/batch), all or nothing.
+// (The semester / Set A / Set B fields are left from Doc 1-3: a tab is edited with alternation off and every entry 'ALL'.)
 
 import { effectiveSet, findConflicts, setOf, weeklyTotalsError } from './scheduleRules.ts';
 import type { EntryType, RuleEntry, SemesterMode, WeekSet } from './scheduleRules.ts';
@@ -44,7 +45,7 @@ export type BatchOp =
 
 interface ServerRow { _id: string; dayOfWeek: number; startTime: string; endTime: string; weekSet?: string; subject?: string; room?: string; repeat?: boolean; date?: string | null }
 
-/** Turns the GET /semester-schedule response rows into editor entries. */
+/** Turns the schedule rows of a server response (GET /schedule-sets/:id/entries) into editor entries. */
 export function fromServer(rows: { classes?: ServerRow[]; official?: ServerRow[]; added?: ServerRow[] }): EditorEntry[] {
   const map = (type: EntryType) => (r: ServerRow): EditorEntry => ({
     key: String(r._id), id: String(r._id), type, dayOfWeek: Number(r.dayOfWeek), startTime: r.startTime, endTime: r.endTime,
