@@ -57,6 +57,18 @@ test('a staff view of someone else history leaves out their consultation hours (
   assert.match(personalHistoryCsv(history), /My account and schedule events/);
 });
 
+test('the CSV status section is the Status & Notices timeline', () => {
+  const csv = personalHistoryCsv({
+    events: [], appointments: [], schedule: {},
+    statusLog: [{
+      kind: 'NOTICE', label: 'On Leave', state: 'CANCELLED', reason: 'Sick leave', makeUpInfo: '',
+      startAt: new Date('2026-12-15T00:00:00.000Z'), endAt: new Date('2026-12-16T15:59:59.000Z'), endedAt: new Date('2026-12-10T00:00:00.000Z'),
+    }],
+  });
+  assert.match(csv, /My status and notices/);
+  assert.match(csv, /2026-12-15 08:00:00,2026-12-16 23:59:59,Notice,On Leave,Cancelled,2026-12-10 08:00:00,Sick leave/);
+});
+
 test('personal history CSV includes schedule and appointment history and guards formula cells', () => {
   const csv = personalHistoryCsv({
     events: [{ occurredAt: '2026-01-01T00:00:00.000Z', eventType: 'ROLE_CHANGED', actorRole: 'ADMIN', details: {} }],

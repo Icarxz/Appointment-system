@@ -15,7 +15,13 @@ function personalHistoryCsv(history, { own = true } = {}) {
     formatManilaDateTime(appointment.createdAt), 'APPOINTMENT', appointment.date, appointment.time, appointment.status,
     appointment.reason, appointment.casePresented, appointment.interventionTaken, appointment.remarks,
   ]);
-  const statuses = (history.statuses || []).map(entry => [formatManilaDateTime(entry.timestamp), 'FACULTY_STATUS', entry.status, entry.note]);
+  // Status & Notices (utils/statusTimeline.js), one row per status or notice
+  const KIND = { STATUS: 'Status', NOTICE: 'Notice', OLD: 'Older record' };
+  const STATE = { UPCOMING: 'Upcoming', NOW: 'Now', ENDED: 'Ended', ENDED_EARLY: 'Ended early', CANCELLED: 'Cancelled' };
+  const statuses = (history.statusLog || []).map(row => [
+    formatManilaDateTime(row.startAt), row.endAt ? formatManilaDateTime(row.endAt) : '', KIND[row.kind] || row.kind, row.label,
+    STATE[row.state] || row.state, row.endedAt ? formatManilaDateTime(row.endedAt) : '', row.reason, row.makeUpInfo,
+  ]);
   const classes = (history.schedule && history.schedule.classes || []).map(block => [
     'Current class', block.dayOfWeek, block.startTime, block.endTime, block.subject, block.room,
   ]);
@@ -46,7 +52,7 @@ function personalHistoryCsv(history, { own = true } = {}) {
     { title: 'Account', header: ['Item', 'Timestamp'], rows: [['First activated', formatManilaDateTime(history.activatedAt)]] },
     { title: title('account and schedule events'), header: ['Timestamp', 'Event', 'Actor role', 'Details'], rows: events },
     { title: title('appointments and consultations'), header: ['Created', 'Type', 'Date', 'Time', 'Status', 'Purpose', 'Case presented', 'Intervention', 'Remarks'], rows: appointments },
-    { title: title('status history'), header: ['Timestamp', 'Type', 'Status', 'Note'], rows: statuses },
+    { title: title('status and notices'), header: ['Start', 'Planned end', 'Kind', 'Status', 'State', 'Ended or cancelled', 'Reason', 'Make-up'], rows: statuses },
     { title: title('current schedule'), header: ['Type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: [...classes, ...consultationHours, ...addedHours] },
     { title: 'Schedule import history', header: ['Timestamp', 'Status', 'Effective date', 'Term', 'Academic year', 'Block type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: imports },
   ]);
@@ -65,6 +71,7 @@ function filterPersonalHistory(history, { from = '', to = '' } = {}) {
     events: (history.events || []).filter((event) => inRange(manilaDay(event.occurredAt))),
     appointments: (history.appointments || []).filter((appointment) => inRange(appointment.date)),
     statuses: (history.statuses || []).filter((entry) => inRange(manilaDay(entry.timestamp))),
+    statusLog: (history.statusLog || []).filter((row) => inRange(manilaDay(row.startAt))),
     schedule: { ...schedule, imports: (schedule.imports || []).filter((entry) => inRange(entry.effectivityDate)) },
   };
 }
