@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv } = require('./personalHistory');
+const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, historyForStaff } = require('./personalHistory');
 const { appointmentHistoryEvents } = require('./historyEvents');
 
 test('personal history query scopes can target only the authenticated user', () => {
@@ -25,6 +25,36 @@ test('appointment changes append separate owner records with role and status sna
   ]);
   assert.equal(events[0].details.fromStatus, 'APPROVED');
   assert.equal(events[0].details.status, 'COMPLETED');
+});
+
+test('a staff view of someone else history leaves out their consultation hours (Doc 3), classes stay', () => {
+  const block = { dayOfWeek: 1, startTime: '09:00', endTime: '10:00' };
+  const history = {
+    activatedAt: null,
+    events: [
+      { eventType: 'ADDED_CONSULTATION_HOURS', details: { ...block, repeat: 'WEEKLY' } },
+      { eventType: 'CONSULTATION_HOURS_REPLACED', details: { previous: [block], next: [block] } },
+      { eventType: 'CLASS_SCHEDULE_ADDED', details: { subject: 'CS1' } },
+    ],
+    schedule: {
+      classes: [{ ...block, subject: 'CS1' }],
+      consultationHours: [block],
+      addedHours: [block],
+      imports: [{ _id: 'i1', classes: [{ ...block, subject: 'CS2' }], consultationHours: [block] }],
+    },
+  };
+  const staff = historyForStaff(history);
+  assert.deepEqual(staff.schedule.consultationHours, []);
+  assert.deepEqual(staff.schedule.addedHours, []);
+  assert.deepEqual(staff.schedule.imports[0].consultationHours, []);
+  assert.equal(staff.schedule.classes[0].subject, 'CS1');
+  assert.equal(staff.schedule.imports[0].classes[0].subject, 'CS2');
+  assert.deepEqual(staff.events.map((event) => event.details), [{}, {}, { subject: 'CS1' }]); // hour times dropped, the event stays
+  assert.equal(history.schedule.consultationHours.length, 1); // the original is not changed
+  const csv = personalHistoryCsv(staff, { own: false });
+  assert.doesNotMatch(csv, /My /);
+  assert.match(csv, /Account and schedule events/);
+  assert.match(personalHistoryCsv(history), /My account and schedule events/);
 });
 
 test('personal history CSV includes schedule and appointment history and guards formula cells', () => {

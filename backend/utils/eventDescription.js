@@ -106,4 +106,49 @@ function describeEvent(event = {}) {
   }
 }
 
-module.exports = { describeEvent };
+// The facts behind an account event, one short line each, for the Admin drill-down. Only named facts are
+// read (never the whole details object), and changed fields are listed by name, never with their values.
+const SOURCE_LABELS = { GOOGLE_SIGN_IN: 'Google sign-in', ADMIN: 'Admin', BULK_IMPORT: 'Bulk import' };
+const FIELD_LABELS = {
+  schoolId: 'school ID', facultyId: 'faculty ID', avatar: 'profile picture', programPosition: 'program or position',
+  privacyAcceptedAt: 'privacy notice accepted', gender: 'gender', name: 'name', email: 'email',
+};
+const fieldLabel = (field) => FIELD_LABELS[field] || String(field).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+const titleCase = (value) => { const text = String(value || '').toLowerCase(); return text.charAt(0).toUpperCase() + text.slice(1); };
+
+function eventDetailLines(event = {}) {
+  const details = event.details || {};
+  const role = (value) => ROLE_LABELS[value] || String(value || 'unspecified');
+  const fields = (list) => (Array.isArray(list) ? list : []).map(fieldLabel).join(', ');
+  const lines = [];
+  switch (event.eventType) {
+    case 'ACCOUNT_PROVISIONED':
+      if (details.source) lines.push(`Created by: ${SOURCE_LABELS[details.source] || titleCase(details.source)}`);
+      if (details.role) lines.push(`Role: ${role(details.role)}`);
+      break;
+    case 'PROFILE_UPDATED':
+      if (fields(details.fields)) lines.push(`Changed: ${fields(details.fields)}`);
+      break;
+    case 'ACCOUNT_ONBOARDED':
+      if (fields(details.profileFields)) lines.push(`Filled in: ${fields(details.profileFields)}`);
+      break;
+    case 'ACCOUNT_DISABLED':
+    case 'ACCOUNT_ENABLED':
+      if (details.fromStatus || details.toStatus) lines.push(`Account status: ${titleCase(details.fromStatus) || 'unspecified'} to ${titleCase(details.toStatus) || 'unspecified'}`);
+      break;
+    case 'ROLE_CHANGED':
+      lines.push(`Role: ${role(details.fromRole)} to ${role(details.toRole)}`);
+      break;
+    case 'POSITION_CHANGED':
+      lines.push(`Position: ${details.fromPosition || 'none'} to ${details.toPosition || 'none'}`);
+      break;
+    case 'SIGN_IN_BLOCKED':
+      if (details.accountStatus) lines.push(`Account status: ${titleCase(details.accountStatus)}`);
+      break;
+    default:
+      break;
+  }
+  return lines;
+}
+
+module.exports = { describeEvent, eventDetailLines };
