@@ -92,3 +92,59 @@ test('notice wording (owner decisions Q4, expiry A)', () => {
   assert.strictEqual(declineReason(apt), 'The student declined the offered time (3:30 PM).');
   assert.strictEqual(expiredReason(apt), 'The student did not answer the offered time (3:30 PM) in time.');
 });
+
+// ---- Withdrawing an offer that is no longer free (owner decision Dec 10 2026) ----------------------------------------
+const { offerProblem, withdrawnNotices, withdrawnReason } = require('./offers');
+const open = { _id: 'c', date: DAY, time: '14:30', duration: 60, status: 'PENDING', studentName: 'Christian',
+  offer: { time: '15:30', duration: 60, offeredAt: new Date(MORNING), expiresAt: new Date(`${DAY}T14:30:00+08:00`) } };
+const WED = 3;
+
+test('an offer inside the weekday vacant window with nothing in the way is still free', () => {
+  assert.strictEqual(offerProblem(open, {}), null);
+  // its own held time (withHeldOffers) is not a clash with itself
+  assert.strictEqual(offerProblem(open, { taken: heldOffers([open], MORNING) }), null);
+});
+
+test('a class saved over the offered time: CLASS (only on that weekday; back-to-back is fine)', () => {
+  assert.strictEqual(offerProblem(open, { classes: [{ dayOfWeek: WED, startTime: '16:00', endTime: '17:00' }] }), 'CLASS');
+  assert.strictEqual(offerProblem(open, { classes: [{ dayOfWeek: WED, startTime: '16:30', endTime: '18:00' }] }), null);
+  assert.strictEqual(offerProblem(open, { classes: [{ dayOfWeek: 4, startTime: '15:30', endTime: '16:30' }] }), null);
+});
+
+test('a posted meeting or leave over the offered time: NOTICE (other statuses do not count)', () => {
+  const meeting = { type: 'IN_MEETING', startAt: new Date(`${DAY}T16:00:00+08:00`), endAt: new Date(`${DAY}T17:00:00+08:00`) };
+  assert.strictEqual(offerProblem(open, { notices: [meeting] }), 'NOTICE');
+  const leave = { type: 'ON_LEAVE', startAt: new Date(`${DAY}T00:00:00+08:00`), endAt: new Date('2026-12-10T00:00:00+08:00') };
+  assert.strictEqual(offerProblem(open, { notices: [leave] }), 'NOTICE');
+  assert.strictEqual(offerProblem(open, { notices: [{ ...meeting, type: 'ON_BREAK' }] }), null);
+  assert.strictEqual(offerProblem(open, { notices: [{ ...meeting, startAt: new Date(`${DAY}T16:30:00+08:00`) }] }), null); // starts as it ends
+});
+
+test('another approved appointment over the offered time: TAKEN', () => {
+  assert.strictEqual(offerProblem(open, { taken: [{ _id: 'x', date: DAY, time: '16:00', duration: 60, status: 'APPROVED' }] }), 'TAKEN');
+  assert.strictEqual(offerProblem(open, { taken: [{ _id: 'x', date: '2026-12-10', time: '16:00', duration: 60, status: 'APPROVED' }] }), null);
+});
+
+test('consultation hours changed or removed: HOURS outside the vacant window and on weekends', () => {
+  const evening = { ...open, offer: { ...open.offer, time: '17:00' } };            // after 5:00 PM: only consultation hours count
+  const hours = [{ dayOfWeek: WED, startTime: '17:00', endTime: '19:00' }];
+  assert.strictEqual(offerProblem(evening, { official: hours }), null);
+  assert.strictEqual(offerProblem(evening, { official: [] }), 'HOURS');             // hours replaced without Wednesday evening
+  assert.strictEqual(offerProblem(evening, { added: hours }), null);
+  const sat = { ...open, date: '2026-12-12', offer: { ...open.offer, time: '10:00', duration: 30 } }; // Saturday: added hours only
+  assert.strictEqual(offerProblem(sat, { added: [{ dayOfWeek: 6, startTime: '09:00', endTime: '11:00' }] }), null);
+  assert.strictEqual(offerProblem(sat, { added: [] }), 'HOURS');                    // added hours removed
+});
+
+test('the withdrawal notices use the owner\'s words ("faculty member"), for both sides', () => {
+  const [toStudent, toFaculty] = withdrawnNotices(open, 'Sarah Mae Silva', 'CLASS');
+  assert.deepStrictEqual(toStudent, {
+    title: 'Offered time withdrawn',
+    message: 'The time Sarah Mae Silva offered (3:30 PM on Dec 9) now falls in a class, so the offer was withdrawn. The faculty member may offer you another time or reject the request.',
+  });
+  assert.strictEqual(toFaculty.message, 'The time you offered Christian (3:30 PM on Dec 9) now falls in a class, so the offer was withdrawn. You may offer another time or reject the request.');
+  assert.match(withdrawnNotices(open, 'X', 'NOTICE')[0].message, /\(3:30 PM on Dec 9\) now falls in a posted meeting or leave, so/);
+  assert.match(withdrawnNotices(open, 'X', 'HOURS')[0].message, /is no longer in the consultation hours, so/);
+  assert.strictEqual(withdrawnReason('CLASS'), 'The offered time now falls in a class.');
+  for (const n of [toStudent, toFaculty]) assert.doesNotMatch(n.message, /Prof\.|professor/i);
+});

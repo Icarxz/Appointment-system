@@ -11,6 +11,7 @@ const ScheduleSet = require('../models/ScheduleSet');
 const { importSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { appendHistoryEvent } = require('../utils/historyEvents');
 const { pendingCovered, tellCovered } = require('../utils/pendingCoverage');
+const { recheckOffers } = require('../utils/offerRecheck');
 
 // Every hour (and once at startup, to catch up after downtime): a staged schedule whose effectivity date has arrived is applied.
 // It is checked AGAIN first, against the appointments as they are today. If it no longer passes, it is marked FAILED and the faculty is told;
@@ -66,6 +67,7 @@ async function activateDueImports() {
         console.error('Schedule import applied but its history event could not be recorded:', historyError.message);
       }
       await tellCovered(imp.facultyId, pendingBefore, { actorRole: 'SYSTEM', many: true }); // students told; the professor gets the list
+      await recheckOffers(imp.facultyId); // offered times the new schedule took away (recorded as done by the system)
       await notify([imp.facultyId], { type: 'SCHEDULE_IMPORT', title: 'New class schedule is now in effect', message: `Your class schedule${tab.name ? ` (${tab.name})` : ''} effective ${imp.effectivityDate} is now in place.`, page: 'schedule' });
       applied++;
     } catch (e) {

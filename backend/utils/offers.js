@@ -10,6 +10,8 @@
 // Pure: no database access. Dates "YYYY-MM-DD" and times "HH:MM" are Manila time.
 const { planApproval } = require('./approvalTime');
 const { startMoment } = require('./appointmentTime');
+const { availableWindow, dayOfWeekOf } = require('./slots');
+const { BOOKING_BLOCKING } = require('./facultyStatus');
 
 const OFFER_ANSWER_HOURS = 1;
 const OFFER_STATUS = 'OFFER DECLINED';
@@ -95,11 +97,56 @@ function expiredNotices(apt) {
     { title: 'Offer expired', message: `${apt.studentName} did not answer the time you offered (${offeredText(apt)}), so the request was closed.` },
   ];
 }
+// ---- An offer that is no longer free (owner decision Dec 10 2026) ------------------------------------------------
+// Any change can make an offered time stop being free: a class saved over it, consultation hours changed or removed,
+// a posted meeting or leave, another schedule set active, Alternate weekly turned on or off, an import. The offer is
+// then withdrawn at once and both people are told; the request stays Pending.
+const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/**
+ * Why an open offer's time is no longer free, or null while it still is.
+ *   ctx.official / ctx.added / ctx.classes: the rows in use on the request's date (schedule tab and week already applied)
+ *   ctx.taken:   approved appointments plus times held by other open offers (withHeldOffers), any date
+ *   ctx.notices: posted meetings and leave { type, startAt, endAt } (only IN_MEETING / ON_LEAVE count)
+ * Returns 'CLASS' | 'NOTICE' | 'TAKEN' | 'HOURS' | null.
+ */
+function offerProblem(apt, { official = [], added = [], classes = [], taken = [], notices = [] } = {}) {
+  const date = apt.date, time = apt.offer.time, minutes = Number(apt.offer.duration) || 60;
+  const s = toMin(time), e = s + minutes, dow = dayOfWeekOf(date);
+  if (classes.some(c => Number(c.dayOfWeek) === dow && toMin(c.startTime) < e && s < toMin(c.endTime))) return 'CLASS';
+  const from = startMoment(date, time).getTime(), to = from + minutes * 60000;
+  if (notices.some(n => BOOKING_BLOCKING.includes(n.type) && new Date(n.startAt).getTime() < to && from < new Date(n.endAt).getTime())) return 'NOTICE';
+  const mine = (a) => String(a._id) === String(apt._id) || String(a.heldFor || '') === String(apt._id);
+  if (taken.some(a => a.date === date && a.status === 'APPROVED' && !mine(a) && toMin(a.time) < e && s < toMin(a.time) + (Number(a.duration) || 60))) return 'TAKEN';
+  // Bookable time: the consultation hours (official + added) joined with the weekday vacant window.
+  if (availableWindow({ date, time, official, added, classes: [], appointments: [] }).minutes < minutes) return 'HOURS';
+  return null;
+}
+
+const WHY = {
+  CLASS: 'now falls in a class',
+  NOTICE: 'now falls in a posted meeting or leave',
+  HOURS: 'is no longer in the consultation hours',
+  TAKEN: 'is no longer free',
+};
+/** Both notices when an offer is withdrawn: [toStudent, toFaculty] (owner's wording, Dec 10 2026; "faculty member"). */
+function withdrawnNotices(apt, facultyName, problem) {
+  const when = `${clock(apt.offer.time)} on ${shortDay(apt.date)}`;
+  const why = WHY[problem] || WHY.TAKEN;
+  return [
+    { title: 'Offered time withdrawn', message: `The time ${facultyName || 'the faculty member'} offered (${when}) ${why}, so the offer was withdrawn. The faculty member may offer you another time or reject the request.` },
+    { title: 'Offered time withdrawn', message: `The time you offered ${apt.studentName || 'the student'} (${when}) ${why}, so the offer was withdrawn. You may offer another time or reject the request.` },
+  ];
+}
+/** The History reason for a withdrawn offer. */
+const withdrawnReason = (problem) => `The offered time ${WHY[problem] || WHY.TAKEN}.`;
+
 const declineReason = (apt) => `The student declined the offered time (${clock(apt.offer.time)}).`;
 const expiredReason = (apt) => `The student did not answer the offered time (${clock(apt.offer.time)}) in time.`;
 
 module.exports = {
   OFFER_ANSWER_HOURS, OFFER_STATUS, hasOffer, isOfferOpen, isOfferExpired, offerDeadline, currentStart,
   heldOffers, withHeldOffers, planOffer, needsOffer, offerNotice, acceptedNotice, declinedNotice, expiredNotices,
-  declineReason, expiredReason,
+  declineReason, expiredReason, offerProblem, withdrawnNotices, withdrawnReason,
 };

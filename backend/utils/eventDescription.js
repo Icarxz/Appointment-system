@@ -77,8 +77,10 @@ function describeEvent(event = {}) {
       return 'Appointment requested.';
     case 'APPOINTMENT_TIME_OFFERED': // Doc 5
       return 'A different time was offered to the student.';
-    case 'APPOINTMENT_OFFER_WITHDRAWN': // Doc 5: the offered time stopped being free before the student accepted it
-      return 'The offered time was withdrawn because it is no longer free.';
+    case 'APPOINTMENT_OFFER_WITHDRAWN': { // Doc 5: the offered time stopped being free before the student accepted it
+      const why = { CLASS: 'it now falls in a class', NOTICE: 'it now falls in a posted meeting or leave', HOURS: 'it is no longer in the consultation hours' }[details.cause];
+      return `The offered time was withdrawn because ${why || 'it is no longer free'}.`;
+    }
     case 'APPOINTMENT_CLASS_OVER_PENDING': // Doc 5 F6: a class was saved over this requested time
       return 'A class was saved over this requested time. The student was told; the request is still waiting.';
     case 'APPOINTMENT_TIME_TAKEN_NOTICE': // Doc 5 F3: another request for an overlapping time was approved

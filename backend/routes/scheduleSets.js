@@ -32,6 +32,7 @@ const { onDatesUsingTab } = require('../utils/tabReads');
 const { planTabBatch } = require('../utils/tabBatch');
 const { checkSwitch, checkDelete } = require('../utils/tabSwitch');
 const { pendingCovered, tellCovered } = require('../utils/pendingCoverage');
+const { recheckOffers } = require('../utils/offerRecheck');
 
 const MAX_SETS = ScheduleSet.MAX_SETS;
 const EDITORS = ['FACULTY', 'DEAN', 'ADMIN'];
@@ -213,6 +214,7 @@ router.post('/schedule-sets/:id/batch', requireAuth(EDITORS), async (req, res) =
       }
     }
     const covered = await tellCovered(owner._id, pendingBefore, { ...appendActor(req), many: true });
+    await recheckOffers(owner._id, appendActor(req)); // an offered time the saved changes took away is withdrawn
     res.json({ message: 'Schedule saved.', setId: id, version: claimed.version, idMap: plan.idMap, entries: plan.result, counts, ...covered });
   } catch (error) {
     console.error('Schedule tab batch error:', error.message);
@@ -414,6 +416,8 @@ async function switchTo(req, res, { owner, isOwner }, tabs, next, stateSet, say)
   }
 
   await appendHistoryEvent({ userId: owner._id, eventType: say.event, ...appendActor(req), details: { ...say.details, from: day } });
+  // Set active / Alternate weekly: the schedule in use from today changed, so an offered time may no longer be free.
+  await recheckOffers(owner._id, appendActor(req));
   if (hasSignedIn(owner) && !isOwner) {
     await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your active schedule was changed', message: say.notice, page: 'schedule' });
   }

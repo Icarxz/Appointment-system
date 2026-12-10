@@ -26,6 +26,7 @@ const {
 } = require('../utils/offers');
 const { requestsToTell, sameTimeNotice } = require('../utils/sameTimeNotice');
 const { pendingCovered, tellCovered } = require('../utils/pendingCoverage');
+const { recheckOffers, offerProblemFor, withdrawOffer } = require('../utils/offerRecheck');
 const { validateClassBlock } = require('../utils/classBlock');
 const FacultySemester = require('../models/FacultySemester');
 const {
@@ -352,6 +353,10 @@ router.post('/appointment/:id/offer', requireAuth(['FACULTY', 'DEAN']), async (r
     if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
 
     const offer = { time: plan.time, duration: plan.duration, offeredAt: new Date(), expiresAt: plan.expiresAt, by: req.user.userId };
+    // Same rule as the recheck after every change: an offered time may not be inside a meeting or leave you posted.
+    if (await offerProblemFor({ ...apt.toObject(), offer }) === 'NOTICE') {
+      return res.status(400).json({ error: 'That time is inside a meeting or leave you posted. Choose another time.' });
+    }
     // Written only while the request is still PENDING with no open offer (the student may cancel at the same moment).
     const saved = await Appointment.findOneAndUpdate(
       { _id: apt._id, status: 'PENDING', $or: [{ 'offer.time': { $exists: false } }, { 'offer.expiresAt': { $lte: new Date() } }] },
@@ -396,20 +401,13 @@ router.post('/appointment/:id/offer/accept', requireAuth(['STUDENT']), async (re
     const clash = findConflict(mine, { facultyId: apt.facultyId, date: apt.date, time: apt.offer.time, duration: apt.offer.duration, reason: '' });
     if (clash && clash.code === 'SAME_TIME') return res.status(409).json({ error: conflictMessage(clash), code: clash.code });
 
-    // The offered time is held, so only a class added since can be in the way. Then the faculty member is asked to
-    // offer another time, and the offer is taken back so they can.
-    const onDate = await entriesOn(apt.facultyId, apt.date);
-    const dayClasses = onDate.classes.filter(c => Number(c.dayOfWeek) === dayOfWeekOf(apt.date));
-    const approved = await Appointment.find({ facultyId: apt.facultyId, date: apt.date, status: 'APPROVED', _id: { $ne: apt._id } }).lean();
-    if (isOverlapping(apt.offer.time, [...dayClasses, ...approved], apt.offer.duration)) {
-      await Appointment.updateOne({ _id: apt._id, status: 'PENDING' }, { $unset: { offer: 1 } });
-      await appendAppointmentHistory(apt, 'APPOINTMENT_OFFER_WITHDRAWN', { actorRole: 'SYSTEM', details: { offeredTime: apt.offer.time, reason: 'The offered time is no longer free.' } });
-      await notify(apt.facultyId, {
-        type: 'APPOINTMENT_UPDATE', title: 'Offered time no longer free',
-        message: `${apt.studentName} tried to accept ${fmtTime(apt.offer.time)} on ${fmtDate(apt.date)}, but that time is no longer free. Offer another time or reject the request.`,
-        appointmentId: apt._id,
-      });
-      return res.status(409).json({ error: 'The offered time is no longer free because the schedule changed. Your professor was told and can offer another time.' });
+    // The offered time is held, but a change since (a class, consultation hours, a posted meeting or leave, another
+    // schedule) may have taken it. Every such change withdraws the offer at once; this is the last check before
+    // approving. Same check and notices as utils/offerRecheck.js.
+    const problem = await offerProblemFor(apt);
+    if (problem) {
+      await withdrawOffer(apt, problem, { actorRole: 'SYSTEM' });
+      return res.status(409).json({ error: 'The offered time is no longer free, so the offer was withdrawn. The faculty member may offer you another time or reject the request.' });
     }
 
     const set = { status: 'APPROVED', time: apt.offer.time, duration: Number(apt.offer.duration) || 60 };
@@ -569,6 +567,7 @@ router.post('/schedule/add', requireAuth(SCHEDULE_EDITORS), async (req, res) => 
       await notify(faculty._id, { type: 'SCHEDULE_ASSIGNED', title: 'New class added to your schedule', message: `${classLine(check.value)}.`, page: 'schedule' });
     }
     const covered = await tellCovered(faculty._id, before, appendActor(req));
+    await recheckOffers(faculty._id, appendActor(req)); // an offered time this class now covers is withdrawn
     res.json({ message: 'Schedule assigned successfully!', schedule: created, ...covered });
   } catch (error) {
     res.status(500).json({ error: 'Server error assigning schedule.' });
@@ -604,6 +603,7 @@ router.put('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
       await notify(block.facultyId, { type: 'SCHEDULE_CHANGED', title: 'A class in your schedule was changed', message: `${before} is now ${classLine(check.value)}.`, page: 'schedule' });
     }
     const covered = await tellCovered(block.facultyId, pendingBefore, appendActor(req));
+    await recheckOffers(block.facultyId, appendActor(req)); // also the drag edits of the class grid
     res.json({ message: 'Class updated.', schedule: block, ...covered });
   } catch (error) {
     res.status(500).json({ error: 'Server error updating the class.' });
@@ -792,6 +792,7 @@ router.post('/schedule/batch', requireAuth(SCHEDULE_EDITORS), async (req, res) =
       out.push({ semesterKey: p.semesterKey, version: p.claimed.version, alternation: p.alternation, keepSet: p.plan.keepSet, idMap: p.plan.idMap, entries: p.plan.result, counts });
     }
     const covered = await tellCovered(owner._id, pendingBefore, { ...appendActor(req), many: true });
+    await recheckOffers(owner._id, appendActor(req));
     res.json({ message: 'Schedule saved.', semesters: out, ...out[0], ...covered });
   } catch (error) {
     console.error('Schedule batch save error:', error.message);
@@ -1327,6 +1328,7 @@ router.delete('/added-hours/:id', requireAuth(['FACULTY', 'DEAN']), async (req, 
       userId: block.facultyId, eventType: 'ADDED_CONSULTATION_HOURS_REMOVED',
       ...appendActor(req), details: { dayOfWeek: block.dayOfWeek, startTime: block.startTime, endTime: block.endTime },
     });
+    await recheckOffers(block.facultyId, appendActor(req)); // an offered time in the removed hours is withdrawn
     res.json({ message: 'Added hours removed.' });
   } catch (error) {
     res.status(400).json({ error: error.message || 'Could not remove the hours.' });
@@ -1845,6 +1847,7 @@ router.post('/status-entry', requireAuth(['FACULTY', 'DEAN']), async (req, res) 
       userId: req.user.userId, eventType: 'FACULTY_STATUS_SET', ...appendActor(req),
       details: { status: type, startAt: entry.startAt, endAt: entry.endAt },
     });
+    await recheckOffers(req.user.userId, appendActor(req)); // a meeting or leave set now may cover an offered time
     res.status(201).json(entry);
   } catch (err) {
     res.status(500).json({ error: 'Error setting status' });
@@ -1899,6 +1902,7 @@ router.post('/notice-entry', requireAuth(['FACULTY', 'DEAN']), async (req, res) 
       userId: req.user.userId, eventType: 'NOTICE_POSTED', ...appendActor(req),
       details: { type: saved.type, startAt: saved.startAt, endAt: saved.endAt, reason: saved.reason },
     });
+    await recheckOffers(req.user.userId, appendActor(req)); // an offered time inside the meeting or leave is withdrawn
     res.status(201).json(saved);
   } catch (err) {
     res.status(500).json({ error: 'Error posting notice' });
@@ -2081,6 +2085,7 @@ router.post('/consultation-hours', requireAuth(['FACULTY', 'DEAN']), async (req,
         current: created.map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime })),
       },
     });
+    await recheckOffers(facultyId, appendActor(req)); // an offered time outside the new hours is withdrawn
     res.json({ message: 'Consultation hours saved.', hours: created });
   } catch (error) {
     res.status(400).json({ error: error.message });

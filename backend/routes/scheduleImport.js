@@ -31,6 +31,7 @@ const { checkPdf, MAX_PDF_BYTES } = require('../utils/pdfUpload');
 const { runOcr, OcrError } = require('../utils/ocrRunner');
 const { appendHistoryEvent } = require('../utils/historyEvents');
 const { pendingCovered, tellCovered } = require('../utils/pendingCoverage');
+const { recheckOffers } = require('../utils/offerRecheck');
 
 const router = express.Router();
 const ALLOWED = ['FACULTY', 'DEAN', 'ADMIN'];
@@ -198,6 +199,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
       });
       if (String(req.user.userId) !== String(facultyId)) await notify([facultyId], { type: 'SCHEDULE_IMPORT', title: 'Class schedule updated', message: `Your class schedule and official consultation hours${forTab} were replaced from your Faculty Individual Load.`, page: 'schedule' });
       const covered = await tellCovered(facultyId, pendingBefore, { actorId: req.user.userId, actorRole: req.user.role, many: true });
+      await recheckOffers(facultyId, { actorId: req.user.userId, actorRole: req.user.role }); // offered times the new schedule took away
       return res.json({ status: 'ACTIVE', importId: done._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, counts: applied.counts, warnings: check.warnings, ...covered });
     });
   } catch (error) {
@@ -279,6 +281,7 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
         details: { importId: imp._id, effectivityDate: imp.effectivityDate },
       });
       const covered = await tellCovered(facultyId, pendingBefore, { actorId: req.user.userId, actorRole: req.user.role, many: true });
+      await recheckOffers(facultyId, { actorId: req.user.userId, actorRole: req.user.role });
       res.json({ status: 'ROLLED_BACK', ...covered });
     });
   } catch (error) { res.status(500).json({ error: 'Server error undoing the import.' }); }
