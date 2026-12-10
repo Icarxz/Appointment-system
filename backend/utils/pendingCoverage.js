@@ -16,7 +16,7 @@ const { coveredRequests, newlyCovered, resultLine, studentNotice, facultyNotice,
 
 const NONE = Object.freeze({ pendingCovered: [], pendingMessage: '' });
 
-/** The professor's upcoming Pending requests that a class in use on their date covers right now. */
+/** The faculty member's upcoming Pending requests that a class in use on their date covers right now. */
 async function pendingCovered(facultyId) {
   const pending = await Appointment.find({ facultyId, status: 'PENDING', date: { $gte: manilaNow().dateStr } }).lean();
   if (!pending.length) return [];
@@ -26,7 +26,7 @@ async function pendingCovered(facultyId) {
 
 /**
  * Tells the students whose requests the save newly covers, records it in History (by whoever saved, with the reason),
- * and tells the professor when someone else saved. Returns { pendingCovered: [{ _id, date, time, studentName }], pendingMessage }.
+ * and tells the faculty member when someone else saved. Returns { pendingCovered: [{ _id, date, time, studentName }], pendingMessage }.
  */
 async function tellCovered(facultyId, before, { actorId = null, actorRole = 'SYSTEM', many = false } = {}) {
   try {

@@ -19,7 +19,7 @@ const { appendAppointmentHistory } = require('./historyEvents');
 const { BOOKING_BLOCKING } = require('./facultyStatus');
 const { isOfferOpen, withHeldOffers, offerProblem, withdrawnNotices, withdrawnReason } = require('./offers');
 
-// What the check needs for one professor: the schedule by date, approved and held times, and posted meetings / leave.
+// What the check needs for one faculty member: the schedule by date, approved and held times, and posted meetings / leave.
 async function loadContext(facultyId) {
   const now = new Date();
   const rows = await Appointment.find({
@@ -58,7 +58,7 @@ async function withdrawOffer(apt, problem, { actorId = null, actorRole = 'SYSTEM
 }
 
 /**
- * Checks every open offer of a professor and withdraws the ones that are no longer free.
+ * Checks every open offer of a faculty member and withdraws the ones that are no longer free.
  * actor: who made the change ({ actorId, actorRole }; a job passes nothing and is recorded as SYSTEM).
  * Returns [{ _id, problem }] of the offers withdrawn.
  */

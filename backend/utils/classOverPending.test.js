@@ -34,15 +34,29 @@ test('only requests newly covered by the save are told', () => {
   assert.deepStrictEqual(newlyCovered([a, b], [a]), []);
 });
 
-test('the wording: result line, student notice, professor notice', () => {
+test('the wording: result line, student notice, faculty notice', () => {
   assert.strictEqual(resultLine(0), '');
-  assert.strictEqual(resultLine(1), 'This class covers 1 pending request. Offer another time or reject it.');
-  assert.strictEqual(resultLine(3), 'This class covers 3 pending requests. Offer another time or reject them.');
-  assert.strictEqual(resultLine(2, true), 'These classes cover 2 pending requests. Offer another time or reject them.');
-  assert.deepStrictEqual(studentNotice({ facultyName: 'Prof. Silva', apt: req({ _id: 'a' }) }), {
+  assert.strictEqual(resultLine(1), 'This class covers 1 Pending request. Offer another time or reject it.');
+  assert.strictEqual(resultLine(3), 'This class covers 3 Pending requests. Offer another time or reject them.');
+  assert.strictEqual(resultLine(2, true), 'These classes cover 2 Pending requests. Offer another time or reject them.');
+  assert.deepStrictEqual(studentNotice({ facultyName: 'Silva', apt: req({ _id: 'a' }) }), {
     title: 'Your requested time is now in a class',
-    message: 'Your request for 2:30 PM on Dec 9 now falls in a class of Prof. Silva. The professor may offer you another time or decline it.',
+    message: 'Your request for 2:30 PM on Dec 9 now falls in a class of Silva. The faculty member may offer you another time or reject the request.',
   });
-  assert.strictEqual(facultyNotice(1).message, 'This class covers 1 pending request. Offer another time or reject it. Open Requests to answer it.');
+  assert.strictEqual(facultyNotice(1).message, 'This class covers 1 Pending request. Offer another time or reject it. Open Requests to answer it.');
   assert.deepStrictEqual(listed(req({ _id: 'a' })), { _id: 'a', date: DAY, time: '14:30', studentName: 'Christian' });
+});
+
+test('glossary: "faculty member", "reject" and "Pending"; never "professor", "Prof." or "decline"', () => {
+  const texts = [
+    resultLine(1), resultLine(4, true),
+    ...Object.values(studentNotice({ facultyName: 'Silva', apt: req({ _id: 'a' }) })),
+    ...Object.values(studentNotice({ facultyName: '', apt: req({ _id: 'b' }) })),
+    ...Object.values(facultyNotice(2)),
+  ];
+  for (const text of texts) {
+    assert.doesNotMatch(text, /professor|prof\.|declin/i, text);
+    assert.doesNotMatch(text, /\bpending\b/, text); // the Status is written Pending
+  }
+  assert.match(studentNotice({ facultyName: '', apt: req({ _id: 'b' }) }).message, /class of the faculty member\. The faculty member may offer you another time or reject the request\.$/);
 });

@@ -1,5 +1,5 @@
 // Doc 5 F6 (owner decision B): a class may be saved over a Pending request. The server lists the requests the save
-// covered (pendingCovered) with the line to show (pendingMessage, e.g. "This class covers 1 pending request. Offer
+// covered (pendingCovered) with the line to show (pendingMessage, e.g. "This class covers 1 Pending request. Offer
 // another time or reject it."). This turns them into the toast the person who saved sees. Pure, no imports.
 
 export interface CoveredRequest { _id: string; date: string; time: string; studentName?: string }

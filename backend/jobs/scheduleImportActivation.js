@@ -66,7 +66,7 @@ async function activateDueImports() {
       } catch (historyError) {
         console.error('Schedule import applied but its history event could not be recorded:', historyError.message);
       }
-      await tellCovered(imp.facultyId, pendingBefore, { actorRole: 'SYSTEM', many: true }); // students told; the professor gets the list
+      await tellCovered(imp.facultyId, pendingBefore, { actorRole: 'SYSTEM', many: true }); // students told; the faculty member gets the list
       await recheckOffers(imp.facultyId); // offered times the new schedule took away (recorded as done by the system)
       await notify([imp.facultyId], { type: 'SCHEDULE_IMPORT', title: 'New class schedule is now in effect', message: `Your class schedule${tab.name ? ` (${tab.name})` : ''} effective ${imp.effectivityDate} is now in place.`, page: 'schedule' });
       applied++;

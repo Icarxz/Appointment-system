@@ -1,9 +1,9 @@
 // Doc 5 F6 (owner decision B, Dec 8 2026): a class may be added over a Pending request (single class edit, editor
 // save, schedule import). The save goes through; the person saving sees the requests it covers:
-//   "This class covers 1 pending request. Offer another time or reject it."
+//   "This class covers 1 Pending request. Offer another time or reject it."
 // and each student is told:
-//   "Your request for 2:30 PM on Dec 9 now falls in a class of Prof. X. The professor may offer you another time or
-//    decline it."
+//   "Your request for 2:30 PM on Dec 9 now falls in a class of X. The faculty member may offer you another time or
+//    reject the request."
 // The request stays Pending.
 //
 // Only requests that a save NEWLY covers are told (a request already inside a class before the save is not told again),
@@ -30,7 +30,7 @@ function classCovers(cls, apt) {
 
 /**
  * The Pending requests that a class covers.
- *   pending:      the professor's upcoming requests (any status; only PENDING ones count)
+ *   pending:      the faculty member's upcoming requests (any status; only PENDING ones count)
  *   classesOn:    date -> the classes in use on that date (schedule tab and week set already applied)
  */
 function coveredRequests(pending, classesOn, nowMs = Date.now()) {
@@ -51,20 +51,20 @@ function newlyCovered(before, after) {
 function resultLine(count, many = false) {
   if (!count) return '';
   const what = many ? 'These classes cover' : 'This class covers';
-  return `${what} ${count} pending request${count === 1 ? '' : 's'}. Offer another time or reject ${count === 1 ? 'it' : 'them'}.`;
+  return `${what} ${count} Pending request${count === 1 ? '' : 's'}. Offer another time or reject ${count === 1 ? 'it' : 'them'}.`;
 }
 
 /** The notice each student gets (the owner's wording). */
 function studentNotice({ facultyName, apt }) {
   return {
     title: 'Your requested time is now in a class',
-    message: `Your request for ${clock(apt.time)} on ${day(apt.date)} now falls in a class of ${facultyName || 'your professor'}. The professor may offer you another time or decline it.`,
+    message: `Your request for ${clock(apt.time)} on ${day(apt.date)} now falls in a class of ${facultyName || 'the faculty member'}. The faculty member may offer you another time or reject the request.`,
   };
 }
 
-/** The notice the professor gets when someone else (Admin, Dean, the import job) saved the class. */
+/** The notice the faculty member gets when someone else (Admin, Dean, the import job) saved the class. */
 function facultyNotice(count, many = false) {
-  return { title: 'A class covers pending requests', message: `${resultLine(count, many)} Open Requests to answer ${count === 1 ? 'it' : 'them'}.` };
+  return { title: 'A class covers Pending requests', message: `${resultLine(count, many)} Open Requests to answer ${count === 1 ? 'it' : 'them'}.` };
 }
 
 /** What the save's response lists: one line per request, for the person who saved. */

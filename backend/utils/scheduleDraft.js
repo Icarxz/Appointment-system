@@ -167,7 +167,7 @@ function validateDraft({ classes = [], consultationHours = [], metadata = {}, wo
   for (const { c, rec } of record) {
     const dow = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
     const hit = pending.filter(p => dow(p.date) === rec.dayOfWeek && TIME_RE.test(rec.startTime) && timeToMinutes(rec.startTime) < timeToMinutes(p.time) + (Number(p.duration) || 60) && timeToMinutes(p.time) < timeToMinutes(rec.endTime));
-    if (hit.length) warn('PENDING_OVERLAP', `${where(rec)}: ${hit.length} pending request(s) fall in this class time. They stay pending and the students will be told; offer another time or reject them.`, { type: 'class', id: c.id });
+    if (hit.length) warn('PENDING_OVERLAP', `${where(rec)}: ${hit.length} Pending request(s) fall in this class time. They stay Pending and the students will be told; offer another time or reject them.`, { type: 'class', id: c.id });
   }
 
   // Workload cross-check: the teaching hours in the blocks should equal lecture + laboratory hours printed on the sheet
