@@ -18,6 +18,8 @@ import ConsultationPrintForm, { printConsultationForm } from './ConsultationPrin
 import { dayHeading, groupByDay, manilaDay } from '../utils/logDays';
 import ClassGridEditor from './ClassGridEditor';
 import AdminEditAccountModal from './AdminEditAccountModal';
+import { disableDialog, upcomingLine, statusDialogText } from '../utils/disableAppointments';
+import type { UpcomingItem } from '../utils/disableAppointments';
 import ProfilePage from './ProfilePage';
 import ProfileGate from './ProfileGate';
 import DashboardShell from './DashboardShell';
@@ -110,6 +112,9 @@ export default function AdminDashboard() {
   const [idSaving, setIdSaving] = useState(false);
   const [emailDomainWarn, setEmailDomainWarn] = useState(false);
   const [statusTarget, setStatusTarget] = useState<any | null>(null); // account about to be disabled / re-enabled
+  // Doc 5 F7: the account's upcoming consultation appointments, shown before disabling it ("Disable and cancel these N" or "Back")
+  const [disableList, setDisableList] = useState<{ items: UpcomingItem[]; reason: string; changed: boolean } | null>(null);
+  const closeStatus = () => { setStatusTarget(null); setDisableList(null); };
   const [statusSaving, setStatusSaving] = useState(false);
   const [bulkTemplateKind, setBulkTemplateKind] = useState<'student' | 'faculty'>('student');
   const [bulkFile, setBulkFile] = useState<File | null>(null);
@@ -521,15 +526,25 @@ export default function AdminDashboard() {
     const disable = !isAccountDisabled(statusTarget);
     setStatusSaving(true);
     try {
+      const confirming = disable && !!disableList;
       const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/users/${statusTarget._id}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ disabled: disable })
+        body: JSON.stringify({
+          disabled: disable,
+          ...(confirming ? { cancelAppointments: true, appointmentIds: disableList.items.map(x => x._id), reason: disableList.reason.trim() } : {}),
+        })
       });
       const data = await response.json();
+      // Doc 5 F7: the account has upcoming consultation appointments: show them and ask (again, if the list changed).
+      if (response.status === 409 && data.code === 'HAS_APPOINTMENTS' && Array.isArray(data.appointments)) {
+        setDisableList({ items: data.appointments, reason: disableList?.reason || '', changed: confirming });
+        setStatusSaving(false);
+        return;
+      }
       if (!response.ok) throw responseError(response, data.error || 'Could not update the account. Please try again.');
-      toast({ title: disable ? 'Account disabled' : 'Account enabled', description: data.message, status: 'success' });
-      setStatusTarget(null);
+      toast({ title: disable ? 'Account disabled' : 'Account enabled', description: data.message, status: 'success', duration: 6000, isClosable: true });
+      closeStatus();
       fetchAllData();
     } catch (error: any) {
       toast({ title: 'Could not update account', description: friendlyError(error, 'Could not update the account. Please try again.'), status: 'error' });
@@ -1226,7 +1241,7 @@ export default function AdminDashboard() {
           </ModalContent>
         </Modal>
 
-        <Modal isOpen={!!statusTarget} onClose={() => !statusSaving && setStatusTarget(null)} isCentered>
+        <Modal isOpen={!!statusTarget} onClose={() => !statusSaving && closeStatus()} isCentered size={disableList ? 'lg' : 'md'} scrollBehavior="inside">
           <ModalOverlay />
           <ModalContent>
             <ModalHeader>{isAccountDisabled(statusTarget) ? 'Enable account' : 'Disable account'} — {statusTarget?.name}</ModalHeader>
@@ -1236,20 +1251,40 @@ export default function AdminDashboard() {
                 <Alert status="warning" alignItems="flex-start" mb={3} borderRadius="md">
                   <AlertIcon mt={0.5} />
                   <Text fontSize="sm">
-                    This account is currently active. Disabling it will sign the user out on their next app request and tell them their account has been disabled.
+                    This account is currently active. Disabling it will log the user out on their next app request and tell them their account has been disabled.
                   </Text>
                 </Alert>
               )}
               <Text fontSize="sm" color={mutedText}>
-                {isAccountDisabled(statusTarget)
-                  ? 'This account will be able to sign in again and will show up in booking lists.'
-                  : 'They will no longer be able to sign in or appear in booking lists. Their appointments, ID and records are kept, and you can enable the account again any time.'}
+                {statusDialogText(statusTarget?.role || '', isAccountDisabled(statusTarget))}
               </Text>
+              {disableList && statusTarget && (() => {
+                const words = disableDialog(statusTarget.name, statusTarget.role, disableList.items);
+                return (
+                  <Box mt={4}>
+                    {disableList.changed && (
+                      <Alert status="warning" borderRadius="md" mb={3} fontSize="sm"><AlertIcon />The list changed since you opened it. Check it again.</Alert>
+                    )}
+                    <Text fontSize="sm" mb={3}>{words.intro}</Text>
+                    <VStack spacing={2} alignItems="stretch" mb={4}>
+                      {disableList.items.map(item => (
+                        <Box key={item._id} p={2} borderWidth="1px" borderRadius="md" fontSize="sm">{upcomingLine(item, statusTarget.role)}</Box>
+                      ))}
+                    </VStack>
+                    <FormControl>
+                      <FormLabel fontSize="sm">{words.reasonLabel}</FormLabel>
+                      <Input maxLength={300} value={disableList.reason} onChange={e => setDisableList({ ...disableList, reason: e.target.value })} />
+                    </FormControl>
+                  </Box>
+                );
+              })()}
             </ModalBody>
             <ModalFooter gap={2}>
-              <ChakraButton variant="ghost" onClick={() => setStatusTarget(null)} isDisabled={statusSaving}>Cancel</ChakraButton>
-              <ChakraButton colorScheme={isAccountDisabled(statusTarget) ? 'green' : 'red'} onClick={saveStatus} isLoading={statusSaving}>
-                {isAccountDisabled(statusTarget) ? 'Enable account' : 'Disable account'}
+              <ChakraButton variant="ghost" onClick={closeStatus} isDisabled={statusSaving}>{disableList ? 'Back' : 'Cancel'}</ChakraButton>
+              <ChakraButton colorScheme={isAccountDisabled(statusTarget) ? 'green' : 'red'} onClick={saveStatus} isLoading={statusSaving}
+                isDisabled={!!disableList && !disableList.reason.trim()}>
+                {isAccountDisabled(statusTarget) ? 'Enable account'
+                  : disableList && statusTarget ? disableDialog(statusTarget.name, statusTarget.role, disableList.items).confirmLabel : 'Disable account'}
               </ChakraButton>
             </ModalFooter>
           </ModalContent>

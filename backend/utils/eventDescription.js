@@ -104,7 +104,7 @@ function describeEvent(event = {}) {
       }
       if (status === 'CANCELLED BY STUDENT') return 'Appointment cancelled by the student.';
       if (status === 'CANCELLED BY FACULTY') return 'Appointment cancelled by the faculty member.';
-      if (status === 'CANCELLED BY ADMIN') return 'Appointment cancelled by the Admin.';
+      if (status === 'CANCELLED BY ADMIN') return details.accountDisabled ? 'Appointment cancelled by the Admin when an account was disabled.' : 'Appointment cancelled by the Admin.';
       if (status === 'OFFER DECLINED') {
         return details.offerExpired
           ? 'The offered time expired without an answer from the student.'

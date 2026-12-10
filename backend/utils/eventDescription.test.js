@@ -41,6 +41,8 @@ test('distinguishes system appointment outcomes from people actions', () => {
   // Doc 5 F6
   assert.equal(describeEvent({ eventType: 'APPOINTMENT_CLASS_OVER_PENDING', actorRole: 'ADMIN', details: {} }), 'A class was saved over this requested time. The student was told; the request is still waiting.');
   // Doc 5 F3
+  assert.equal(describeEvent({ eventType: 'APPOINTMENT_STATUS_CHANGED', details: { toStatus: 'CANCELLED BY ADMIN', accountDisabled: 'u1' } }),
+    'Appointment cancelled by the Admin when an account was disabled.');
   assert.equal(describeEvent({ eventType: 'APPOINTMENT_NOTICE_KEPT', details: { status: 'APPROVED', notice: { source: 'NOTICE', type: 'ON_LEAVE' } } }),
     'A leave was posted over this time. The consultation appointment stays Approved, and the student was told.');
   assert.equal(describeEvent({ eventType: 'APPOINTMENT_NOTICE_KEPT', details: { status: 'PENDING', cannotCancel: 'x', notice: { source: 'STATUS', type: 'IN_MEETING' } } }),

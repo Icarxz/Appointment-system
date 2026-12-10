@@ -55,6 +55,7 @@ const { bulkCancelDecision, MAX_BULK } = require('../utils/bulkCancel');
 const { transition, CHANGED_MESSAGE } = require('../utils/statusTransition');
 const { COVERING_TYPES, idsOf, sameIds, whatText, defaultReason } = require('../utils/noticeCoverage');
 const { coveredFor, settleCovered } = require('../utils/noticeAppointments');
+const { upcomingFor, sameIds: sameAppointmentIds, otherPersonNotice } = require('../utils/disableAppointments');
 const { appendHistoryEvent, appendAppointmentHistory } = require('../utils/historyEvents');
 const { activationAtForApproval } = require('../utils/activation');
 const { canMarkMissed, missOpensAt, canCorrectMiss, hasStarted, CORRECTION_HOURS, MISS_GRACE_MINUTES } = require('../utils/appointmentTime');
@@ -1602,9 +1603,26 @@ router.patch('/users/:id/email', requireAuth(['ADMIN']), async (req, res) => {
   }
 });
 
+// Doc 5 F7: the account's Pending and Approved consultation appointments that have not started yet.
+async function upcomingOf(user) {
+  const today = manilaNow().dateStr;
+  const own = user.role === 'STUDENT'
+    ? { $or: [{ studentId: user._id }, { studentId: { $exists: false }, studentName: user.name }, { studentId: null, studentName: user.name }] }
+    : { facultyId: user._id };
+  const rows = await Appointment.find({ ...own, status: { $in: ['PENDING', 'APPROVED'] }, date: { $gte: today } }).lean();
+  const list = upcomingFor(user, rows);
+  // The faculty member's name, for the list and for the student's notice.
+  const facultyIds = [...new Set(list.map(x => String(x.facultyId)))];
+  const names = new Map((await User.find({ _id: { $in: facultyIds } }).select('name').lean()).map(u => [String(u._id), u.name]));
+  return list.map(x => ({ ...x, facultyName: names.get(String(x.facultyId)) || '' }));
+}
+
 // ADMIN: disable / re-enable a student, faculty or Dean account.
 // Disabled = accountStatus RESTRICTED or ARCHIVED: they cannot sign in with Google or use an
-// already-open session, and faculty are hidden from booking lists. Appointments, ID and records are kept.
+// already-open session, and faculty are hidden from the list students request from. Past appointments, ID and records are kept.
+// Doc 5 F7: an account with upcoming Pending or Approved consultation appointments is not disabled until the Admin chose
+// "Disable and cancel these N" (body: cancelAppointments: true, appointmentIds: the ids the Admin saw, reason). Each one
+// becomes CANCELLED BY ADMIN with the reason, and the other person is told. Otherwise 409 HAS_APPOINTMENTS with the list.
 router.patch('/users/:id/status', requireAuth(['ADMIN']), async (req, res) => {
   try {
     if (typeof req.body.disabled !== 'boolean') {
@@ -1623,14 +1641,45 @@ router.patch('/users/:id/status', requireAuth(['ADMIN']), async (req, res) => {
       if (user.accountStatus !== 'ACTIVE' && user.accountStatus !== 'RESTRICTED') {
         return res.status(400).json({ error: 'Only active or restricted accounts can be disabled.' });
       }
+      const upcoming = await upcomingOf(user);
+      const reason = String(req.body.reason || '').trim().slice(0, 300);
+      if (upcoming.length) {
+        if (req.body.cancelAppointments !== true || !sameAppointmentIds(req.body.appointmentIds, upcoming.map(x => x._id))) {
+          return res.status(409).json({
+            code: 'HAS_APPOINTMENTS', appointments: upcoming,
+            error: req.body.cancelAppointments === true
+              ? 'The list changed since you opened it. Check it again.'
+              : `${user.name} has upcoming consultation appointments. They are cancelled when the account is disabled.`,
+          });
+        }
+        if (!reason) return res.status(400).json({ error: 'Please enter a reason. The other person in each consultation appointment sees it.' });
+      }
       const previousStatus = user.accountStatus;
       user.accountStatus = 'RESTRICTED';
       await user.save();
       await appendHistoryEvent({
         userId: user._id, eventType: 'ACCOUNT_DISABLED', ...appendActor(req),
-        details: { fromStatus: previousStatus, toStatus: 'RESTRICTED' },
+        details: { fromStatus: previousStatus, toStatus: 'RESTRICTED', appointmentsCancelled: upcoming.length },
       });
-      return res.json({ message: `${user.name}'s account is disabled.`, user: { _id: user._id, accountStatus: 'RESTRICTED' } });
+      // After the account is disabled no new request can reach it, so this list is final.
+      let cancelled = 0;
+      for (const item of upcoming) {
+        try {
+          const moved = await transition(Appointment, item._id, item.status, { status: 'CANCELLED BY ADMIN', cancelReason: reason });
+          if (!moved) continue;
+          await appendAppointmentHistory(moved, 'APPOINTMENT_STATUS_CHANGED', {
+            ...appendActor(req), details: { fromStatus: item.status, toStatus: moved.status, accountDisabled: user._id },
+          });
+          const notice = otherPersonNotice({ disabledRole: user.role, item, reason });
+          const to = user.role === 'STUDENT' ? moved.facultyId : await resolveStudentId(moved);
+          await notify(to, { type: 'APPOINTMENT_UPDATE', ...notice, appointmentId: moved._id });
+          cancelled += 1;
+        } catch (error) {
+          console.error('Disable: cancelling an appointment failed:', error.message);
+        }
+      }
+      const also = upcoming.length ? ` ${cancelled} consultation appointment${cancelled === 1 ? '' : 's'} cancelled; the other person in each was told.` : '';
+      return res.json({ message: `${user.name}'s account is disabled.${also}`, cancelled, user: { _id: user._id, accountStatus: 'RESTRICTED' } });
     }
 
     if (!canEnableAccountStatus(user.accountStatus)) {
