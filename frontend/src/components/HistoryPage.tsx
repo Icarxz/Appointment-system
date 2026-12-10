@@ -40,6 +40,9 @@ interface HistoryEvent {
   actorRole: string;
   occurredAt: string;
   details: Record<string, unknown>;
+  // Wording and grouping come from the backend (utils/eventDescription.js, utils/eventGroups.js).
+  description: string;
+  group: 'ACCOUNT' | 'SCHEDULE' | 'APPOINTMENT' | null;
 }
 
 interface PersonalHistory {
@@ -71,10 +74,6 @@ const API = import.meta.env.VITE_API_URL;
 const FRIENDLY_ERROR = 'Could not load history. Please try again.';
 const ROLE_LABELS: Record<string, string> = { STUDENT: 'Student', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admin' };
 const DEFAULT_SEMESTERS = ['First Semester', 'Second Semester'];
-const ACCOUNT_EVENTS = new Set([
-  'ACCOUNT_ACTIVATED', 'ACCOUNT_PROVISIONED', 'ACCOUNT_ONBOARDED', 'ACCOUNT_DETAILS_CONFIRMED',
-  'ACCOUNT_DISABLED', 'ACCOUNT_ENABLED', 'ROLE_CHANGED', 'POSITION_CHANGED', 'PROFILE_UPDATED', 'SIGN_IN_BLOCKED',
-]);
 
 const displayDate = (date: string) => date || 'Date unavailable';
 const displayTimestamp = (value?: string | null) => value
@@ -95,31 +94,6 @@ const endTime = (start: string, duration: number) => {
 const appointmentPerson = (appointment: Consultation) => appointment.historyRole === 'STUDENT'
   ? (typeof appointment.facultyId === 'object' ? appointment.facultyId?.name : appointment.facultyId)
   : (typeof appointment.studentId === 'object' ? appointment.studentId?.name : appointment.studentName);
-
-function eventText(event: HistoryEvent) {
-  const details = event.details || {};
-  const text = (value: unknown) => typeof value === 'string' ? value : '';
-  switch (event.eventType) {
-    case 'ACCOUNT_ACTIVATED': return 'Account activated or approved.';
-    case 'ACCOUNT_PROVISIONED': return 'Account provisioned.';
-    case 'ACCOUNT_ONBOARDED': return 'Account onboarding completed.';
-    case 'ACCOUNT_DETAILS_CONFIRMED': return 'Account details confirmed.';
-    case 'ACCOUNT_DISABLED': return 'Account disabled.';
-    case 'ACCOUNT_ENABLED': return 'Account enabled.';
-    case 'SIGN_IN_BLOCKED': return 'Sign-in blocked for this account.';
-    case 'ROLE_CHANGED': return `Role changed from ${ROLE_LABELS[text(details.fromRole)] || text(details.fromRole)} to ${ROLE_LABELS[text(details.toRole)] || text(details.toRole)}.`;
-    case 'POSITION_CHANGED': return `Position changed from ${text(details.fromPosition) || 'unspecified'} to ${text(details.toPosition) || 'unspecified'}.`;
-    case 'CLASS_SCHEDULE_ADDED': return 'Class added to the schedule.';
-    case 'CLASS_SCHEDULE_UPDATED': return 'Class schedule updated.';
-    case 'CLASS_SCHEDULE_REMOVED': return 'Class removed from the schedule.';
-    case 'CONSULTATION_HOURS_REPLACED': return 'Consultation hours updated.';
-    case 'ADDED_CONSULTATION_HOURS': return 'Additional consultation hours added.';
-    case 'ADDED_CONSULTATION_HOURS_REMOVED': return 'Additional consultation hours removed.';
-    case 'NOTICE_POSTED': return 'A notice was posted.';
-    case 'NOTICE_CANCELLED': return 'A notice was cancelled.';
-    default: return event.eventType.replace(/_/g, ' ').toLowerCase();
-  }
-}
 
 function HistoryCard({ children }: { children: React.ReactNode }) {
   const bg = useColorModeValue('white', 'gray.800');
@@ -211,13 +185,11 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   const [calendarOpen, setCalendarOpen] = useState(false);
   const ownId = localStorage.getItem('userId') || '';
   const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY', 'CANCELLED BY ADMIN', 'OFFER DECLINED'])].sort();
+  // Status changes are in the Schedule group too; they are left out here and get their own tab later.
   const scheduleEvents = (personalHistory?.events || []).filter((event) =>
-    event.eventType.startsWith('CLASS_SCHEDULE_')
-    || event.eventType.includes('CONSULTATION_HOURS')
-    || event.eventType.startsWith('ADDED_CONSULTATION_HOURS')
-    || event.eventType.startsWith('NOTICE_'),
+    event.group === 'SCHEDULE' && !event.eventType.startsWith('FACULTY_STATUS_'),
   );
-  const accountEvents = (personalHistory?.events || []).filter((event) => ACCOUNT_EVENTS.has(event.eventType));
+  const accountEvents = (personalHistory?.events || []).filter((event) => event.group === 'ACCOUNT');
   const roleChanges = accountEvents.filter((event) => event.eventType === 'ROLE_CHANGED')
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime());
   const roleTimeline = useMemo(() => {
@@ -385,7 +357,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
             {!scheduleEvents.length
               ? <Text color={muted}>No manual schedule changes recorded.</Text>
               : scheduleEvents.map((event) => (
-                <Text key={event._id} fontSize="sm" py={1}>{eventText(event)} · {displayTimestamp(event.occurredAt)}</Text>
+                <Text key={event._id} fontSize="sm" py={1}>{event.description} · {displayTimestamp(event.occurredAt)}</Text>
               ))}
           </HistoryCard>
           <HistoryCard>
@@ -398,7 +370,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
             {!accountEvents.length
               ? <Text color={muted}>No account events recorded.</Text>
               : [...accountEvents].sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()).map((event) => (
-                <Text key={event._id} fontSize="sm" py={1}>{eventText(event)} · {displayTimestamp(event.occurredAt)}</Text>
+                <Text key={event._id} fontSize="sm" py={1}>{event.description} · {displayTimestamp(event.occurredAt)}</Text>
               ))}
           </HistoryCard>
         </VStack>
