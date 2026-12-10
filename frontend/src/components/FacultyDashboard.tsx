@@ -26,6 +26,10 @@ import PageTitle from './PageTitle';
 import type { IconName } from './NavIcon';
 import RequestList from './RequestList';
 import ConfirmAction from './ConfirmAction';
+import CoveredAppointmentsDialog from './CoveredAppointmentsDialog';
+import type { CoveredConfig } from './CoveredAppointmentsDialog';
+import { settledToast } from '../utils/noticeCovered';
+import type { CoverSource, CoveredItem } from '../utils/noticeCovered';
 import ConsultationPrintForm, { printConsultationForm } from './ConsultationPrintForm';
 import type { ConfirmConfig } from './ConfirmAction';
 import { PAGE_PAD, useNavPalette } from '../utils/uiTokens';
@@ -241,6 +245,7 @@ export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canIm
   const [isPosting, setIsPosting] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [confirmCfg, setConfirmCfg] = useState<ConfirmConfig | null>(null); // the "Are you sure?" dialog for save buttons
+  const [coveredCfg, setCoveredCfg] = useState<CoveredConfig | null>(null); // Doc 5 F4: a meeting or leave covers consultation appointments
   const [detailsId, setDetailsId] = useState<string | null>(null); // the request whose View Details panel is open
   // Faculty's own private calendar notes — date-specific (not recurring), e.g. { _id, date: 'YYYY-MM-DD', startTime, endTime, text }
   const [personalEvents, setPersonalEvents] = useState<any[]>([]);
@@ -501,18 +506,32 @@ const saveConsultLogChanges = async (apt: any) => {
     return out;
   })();
 
-  const handleUpdateMyStatus = async () => {
+  // Doc 5 F4: the server answers 409 COVERS_APPOINTMENTS when a meeting or leave covers consultation appointments.
+  // Opens the dialog; the choice is sent back with the ids the faculty member saw. Returns true when it asked.
+  const askCovered = (source: CoverSource, response: Response, data: { code?: string; covered?: CoveredItem[]; defaultReason?: string }, chosen: boolean, resend: (extra: Record<string, unknown>) => void) => {
+    if (response.status !== 409 || data?.code !== 'COVERS_APPOINTMENTS' || !Array.isArray(data.covered)) return false;
+    const items = data.covered;
+    setCoveredCfg({
+      source, items, defaultReason: data.defaultReason || '', changed: chosen,
+      run: (choice, reason) => resend({ covered: choice, coveredIds: items.map(x => x._id), cancelReason: reason }),
+    });
+    return true;
+  };
+
+  const handleUpdateMyStatus = async (extra: Record<string, unknown> = {}) => {
     setIsUpdating(true);
     try {
       const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status-entry`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: myStatus, duration: myDuration, untilTime: myUntil })
+        body: JSON.stringify({ type: myStatus, duration: myDuration, untilTime: myUntil, ...extra })
       });
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
+        if (askCovered('STATUS', response, data, !!extra.covered, handleUpdateMyStatus)) { setIsUpdating(false); return; }
         throw responseError(response, data.error || 'Could not set your status. Please try again.');
       }
-      toast({ title: 'Status set!', status: 'success', duration: 2000 });
+      const done = settledToast('STATUS', data.settled);
+      toast({ ...done, status: 'success', duration: done.description ? 6000 : 2000, isClosable: true });
       setMyStatus(''); setMyDuration(''); setMyUntil('');
       fetchData();
     } catch (error: any) {
@@ -561,25 +580,28 @@ const saveConsultLogChanges = async (apt: any) => {
   const noticeReady = !!nType && !!nStartDate && !!nReason && (nReason !== 'Other' || !!nReasonOther.trim())
     && (nType === 'IN_MEETING' ? !!nStartTime && !!nEndTime : true);
 
-  const handlePostNotice = async () => {
+  const handlePostNotice = async (extra: Record<string, unknown> = {}) => {
     setIsPosting(true);
     try {
       const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notice-entry`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           type: nType, startDate: nStartDate, endDate: nType === 'ON_LEAVE' ? (nEndDate || nStartDate) : undefined,
-          startTime: nStartTime, endTime: nEndTime, reason: nReason, reasonOther: nReasonOther, makeUpInfo: nMakeUp,
+          startTime: nStartTime, endTime: nEndTime, reason: nReason, reasonOther: nReasonOther, makeUpInfo: nMakeUp, ...extra,
         })
       });
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw responseError(response, data.error || 'Could not announce this notice. Please try again.');
+        if (askCovered('NOTICE', response, data, !!extra.covered, handlePostNotice)) { setIsPosting(false); return; }
+        throw responseError(response, data.error || 'Could not post this notice. Please try again.');
       }
-      toast({ title: 'Announced to students!', status: 'success', duration: 2000 });
+      // Doc 5 F4: nothing is sent to students when a notice goes up; they see it on the status card.
+      const done = settledToast('NOTICE', data.settled);
+      toast({ ...done, status: 'success', duration: done.description ? 6000 : 3000, isClosable: true });
       setNType(''); setNStartDate(''); setNEndDate(''); setNStartTime(''); setNEndTime(''); setNReason(''); setNReasonOther(''); setNMakeUp('');
       fetchData();
     } catch (error: any) {
-      toast({ title: 'Could not announce', description: friendlyError(error, 'Could not announce this notice. Please try again.'), status: 'error' });
+      toast({ title: 'Could not post the notice', description: friendlyError(error, 'Could not post this notice. Please try again.'), status: 'error' });
     }
     setIsPosting(false);
   };
@@ -588,10 +610,10 @@ const saveConsultLogChanges = async (apt: any) => {
     try {
       const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status-entry/${id}`, { method: 'DELETE' });
       if (!response.ok) throw responseError(response, 'Could not cancel this notice. Please try again.');
-      toast({ title: 'Announcement cancelled', status: 'success', duration: 2000 });
+      toast({ title: 'Notice cancelled', status: 'success', duration: 2000 });
       fetchData();
     } catch (error: any) {
-      toast({ title: 'Could not cancel the announcement', description: friendlyError(error, 'Could not cancel this notice. Please try again.'), status: 'error' });
+      toast({ title: 'Could not cancel the notice', description: friendlyError(error, 'Could not cancel this notice. Please try again.'), status: 'error' });
     }
   };
 
@@ -1314,18 +1336,18 @@ const saveConsultLogChanges = async (apt: any) => {
                   <ChakraButton colorScheme="blue" isDisabled={!myStatus || !myDuration || (myDuration === 'UNTIL' && !myUntil)} onClick={() => setConfirmCfg({
                     title: 'Set your status?',
                     body: `Students will see you as "${STATUS_LABELS[myStatus] || myStatus}" ${myDuration === 'UNTIL' ? `until ${formatTime(myUntil)}` : myDuration === 'EOD' ? 'for the rest of today' : `for ${durationLabel()}`}. It ends by itself.`,
-                    confirmLabel: 'Set status', run: handleUpdateMyStatus,
+                    confirmLabel: 'Set status', run: () => handleUpdateMyStatus(),
                   })} isLoading={isUpdating} w="100%">Set Status</ChakraButton>
                 </VStack>
               </Box>
 
               
               <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm" flex="1">
-                <Heading size="md" color={textColor} mb={2}>Announce a Meeting or Leave</Heading>
-                <Text fontSize="sm" color={mutedText} mb={5}>Tell students ahead of time when you will be away. Students cannot book consultations during these times. Bookings you already have stay as they are.</Text>
+                <Heading size="md" color={textColor} mb={2}>Post a Meeting or Leave</Heading>
+                <Text fontSize="sm" color={mutedText} mb={5}>Tell students ahead of time when you will be away. Students see it on your status card and cannot request consultation appointments in that time. If it covers consultation appointments you already have, you choose what happens to them before it is posted.</Text>
                 <VStack spacing={4} alignItems="flex-start">
-                  <FormControl><FormLabel color={textColor}>What are you announcing?</FormLabel>
-                    <SearchableSelect maxW="320px" searchable={false} clearable={false} ariaLabel="What are you announcing?" placeholder="Choose one" value={nType}
+                  <FormControl><FormLabel color={textColor}>What are you posting?</FormLabel>
+                    <SearchableSelect maxW="320px" searchable={false} clearable={false} ariaLabel="What are you posting?" placeholder="Choose one" value={nType}
                       onChange={(v: string) => { setNType(v); setNReason(''); setNReasonOther(''); setNStartDate(''); setNEndDate(''); setNStartTime(''); setNEndTime(''); }}
                       options={[{ value: 'IN_MEETING', label: 'Meeting (a few hours)' }, { value: 'ON_LEAVE', label: 'Leave (whole days)' }]} />
                   </FormControl>
@@ -1361,15 +1383,15 @@ const saveConsultLogChanges = async (apt: any) => {
                     </FormControl>
                   )}
                   <ChakraButton colorScheme="blue" variant="outline" w="100%" isDisabled={!noticeReady} isLoading={isPosting} onClick={() => setConfirmCfg({
-                    title: 'Announce this to students?',
-                    body: `${nType === 'IN_MEETING' ? 'Meeting' : 'Leave'}: ${whenText(nType, nStartDate, nEndDate, nStartTime, nEndTime)}. Students cannot book new consultations in this time. Bookings you already have stay as they are.`,
-                    confirmLabel: 'Announce', run: handlePostNotice,
-                  })}>Announce to Students</ChakraButton>
+                    title: 'Post this notice?',
+                    body: `${nType === 'IN_MEETING' ? 'Meeting' : 'Leave'}: ${whenText(nType, nStartDate, nEndDate, nStartTime, nEndTime)}. Students see it on your status card and cannot request new consultation appointments in this time.`,
+                    confirmLabel: 'Post', run: () => handlePostNotice(),
+                  })}>Post Notice</ChakraButton>
 
                   <Box w="100%" pt={2}>
-                    <Heading size="sm" color={textColor} mb={3}>Your announced meetings and leave</Heading>
+                    <Heading size="sm" color={textColor} mb={3}>Your posted meetings and leave</Heading>
                     {myNotices.length === 0 ? (
-                      <Text fontSize="sm" color={mutedText}>Nothing announced yet.</Text>
+                      <Text fontSize="sm" color={mutedText}>Nothing posted yet.</Text>
                     ) : (
                       <VStack spacing={2} alignItems="stretch">
                         {myNotices.map((n: any) => (
@@ -1382,9 +1404,9 @@ const saveConsultLogChanges = async (apt: any) => {
                               <Text fontSize="xs" color={mutedText}>{noticeWhen(n)}</Text>
                             </Box>
                             <ChakraButton size="xs" variant="outline" colorScheme="red" onClick={() => setConfirmCfg({
-                              title: 'Cancel this announcement?',
-                              body: 'Students will be able to book that time again.',
-                              confirmLabel: 'Cancel announcement', run: () => handleCancelNotice(n._id),
+                              title: 'Cancel this notice?',
+                              body: 'Students will be able to request consultation appointments in that time again.',
+                              confirmLabel: 'Cancel notice', run: () => handleCancelNotice(n._id),
                             })}>Cancel</ChakraButton>
                           </Flex>
                         ))}
@@ -1657,6 +1679,7 @@ const saveConsultLogChanges = async (apt: any) => {
         )}
     </Frame>
     <ConfirmAction config={confirmCfg} onClose={() => setConfirmCfg(null)} />
+    <CoveredAppointmentsDialog config={coveredCfg} onClose={() => setCoveredCfg(null)} />
     <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? (embedded ? null : aptId)} onClose={() => { setDetailsId(null); closeApt(); }} />
     </>
   );

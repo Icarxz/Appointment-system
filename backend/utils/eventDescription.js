@@ -83,6 +83,15 @@ function describeEvent(event = {}) {
     }
     case 'APPOINTMENT_CLASS_OVER_PENDING': // Doc 5 F6: a class was saved over this requested time
       return 'A class was saved over this requested time. The student was told; the request is still waiting.';
+    case 'APPOINTMENT_NOTICE_KEPT': { // Doc 5 F4: a meeting or leave covers this time; it was kept and the student told
+      const notice = details.notice || {};
+      const what = notice.source === 'STATUS'
+        ? `The status ${notice.type === 'ON_LEAVE' ? 'On Leave' : 'In a Meeting'} was set over this time.`
+        : `A ${notice.type === 'ON_LEAVE' ? 'leave' : 'meeting'} was posted over this time.`;
+      const kept = String(details.status || '').toUpperCase() === 'PENDING' ? 'The request stays Pending' : 'The consultation appointment stays Approved';
+      const why = details.cannotCancel ? ' (it starts in less than 1 hour, so it could not be cancelled)' : '';
+      return `${what} ${kept}${why}, and the student was told.`;
+    }
     case 'APPOINTMENT_TIME_TAKEN_NOTICE': // Doc 5 F3: another request for an overlapping time was approved
       return "The student was told that another student's request for this time was approved. The request is still waiting.";
     case 'APPOINTMENT_STATUS_CHANGED': {

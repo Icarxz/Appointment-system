@@ -53,6 +53,8 @@ const { isProgram, programOfPosition, effectiveProgram } = require('../utils/pro
 const { isEmploymentType } = require('../utils/employment');
 const { bulkCancelDecision, MAX_BULK } = require('../utils/bulkCancel');
 const { transition, CHANGED_MESSAGE } = require('../utils/statusTransition');
+const { COVERING_TYPES, idsOf, sameIds, whatText, defaultReason } = require('../utils/noticeCoverage');
+const { coveredFor, settleCovered } = require('../utils/noticeAppointments');
 const { appendHistoryEvent, appendAppointmentHistory } = require('../utils/historyEvents');
 const { activationAtForApproval } = require('../utils/activation');
 const { canMarkMissed, missOpensAt, canCorrectMiss, hasStarted, CORRECTION_HOURS, MISS_GRACE_MINUTES } = require('../utils/appointmentTime');
@@ -1816,6 +1818,42 @@ router.get('/appointments/me/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN']
 
 // 13. PUT ROUTE: Save a Notice
 // 13b. Faculty sets their own manual status (used by the My Status card)
+// Doc 5 F4: a meeting or leave (posted ahead, or set now) that covers consultation appointments asks first.
+// Body fields: covered = 'CANCEL' | 'KEEP' (absent: just check), coveredIds = the ids the faculty member saw,
+// cancelReason = the one reason for "… and cancel these N".
+// Returns null when the save may go on, otherwise { status, body } to send back. 409 COVERS_APPOINTMENTS carries the list
+// (also when the list changed since the faculty member saw it); the screen asks and sends the choice.
+async function coveredCheck(req, window, info) {
+  const b = req.body || {};
+  const list = await coveredFor(req.user.userId, window);
+  if (!list.length) return { list, choice: null, reason: '' };
+  const choice = b.covered === 'CANCEL' || b.covered === 'KEEP' ? b.covered : null;
+  if (!choice || !sameIds(b.coveredIds, idsOf(list))) {
+    return {
+      stop: {
+        status: 409,
+        body: {
+          code: 'COVERS_APPOINTMENTS', covered: list, defaultReason: defaultReason(info),
+          error: choice ? 'The list changed since you opened it. Check it again.' : 'This covers consultation appointments. Choose what happens to them.',
+        },
+      },
+    };
+  }
+  const reason = String(b.cancelReason || '').trim().slice(0, 300);
+  if (choice === 'CANCEL' && list.some(x => x.canCancel) && !reason) return { stop: { status: 400, body: { error: 'Please select or enter a reason.' } } };
+  return { list, choice, reason };
+}
+
+async function settleAfterSave(req, check, info, entry) {
+  if (!check.list.length) return null;
+  const me = await User.findById(req.user.userId).select('name').lean();
+  const notice = { source: info.source, type: entry.type, startAt: entry.startAt, endAt: entry.endAt, entryId: entry._id };
+  return settleCovered({
+    list: check.list, choice: check.choice, reason: check.reason, facultyName: me && me.name,
+    what: whatText({ ...info, startAt: entry.startAt, endAt: entry.endAt }), notice, actor: appendActor(req),
+  });
+}
+
 // ---- My Status: manual statuses that always expire ----------------------------------------------
 // Body: { type, duration, untilTime? }  duration = 15 | 30 | 60 | 120 | 'UNTIL' | 'EOD'
 router.post('/status-entry', requireAuth(['FACULTY', 'DEAN']), async (req, res) => {
@@ -1835,6 +1873,10 @@ router.post('/status-entry', requireAuth(['FACULTY', 'DEAN']), async (req, res) 
     }
     const check = validateEntry({ type, startAt: now, endAt: end.endAt }, others, now, { requireReason: false });
     if (!check.ok) return res.status(400).json({ error: check.error });
+    // Doc 5 F4: In a Meeting / On Leave set now asks first when it covers consultation appointments.
+    const info = { source: 'STATUS', type };
+    const covered = COVERING_TYPES.includes(type) ? await coveredCheck(req, { startAt: now, endAt: end.endAt }, info) : { list: [] };
+    if (covered.stop) return res.status(covered.stop.status).json(covered.stop.body);
 
     // End any status that is running now, so there is only ever one.
     if (running.length) await FacultyStatusEntry.updateMany({ _id: { $in: running.map(e => e._id) } }, { $set: { endAt: now } });
@@ -1847,8 +1889,9 @@ router.post('/status-entry', requireAuth(['FACULTY', 'DEAN']), async (req, res) 
       userId: req.user.userId, eventType: 'FACULTY_STATUS_SET', ...appendActor(req),
       details: { status: type, startAt: entry.startAt, endAt: entry.endAt },
     });
+    const settled = await settleAfterSave(req, covered, info, entry);
     await recheckOffers(req.user.userId, appendActor(req)); // a meeting or leave set now may cover an offered time
-    res.status(201).json(entry);
+    res.status(201).json({ ...entry.toObject(), settled });
   } catch (err) {
     res.status(500).json({ error: 'Error setting status' });
   }
@@ -1893,6 +1936,10 @@ router.post('/notice-entry', requireAuth(['FACULTY', 'DEAN']), async (req, res) 
     };
     const check = validateEntry(entry, existing, now);
     if (!check.ok) return res.status(400).json({ error: check.error });
+    // Doc 5 F4: a notice that covers consultation appointments asks first.
+    const info = { source: 'NOTICE', type: entry.type, reason: entry.reason, reasonOther: entry.reasonOther };
+    const covered = await coveredCheck(req, { startAt: w.startAt, endAt: w.endAt }, info);
+    if (covered.stop) return res.status(covered.stop.status).json(covered.stop.body);
 
     const saved = await FacultyStatusEntry.create({
       ...entry, facultyId: req.user.userId, isNotice: true,
@@ -1902,8 +1949,9 @@ router.post('/notice-entry', requireAuth(['FACULTY', 'DEAN']), async (req, res) 
       userId: req.user.userId, eventType: 'NOTICE_POSTED', ...appendActor(req),
       details: { type: saved.type, startAt: saved.startAt, endAt: saved.endAt, reason: saved.reason },
     });
+    const settled = await settleAfterSave(req, covered, info, saved);
     await recheckOffers(req.user.userId, appendActor(req)); // an offered time inside the meeting or leave is withdrawn
-    res.status(201).json(saved);
+    res.status(201).json({ ...saved.toObject(), settled });
   } catch (err) {
     res.status(500).json({ error: 'Error posting notice' });
   }
