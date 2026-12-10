@@ -12,30 +12,12 @@ const StatusHistory = require('../models/StatusHistory');
 const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv } = require('../utils/personalHistory');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
-const { describeEvent } = require('../utils/eventDescription');
+const { ACTIVITY_GROUPS, presentEvent } = require('../utils/eventGroups');
+const { activityPipeline, activityRow } = require('../utils/activityFeed');
 const { formatManilaDateTime, manilaNow } = require('../utils/manilaTime');
 
 const router = express.Router();
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
-const ACTIVITY_GROUPS = {
-  ACCOUNT: [
-    'ACCOUNT_ACTIVATED', 'ACCOUNT_ONBOARDED', 'ACCOUNT_DETAILS_CONFIRMED', 'ACCOUNT_PROVISIONED',
-    'ACCOUNT_DISABLED', 'ACCOUNT_ENABLED', 'ROLE_CHANGED', 'POSITION_CHANGED', 'PROFILE_UPDATED',
-    'SIGN_IN_BLOCKED',
-  ],
-  SCHEDULE: [
-    'SCHEDULE_IMPORT_STAGED', 'SCHEDULE_IMPORT_FAILED', 'SCHEDULE_IMPORT_ACTIVATED',
-    'SCHEDULE_IMPORT_CANCELLED', 'SCHEDULE_IMPORT_ROLLED_BACK', 'CLASS_SCHEDULE_ADDED',
-    'CLASS_SCHEDULE_UPDATED', 'CLASS_SCHEDULE_REMOVED', 'ADDED_CONSULTATION_HOURS',
-    'ADDED_CONSULTATION_HOURS_REMOVED', 'CONSULTATION_HOURS_REPLACED', 'NOTICE_POSTED',
-    'NOTICE_CANCELLED', 'FACULTY_STATUS_SET', 'FACULTY_STATUS_CLEARED',
-  ],
-  APPOINTMENT: [
-    'APPOINTMENT_REQUESTED', 'APPOINTMENT_STATUS_CHANGED', 'CONSULTATION_COMPLETED',
-    'CONSULTATION_LOG_UPDATED', 'APPEAL_SUBMITTED',
-    'APPOINTMENT_TIME_OFFERED', 'APPOINTMENT_OFFER_WITHDRAWN', 'APPOINTMENT_TIME_TAKEN_NOTICE', 'APPOINTMENT_CLASS_OVER_PENDING', // Doc 5
-  ],
-};
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -191,30 +173,17 @@ async function activityFilter(query) {
   return { filter };
 }
 
-function activityRow(event) {
-  const actor = event.actorId && typeof event.actorId === 'object' ? event.actorId : null;
-  const subject = event.userId && typeof event.userId === 'object' ? event.userId : null;
-  return {
-    time: event.occurredAt,
-    actorName: actor ? actor.name : event.actorRole === 'SYSTEM' ? 'System' : 'Unknown',
-    actorRole: event.actorRole || 'SYSTEM',
-    subjectName: subject ? subject.name : 'Unknown',
-    eventType: event.eventType,
-    description: describeEvent(event),
-  };
-}
-
 async function loadActivity(query, pagination) {
   const built = await activityFilter(query);
   if (built.error) return built;
-  const total = await HistoryEvent.countDocuments(built.filter);
-  let eventsQuery = HistoryEvent.find(built.filter)
-    .sort({ occurredAt: -1, _id: -1 })
-    .populate('actorId', 'name')
-    .populate('userId', 'name');
-  if (pagination) eventsQuery = eventsQuery.skip(pagination.skip).limit(pagination.limit);
-  const events = await eventsQuery.lean();
-  return { rows: events.map(activityRow), total };
+  const result = await HistoryEvent.aggregate(activityPipeline(built.filter, pagination)).allowDiskUse(true);
+  const events = pagination ? result[0].rows : result;
+  const total = pagination ? (result[0].total[0] ? result[0].total[0].count : 0) : events.length;
+  await HistoryEvent.populate(events, { path: 'actorId', select: 'name' });
+  const peopleIds = [...new Set(events.flatMap((event) => (event.people || []).map(String)))];
+  const people = await User.find({ _id: { $in: peopleIds } }).select('name').lean();
+  const names = new Map(people.map((person) => [String(person._id), person.name]));
+  return { rows: events.map((event) => activityRow(event, names)), total };
 }
 
 async function loadPersonalHistory(userId) {
@@ -254,7 +223,7 @@ async function loadPersonalHistory(userId) {
   return {
     activatedAt: user.activatedAt,
     appointments: personalAppointments,
-    events,
+    events: events.map(presentEvent),
     statuses,
     schedule: { classes, consultationHours, addedHours, imports },
   };
@@ -365,3 +334,4 @@ router.get('/activity', requireAuth(['ADMIN']), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.loadActivity = loadActivity; // exported so the feed can be checked against a test database

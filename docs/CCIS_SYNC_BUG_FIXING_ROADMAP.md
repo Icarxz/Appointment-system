@@ -372,7 +372,7 @@ Update this section as work is completed. Only mark tasks complete after verific
 | Phase 1 — Authorization and Data Isolation | In progress, early (Nov 21) | Faculty-own-schedule rule added in PR #103, not tested by direct API request. Role-vs-token check in `requireAuth` on branch `admin-edit-role-position`. Full route audit not started. |
 | Phase 2 — Appointments and Consultation | Partly implemented, unverified | PRs #101, #102 merged. Needs the booking-to-log walkthrough and the stale "correct a missed one" wording check. |
 | Phase 3 — Schedules, Import and Status | Largely implemented, unverified | Status rebuild (#81-#89), schedule tabs (#103), importers (#60-#65, #68, #70, #80, #88). Needs the demo-machine test. |
-| Phase 4 — Records and Analytics | Partly implemented, unverified | Analytics redesign (#78), Consultation Log tabs (#94). Reconciliation against source records not done. |
+| Phase 4 — Records and Analytics | Partly implemented, unverified | Analytics redesign (#78), Consultation Log tabs (#94). Reconciliation against source records not done. **History rework** (`docs/history-nav-plan.md`): Phase 0 bug fixes on `history-p0-bugfixes` (Dec 8): implemented, unit tests and a local-database check passed, not browser-tested. Phases 1-4 not started. |
 | Phase 5 — UI/UX and Minor Issues | Ongoing, small items | Wording (#97, #98, #100), dropdowns (#73, #76, #77, #79), student default Program (#95), loading/offline states (#72). |
 | Regression rehearsal | Pending | |
 | Freeze and backup | Pending | Tag `redefense-ok` only after a full tested run. |
@@ -440,6 +440,7 @@ Evidence level: **Vercel** = the Vercel preview build of the PR passed; **tests*
 | #96, #99 | Sign-in *(other session)* | Student / Faculty screens first, then Log in direct to Google | merged |
 | #97, #98, #100 | Wording *(other session)* | "appointment" / "Consultation" wording; Missed by Student / Missed by Faculty | merged |
 | #101 | Appointments *(other session)* | Missed grace period and reasons, Missed by Faculty report, atomic status changes, outcome reminder | merged |
+| branch `history-p0-bugfixes` (Dec 8, not merged) | History | Admin "Schedule" filter now includes schedule-tab, batch-save, alternate-week and carry-over events (one list in `utils/eventGroups.js`); one appointment change = one row in System activity (was one per person) and the count/CSV match; History wording comes only from the backend (`eventText()` deleted); a user can open the details of appointments from an earlier role | `node --test` in backend (484 pass, 0 fail); Admin feed query run against a throwaway local MongoDB; `npm run build`; not browser-tested |
 
 **Merged Nov 21:** #104 `auth-role-choice` and #105 `admin-edit-role-position` (`main` = `833fda8`; fallback = revert those two merge commits). **Not merged (pushed):** `docs-roadmap-rules` (these documents); `test-auth-and-role-edit` (old test combination, now redundant). Superseded, do not merge: `auth-direct-google`. Branches without a PR are not on `main`; list them in the project state file.
 
