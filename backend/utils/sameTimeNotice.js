@@ -1,7 +1,7 @@
 // Doc 5 F3 (owner decision A, Dec 8 2026): when a request is approved, every other Pending request to the same
-// professor that overlaps that time is told right away:
-//   "Another student's request for 2:30 PM on Dec 9 was approved. Your request is still waiting; the professor may
-//    offer you another time or decline it."
+// faculty member that overlaps that time is told right away:
+//   "Another student's request for 2:30 PM on Dec 9 was approved. Your request is still Pending.
+//    The faculty member may offer you another time or reject the request."
 // The request stays Pending, and the existing expiry at its own start time still applies.
 //
 // Who is NOT told:
@@ -30,7 +30,7 @@ const groupKey = (a) => id(a.groupId) || id(a._id);
 /**
  * The other Pending requests to tell about this approval.
  *   approved: the appointment just approved { _id, facultyId, studentId, date, time, duration, groupId }
- *   others:   appointments of the same professor on that date (any status)
+ *   others:   appointments of the same faculty member on that date (any status)
  */
 function requestsToTell(approved, others, nowMs = Date.now()) {
   return others.filter(p =>
@@ -50,7 +50,7 @@ function requestsToTell(approved, others, nowMs = Date.now()) {
 function sameTimeNotice(approved) {
   return {
     title: 'Requested time taken',
-    message: `Another student's request for ${clock(approved.time)} on ${day(approved.date)} was approved. Your request is still waiting; the professor may offer you another time or decline it.`,
+    message: `Another student's request for ${clock(approved.time)} on ${day(approved.date)} was approved. Your request is still Pending. The faculty member may offer you another time or reject the request.`,
   };
 }
 
