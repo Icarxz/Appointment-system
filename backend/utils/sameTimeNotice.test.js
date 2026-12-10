@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { requestsToTell, sameTimeNotice, overlapsTime } = require('./sameTimeNotice');
 
-// The screenshot case (Doc 5 Q5): two students ask Prof. F for Dec 9, 2:30 PM; the first is approved.
+// The screenshot case (Doc 5 Q5): two students ask faculty member F for Dec 9, 2:30 PM; the first is approved.
 const DAY = '2026-12-09';
 const MORNING = Date.parse(`${DAY}T08:00:00+08:00`);
 const base = { facultyId: 'F', date: DAY, duration: 60 };
@@ -14,7 +14,7 @@ test('the screenshot case: the second 2:30 PM request is told, with the owner\'s
   assert.deepStrictEqual(requestsToTell(approved, [approved, christian], MORNING).map(a => a._id), ['c']);
   assert.deepStrictEqual(sameTimeNotice(approved), {
     title: 'Requested time taken',
-    message: "Another student's request for 2:30 PM on Dec 9 was approved. Your request is still waiting; the professor may offer you another time or decline it.",
+    message: "Another student's request for 2:30 PM on Dec 9 was approved. Your request is still Pending. The faculty member may offer you another time or reject the request.",
   });
 });
 
@@ -27,7 +27,7 @@ test('only overlapping times are told; back-to-back is not an overlap', () => {
   assert.strictEqual(overlapsTime({ time: '13:30', duration: 60 }, approved), false);
 });
 
-test('not told: other statuses, another professor or day, the same student, a started request', () => {
+test('not told: other statuses, another faculty member or day, the same student, a started request', () => {
   const rows = [
     pending({ _id: 'r', studentId: 'S2', time: '14:30', status: 'REJECTED' }),
     pending({ _id: 'p', studentId: 'S2', time: '14:30', facultyId: 'OTHER' }),
@@ -52,4 +52,11 @@ test('not told: students joining the same group consultation', () => {
   const approvedJoiner = { ...approved, _id: 'j2', studentId: 'S6', groupId: 'g' };
   const starterPending = pending({ _id: 'g', studentId: 'S1', time: '14:30' });
   assert.deepStrictEqual(requestsToTell(approvedJoiner, [starterPending, joiner, stranger], MORNING).map(a => a._id), ['k']);
+});
+
+test('glossary: the notice says "faculty member" and "reject", never "professor", "Prof." or "decline"', () => {
+  const { title, message } = sameTimeNotice(approved);
+  assert.doesNotMatch(`${title} ${message}`, /professor|prof\.|declin/i);
+  assert.match(message, /faculty member/);
+  assert.match(message, /still Pending/);
 });

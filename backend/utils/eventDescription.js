@@ -1,6 +1,9 @@
+const ROLE_LABELS = { STUDENT: 'Student', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admin' };
+
 function describeEvent(event = {}) {
   const details = event.details || {};
   const from = (value) => String(value || 'unspecified');
+  const role = (value) => ROLE_LABELS[value] || from(value);
   switch (event.eventType) {
     case 'ACCOUNT_PROVISIONED':
       return 'Account provisioned.';
@@ -15,7 +18,7 @@ function describeEvent(event = {}) {
     case 'ACCOUNT_ENABLED':
       return 'Account enabled.';
     case 'ROLE_CHANGED':
-      return `Role changed from ${from(details.fromRole)} to ${from(details.toRole)}.`;
+      return `Role changed from ${role(details.fromRole)} to ${role(details.toRole)}.`;
     case 'POSITION_CHANGED':
       return `Position changed from ${from(details.fromPosition)} to ${from(details.toPosition)}.`;
     case 'SIGN_IN_BLOCKED': {
