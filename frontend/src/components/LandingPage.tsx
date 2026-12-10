@@ -5,6 +5,7 @@ import { isSafeAppLink, linkMatchesRole } from '../utils/deepLink';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import GoogleSignInButton from './GoogleSignInButton';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
+import { LANDING } from '../utils/landingCopy';
 import {
   Box, Flex, Heading, Text, Button, VStack, useToast,
   useColorModeValue,
@@ -74,10 +75,10 @@ function HeroWaves() {
   );
 }
 
-// Flat illustration: code window + booking calendar + chat bubble
+// Flat illustration: code window + consultation calendar + chat bubble
 function HeroArt() {
   return (
-    <svg viewBox="0 0 520 420" role="img" aria-label="Illustration of a consultation appointment calendar and code editor" style={{ width: '100%', height: 'auto' }}>
+    <svg viewBox="0 0 520 420" role="img" aria-label={LANDING.heroArtLabel} style={{ width: '100%', height: 'auto' }}>
       <path d="M62 214C36 124 118 38 232 48C304 54 336 18 416 58C494 98 506 200 474 272C442 344 362 394 272 384C192 376 152 404 100 352C66 320 80 252 62 214Z" fill="#0b4a7e" />
       <path d="M62 214C36 124 118 38 232 48C304 54 336 18 416 58" fill="none" stroke={TEAL} strokeWidth="5" strokeLinecap="round" opacity=".7" />
       <rect x="92" y="96" width="196" height="132" rx="10" fill="#082a4d" />
@@ -114,25 +115,14 @@ function HeroArt() {
   );
 }
 
-const SERVICES = [
-  { icon: CapIcon, title: 'Need Academic Advising?', text: 'Course planning, program requirements, and strategies for academic success.' },
-  { icon: RocketIcon, title: 'Need Capstone & Project Help?', text: 'From capstone proposals to coding issues, get guidance from your faculty.' },
-  { icon: ChatBubbleIcon, title: 'Open Consultation?', text: 'Grades, schedules, or anything else. Set an appointment with the right faculty member.' },
-];
+// The words live in utils/landingCopy.ts (doc 6 glossary); only the icons are chosen here.
+const SERVICE_ICONS = [CapIcon, RocketIcon, ChatBubbleIcon];
+const SERVICES = LANDING.services.map((s, i) => ({ ...s, icon: SERVICE_ICONS[i] }));
 
-const STEPS = [
-  { icon: EmailIcon, title: '1. Sign in', text: 'Sign in with your university Google account. If it is not registered yet, ask the System Administrator.' },
-  { icon: CalendarIcon, title: '2. Choose a faculty member & time', text: 'Pick a faculty member, choose an open time from their schedule, and state the purpose of your meeting.' },
-  { icon: CheckCircleIcon, title: '3. Wait for the answer', text: 'Your request stays pending until the faculty member approves or declines it. You are notified of the answer, and an approved time may differ slightly from the one you asked for.' },
-];
+const STEP_ICONS = [EmailIcon, CalendarIcon, CheckCircleIcon];
+const STEPS = LANDING.steps.map((s, i) => ({ ...s, icon: STEP_ICONS[i] }));
 
-const FAQS = [
-  { q: 'Who can use CCIS Sync?', a: 'Students, faculty, Deans and administrators of the College of Computing and Information Sciences. You sign in with your university Google account, and the System Administrator must have registered you first.' },
-  { q: 'How do I appoint a consultation?', a: 'Log in, choose a faculty member and an available time, then state your purpose of meeting and submit the request. It stays pending until the faculty member approves or declines it, and you are notified of the answer.' },
-  { q: 'Can I cancel an appointment?', a: 'Yes. You can cancel a pending or approved request from your dashboard up to 1 hour before it starts, and you give a reason. The faculty member is notified.' },
-  { q: 'Why is my account still pending?', a: 'Some accounts must be approved or enabled by the System Administrator before they can sign in. If yours is still waiting, contact the administrator, then try signing in again.' },
-  { q: 'What if a faculty member is on leave?', a: 'When a faculty member posts leave or a meeting, those hours are closed to new requests. Appointments that were already approved are not removed automatically: the faculty member cancels them, and the affected students are notified.' },
-];
+const FAQS = LANDING.faqs;
 
 export default function LandingPage() {
   const navigate = useNavigate();
@@ -170,10 +160,10 @@ export default function LandingPage() {
   const assistBg = useColorModeValue('#eaf5fb', 'whiteAlpha.100');
   const assistBorder = useColorModeValue('#9fd0e6', 'whiteAlpha.300');
 
-  // Login / registration modal ("Book" buttons open it)
+  // Log in modal (the "Log in" and "Request a consultation appointment" buttons open it)
   const { isOpen, onOpen, onClose: closeModal } = useDisclosure();
   // Unified authentication. The server decides the real role from the account record.
-  // "Log in" (and the Appoint Consultation buttons) go straight to Google for every provisioned role.
+  // Every button goes straight to Google for every provisioned role.
   const openAuth = (_step: 'login' = 'login') => { onOpen(); };
   const onClose = () => { closeModal(); };
 
@@ -193,7 +183,7 @@ export default function LandingPage() {
     localStorage.setItem('onboardingComplete', data.onboardingComplete === false ? 'false' : 'true');
     localStorage.setItem('credentialConfirmationRequired', String(data.credentialConfirmationRequired === true));
 
-    toast({ title: 'Login Successful', status: 'success', duration: 2000 });
+    toast({ title: LANDING.loggedIn, status: 'success', duration: 2000 });
 
     // Continue to the page a notification link was pointing at (saved by ProtectedRoute before sign-in).
     // One-shot, and only used when it is an allowlisted path on THIS person's own dashboard.
@@ -221,10 +211,10 @@ export default function LandingPage() {
         body: JSON.stringify({ credential, audience })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw responseError(response, data.error || 'Could not sign in. Please try again.');
+      if (!response.ok) throw responseError(response, data.error || LANDING.logInRetry);
       finishLogin(data); // provisioned accounts with saved details review them on My Profile after sign-in
     } catch (error: any) {
-      toast({ title: 'Sign-in failed', description: friendlyError(error, 'Could not sign in. Please try again.'), duration: 9000, isClosable: true, status: 'error', position: 'top' });
+      toast({ title: LANDING.logInFailed, description: friendlyError(error, LANDING.logInRetry), duration: 9000, isClosable: true, status: 'error', position: 'top' });
     }
   };
 
@@ -233,30 +223,28 @@ export default function LandingPage() {
   const authTabs = (
     <VStack p={{ base: 5, sm: 8 }} spacing={4} align="stretch">
       <Text fontSize="sm" color={bodyColor}>
-        Sign in with your school Google account. Students, faculty, Dean and Admin accounts must be created by the System Administrator first.
+        {LANDING.modalIntro}
       </Text>
       <VStack spacing={2}>
         <GoogleSignInButton onCredential={(c) => handleGoogleCredential(c, 'LOGIN')} />
-        <Text fontSize="xs" color={bodyColor}>Use your @antiquespride.edu.ph account</Text>
+        <Text fontSize="xs" color={bodyColor}>{LANDING.modalDomain}</Text>
       </VStack>
       <HStack align="flex-start" spacing={3} p={4} borderRadius="lg" borderWidth="1px" borderColor={assistBorder} bg={assistBg} role="note">
         <InfoOutlineIcon mt="3px" color={TEAL} flexShrink={0} />
         <Box>
-          <Text fontWeight="800" fontSize="sm" color={headingColor}>Faculty Account Assistance</Text>
-          <Text fontSize="sm" color={bodyColor}>
-            Please Contact the System Administrator To Create Your Account or Assist Your Log In Credentials.
-          </Text>
+          <Text fontWeight="800" fontSize="sm" color={headingColor}>{LANDING.helpTitle}</Text>
+          <Text fontSize="sm" color={bodyColor}>{LANDING.helpText}</Text>
         </Box>
       </HStack>
     </VStack>
   );
 
   const NAV_LINKS = [
-    { label: 'Home', id: 'home' },
-    { label: 'Services', id: 'services' },
-    { label: 'How it Works', id: 'how' },
-    { label: 'FAQ', id: 'faq' },
-    { label: 'Contact', id: 'contact' },
+    { label: LANDING.nav.home, id: 'home' },
+    { label: LANDING.nav.services, id: 'services' },
+    { label: LANDING.nav.howTo, id: 'how' },
+    { label: LANDING.nav.faq, id: 'faq' },
+    { label: LANDING.nav.contact, id: 'contact' },
   ];
 
   const authButtons = (
@@ -267,7 +255,7 @@ export default function LandingPage() {
         _hover={{ bg: outlineHoverBg }} _active={{ bg: outlineHoverBg }}
         onClick={() => openAuth('login')}
       >
-        Log in
+        {LANDING.logIn}
       </Button>
     </HStack>
   );
@@ -311,18 +299,20 @@ export default function LandingPage() {
             <Box flex="1" textAlign={{ base: 'center', md: 'left' }}>
               <Heading as="h1" fontSize={{ base: '3xl', md: '4xl', lg: '5xl' }} fontWeight="800" lineHeight="1.15"
                 textTransform="uppercase" letterSpacing="-0.01em" color={headingColor} mb={5}>
-                Unlock your tech potential. Schedule your consultation today.
+                {LANDING.heroTitle}
               </Heading>
               <Text fontSize={{ base: 'md', md: 'lg' }} color={bodyColor} mb={8} maxW="lg" mx={{ base: 'auto', md: 0 }}>
-                Streamline your academic schedule. Appoint consultations with CCIS faculty without the wait.
+                {LANDING.heroText}
               </Text>
+              {/* Sentence case and allowed to wrap: the full name of the action never runs off a phone screen. */}
               <Button
-                size="lg" px={10} bg={ORANGE} color="white" borderRadius="full" fontWeight="800" letterSpacing="0.06em"
+                size="lg" px={10} bg={ORANGE} color="white" borderRadius="full" fontWeight="800"
+                whiteSpace="normal" h="auto" minH={12} py={3} maxW="100%" textAlign="center"
                 boxShadow="0 8px 20px rgba(240,138,60,0.45)" rightIcon={<CalendarIcon />}
                 _hover={{ bg: ORANGE_HOVER, transform: 'translateY(-2px)' }} _active={{ bg: ORANGE_HOVER }}
                 onClick={() => openAuth()}
               >
-                APPOINT CONSULTATION
+                {LANDING.cta}
               </Button>
             </Box>
             <Box flex="1" w="100%" maxW={{ base: '420px', md: '540px' }}>
@@ -336,7 +326,7 @@ export default function LandingPage() {
       <Box id="services" py={{ base: 14, md: 20 }} scrollMarginTop="72px">
         <Container maxW="5xl">
           <Heading textAlign="center" fontSize={{ base: 'xl', md: '2xl' }} fontWeight="800" letterSpacing="0.08em" textTransform="uppercase" color={headingColor} mb={10}>
-            Our Service
+            {LANDING.servicesTitle}
           </Heading>
           <SimpleGrid columns={{ base: 1, md: 3 }} spacing={6}>
             {SERVICES.map((s) => (
@@ -346,19 +336,20 @@ export default function LandingPage() {
                 <Icon as={s.icon} boxSize={12} color="white" />
                 <Heading as="h3" fontSize="md" fontWeight="800" letterSpacing="0.06em" textTransform="uppercase">{s.title}</Heading>
                 <Text fontSize="sm" color="whiteAlpha.900" flex="1">{s.text}</Text>
-                <Button size="sm" px={8} mt={2} bg="white" color={NAVY} borderRadius="full" fontWeight="800"
-                  _hover={{ bg: 'blue.50' }} onClick={() => openAuth()}>APPOINT CONSULTATION</Button>
+                <Button size="sm" px={6} mt={2} bg="white" color={NAVY} borderRadius="full" fontWeight="800"
+                  whiteSpace="normal" h="auto" minH={8} py={2} maxW="100%" textAlign="center"
+                  _hover={{ bg: 'blue.50' }} onClick={() => openAuth()}>{LANDING.cta}</Button>
               </VStack>
             ))}
           </SimpleGrid>
         </Container>
       </Box>
 
-      {/* ================= HOW IT WORKS ================= */}
+      {/* ================= HOW TO REQUEST (was "How it Works") ================= */}
       <Box id="how" bg={NAVY} py={{ base: 14, md: 20 }} scrollMarginTop="72px">
         <Container maxW="5xl">
           <Heading textAlign="center" fontSize={{ base: 'xl', md: '2xl' }} fontWeight="800" letterSpacing="0.08em" textTransform="uppercase" color="white" mb={12}>
-            How it Works
+            {LANDING.howToTitle}
           </Heading>
           <Flex direction={{ base: 'column', md: 'row' }} align={{ base: 'center', md: 'flex-start' }} justify="center" gap={{ base: 8, md: 2 }}>
             {STEPS.map((s, i) => (
@@ -385,7 +376,7 @@ export default function LandingPage() {
       <Box id="faq" py={{ base: 14, md: 20 }} scrollMarginTop="72px">
         <Container maxW="3xl">
           <Heading textAlign="center" fontSize={{ base: 'xl', md: '2xl' }} fontWeight="800" letterSpacing="0.08em" textTransform="uppercase" color={headingColor} mb={10}>
-            Frequently Asked Questions
+            {LANDING.faqTitle}
           </Heading>
           <Accordion allowToggle>
             {FAQS.map((f) => (
@@ -404,18 +395,13 @@ export default function LandingPage() {
       {/* ================= ABOUT US (placeholder copy, design only) ================= */}
       <Box py={{ base: 14, md: 20 }} bg={altBg} borderTopWidth="1px" borderColor={borderColor}>
         <Container maxW="6xl">
-          <Heading textAlign="center" fontSize={{ base: 'xl', md: '2xl' }} fontWeight="800" letterSpacing="0.08em" textTransform="uppercase" color={headingColor} mb={4}>About Us</Heading>
+          <Heading textAlign="center" fontSize={{ base: 'xl', md: '2xl' }} fontWeight="800" letterSpacing="0.08em" textTransform="uppercase" color={headingColor} mb={4}>{LANDING.aboutTitle}</Heading>
           <Text fontSize="md" color={bodyColor} textAlign="center" maxW="3xl" mx="auto" mb={12}>
             {/* TODO: replace with your real About Us copy */}
-            CCIS Sync is a scheduling platform built by students, for students — designed to make
-            making faculty consultation appointments simple, fast, and transparent for the whole college.
+            {LANDING.aboutText}
           </Text>
           <SimpleGrid columns={{ base: 1, md: 3 }} spacing={10}>
-            {[
-              { t: 'Our Mission', d: 'To remove the friction between students and faculty when scheduling academic consultations.' },
-              { t: 'Our Team', d: 'Built by "Alpha Drive," a student development team from the College of Computing and Information Sciences.' },
-              { t: 'Our Values', d: "Reliability, accessibility, and respect for everyone's time." },
-            ].map((x) => (
+            {LANDING.about.map((x) => (
               <VStack key={x.t} spacing={3} textAlign="center">
                 <Heading size="md" color={headingColor}>{x.t}</Heading>
                 {/* TODO: replace placeholder */}
@@ -457,7 +443,7 @@ export default function LandingPage() {
             </Box>
 
             <VStack align={{ base: 'flex-start', md: 'center' }} spacing={3}>
-              <Text fontWeight="800" color={headingColor} fontSize="sm" textTransform="uppercase" letterSpacing="0.06em">Ready to talk to a consultant?</Text>
+              <Text fontWeight="800" color={headingColor} fontSize="sm" textTransform="uppercase" letterSpacing="0.06em">{LANDING.footerPrompt}</Text>
               {authButtons}
             </VStack>
           </Stack>
@@ -479,13 +465,13 @@ export default function LandingPage() {
               fontWeight="700" textAlign="center" color={TEAL}
               borderBottomWidth="3px" borderBottomColor={TEAL} mb="-1px"
             >
-              Log in
+              {LANDING.logIn}
             </Box>
             <Box w={12} flexShrink={0} />
           </Flex>
           <ModalHeader display="flex" alignItems="center" gap={3} pr={12} color={headingColor}>
             <LogoMark size={28} color={NAVY} />
-            <Text fontWeight="800" letterSpacing="0.04em">Welcome back to CCIS Sync</Text>
+            <Text fontWeight="800" letterSpacing="0.04em">{LANDING.modalTitle}</Text>
           </ModalHeader>
           <ModalCloseButton top={3} />
           <ModalBody p={0}>
