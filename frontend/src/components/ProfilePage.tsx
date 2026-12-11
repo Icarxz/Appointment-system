@@ -186,14 +186,14 @@ export default function ProfilePage() {
         body: JSON.stringify({ privacyAccepted }),
       });
       const d = await r.json();
-      if (!r.ok) throw responseError(r, d.error || 'Could not confirm your credentials. Please try again.');
+      if (!r.ok) throw responseError(r, d.error || 'Could not confirm your account details. Please try again.');
       localStorage.setItem('onboardingComplete', 'true');
       localStorage.setItem('credentialConfirmationRequired', 'false');
       localStorage.setItem('programPosition', d.profile.programPosition || '');
-      toast({ title: 'Credentials confirmed', description: 'Your account details are now locked.', status: 'success' });
+      toast({ title: 'Account details confirmed', description: 'They are now locked.', status: 'success' });
       window.location.reload();
     } catch (e: any) {
-      toast({ title: 'Could not confirm credentials', description: friendlyError(e, 'Could not confirm your credentials. Please try again.'), status: 'error' });
+      toast({ title: 'Could not confirm your account details', description: friendlyError(e, 'Could not confirm your account details. Please try again.'), status: 'error' });
     } finally {
       setConfirming(false);
     }
@@ -209,7 +209,7 @@ export default function ProfilePage() {
           <Box>
             <Heading size="md" color={text} mb={1}>{p.name}</Heading>
             <Badge colorScheme={credentialReviewRequired ? 'orange' : p.profileComplete ? 'green' : 'orange'}>
-              {credentialReviewRequired ? 'Confirm your credentials' : p.profileComplete ? 'Profile complete' : 'Profile incomplete'}
+              {credentialReviewRequired ? 'Confirm details' : p.profileComplete ? 'Profile complete' : 'Profile incomplete'}
             </Badge>
           </Box>
         </HStack>
@@ -219,7 +219,7 @@ export default function ProfilePage() {
       {credentialReviewRequired && !editing && (
         <Box mb={5} p={4} borderRadius="md" bg="blue.50" borderWidth="1px" borderColor="blue.300" color="blue.900">
           <Text fontSize="sm" mb={3}>
-            Review your account details. You can edit them before confirming; email and role can only be changed by an Admin. After confirmation, your account details are locked. Contact the administrator if you need a correction later.
+            Review your account details. You can edit them before confirming; email and role can only be changed by the System Administrator. After you confirm, your account details are locked. Contact the System Administrator if you need a correction later.
           </Text>
           <Checkbox
             display="flex"
@@ -242,7 +242,7 @@ export default function ProfilePage() {
         <Box mb={5} p={4} borderRadius="md" bg="orange.50" borderWidth="1px" borderColor="orange.300" color="orange.900">
           <Text fontSize="sm" mb={3}>
             {isStudent
-              ? 'Complete your profile details and ID verification to unlock consultation requests.'
+              ? 'Complete your profile details and School ID so you can request consultation appointments.'
               : 'Complete your profile details to finish setting up your account.'}
           </Text>
           <Button size="sm" colorScheme="orange" onClick={() => setFormOpen(true)}>Complete profile</Button>
@@ -266,7 +266,7 @@ export default function ProfilePage() {
               ? 'Administrator account details are managed by the System Administrator.'
               : credentialFieldsLocked
               ? 'Your account details are confirmed and locked. You can still update your profile photo.'
-              : `You can edit your photo, name, gender${isStudent ? '' : ', program and employment type'} and ID. Your email and role can only be changed by the administrator.`}
+              : `You can edit your photo, name, gender${isStudent ? '' : ', program and employment type'} and ID. Your email and role can only be changed by the System Administrator.`}
           </Text>
         </>
       ) : (

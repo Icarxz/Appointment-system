@@ -15,6 +15,7 @@ import {
   professorKey, sortPendingFirst, studentKey,
 } from '../utils/requestList';
 import type { Filters, ListItem, NextAction } from '../utils/requestList';
+import { TERMS } from '../utils/terms';
 
 // The request list of the student ("My Requests") and of the faculty member ("Appointment Requests"): filters (person,
 // reason, status, what I can do next), newest first, grouped under the date, 10 per page. Every row has the same
@@ -96,7 +97,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
     const actions = actionsOf(apt);
     const cancelClosed = !isAdmin && (apt.status === 'PENDING' || apt.status === 'APPROVED') && !actions.includes('CAN_CANCEL') && !hasStarted(apt.date, apt.time) && !(apt.status === 'PENDING' && !isStudent);
     const menuItems: { key: string; label: string; danger?: boolean; run: () => void }[] = [];
-    if (actions.includes('CAN_CANCEL') && onCancel) menuItems.push({ key: 'cancel', label: apt.status === 'PENDING' ? 'Cancel Request' : 'Cancel Appointment', danger: true, run: () => onCancel(apt) });
+    if (actions.includes('CAN_CANCEL') && onCancel) menuItems.push({ key: 'cancel', label: apt.status === 'PENDING' ? 'Cancel Request' : 'Cancel Consultation Appointment', danger: true, run: () => onCancel(apt) });
     if (actions.includes('HAS_ACCOMPLISHMENT') && onViewAccomplishment) menuItems.push({ key: 'acc', label: 'View Accomplishment', run: () => onViewAccomplishment(apt) });
     if (actions.includes('CAN_REPORT_FACULTY_MISSED') && onReportFacultyMissed) menuItems.push({ key: 'facultymissed', label: 'Report Missed by Faculty', run: () => onReportFacultyMissed(apt) });
     if (actions.includes('CAN_MARK_NO_SHOW') && onNoShow) menuItems.push({ key: 'noshow', label: 'Mark Missed by Student', run: () => onNoShow(apt) });
@@ -122,7 +123,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
             </>
           ))}
           {isStudent || isAdmin
-            ? field(isAdmin ? 'Professor' : 'Professor Name', <Text fontSize="sm" color={C.text} overflowWrap="anywhere">{apt.facultyId ? apt.facultyId.name : 'Unknown'}</Text>)
+            ? field(TERMS.facultyLabel, <Text fontSize="sm" color={C.text} overflowWrap="anywhere">{apt.facultyId ? apt.facultyId.name : 'Unknown'}</Text>)
             : field('Student', (
               <>
                 <Text fontSize="sm" color={C.text} overflowWrap="anywhere">{apt.studentName}</Text>
@@ -134,7 +135,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
             <Box>
               <Badge colorScheme={statusColor(apt.status)} px={2} py={1} borderRadius="md">{statusLabel(apt.status)}</Badge>
               {cancelClosed && <Text fontSize="xs" color={C.textMid} mt={1}>Cancellation closed (less than {CANCEL_CUTOFF_HOURS} hour before).</Text>}
-              {role === 'FACULTY' && canCorrectMissNow(apt) && <Text fontSize="xs" color={C.textMid} mt={1}>If it did take place, open the Consultation Log (Pending consultations) within 24 hours of the miss to correct it.</Text>}
+              {role === 'FACULTY' && canCorrectMissNow(apt) && <Text fontSize="xs" color={C.textMid} mt={1}>If it did take place, complete it in your Consultation Log within 24 hours of the mark to correct it.</Text>}
               {!isAdmin && reasonLine(apt, role) && <Text fontSize="xs" color={C.textMid} mt={1}>{reasonLine(apt, role)}</Text>}
               {!isAdmin && <AppealControls apt={apt} role={role as 'STUDENT' | 'FACULTY'} onChanged={onChanged} />}
             </Box>
@@ -163,9 +164,9 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
     <Box>
       <Flex gap={3} wrap="wrap" align="flex-end" mb={5}>
         <Grid flex="1" minW="240px" gap={3} templateColumns={{ base: 'repeat(2, minmax(0, 1fr))', lg: `repeat(${Math.min(filterCount, 4)}, minmax(0, 1fr))`, '2xl': `repeat(${filterCount}, minmax(0, 1fr))` }}>
-          {filterBox(isStudent || isAdmin ? 'Professor' : 'Student', (
+          {filterBox(isStudent || isAdmin ? TERMS.facultyLabel : 'Student', (
             <SearchableSelect value={filters.professor} onChange={value => set({ professor: value })}
-              placeholder={isStudent || isAdmin ? 'All Professors' : 'All Students'}
+              placeholder={isStudent || isAdmin ? 'All Faculty Members' : 'All Students'}
               options={Array.from(people.entries()).sort((a, b) => a[1].localeCompare(b[1])).map(([key, name]) => ({ value: key, label: name }))} />
           ))}
           {filterBox(purposeLabel, (
@@ -192,7 +193,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
           isDisabled={!filtering} onClick={() => { setFilters(NO_FILTERS); setGender(''); setSortDir('desc'); }} />
       </Flex>
 
-      {requests.length === 0 && <Text textAlign="center" py={10} color={C.textMid}>{isStudent ? 'You have no appointment requests.' : isAdmin ? 'No appointments yet.' : 'No appointments requested.'}</Text>}
+      {requests.length === 0 && <Text textAlign="center" py={10} color={C.textMid}>{isStudent ? 'You have no requests yet.' : isAdmin ? 'No consultation appointments yet.' : 'No requests yet.'}</Text>}
       {requests.length > 0 && shown.length === 0 && (
         <Text textAlign="center" py={10} color={C.textMid}>No requests match these filters.</Text>
       )}

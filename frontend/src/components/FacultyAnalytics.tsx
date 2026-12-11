@@ -69,7 +69,7 @@ export default function FacultyAnalytics() {
       {/* The tiles sit in a row across the top; the charts below get the full page width. Completion rate is the last tile. */}
       <Grid templateColumns="minmax(0, 1fr)" gap={4} alignItems="start">
       <SimpleGrid columns={{ base: 2, md: 3, xl: 7 }} spacing={3}>
-        <KpiTile dense label="Requests" icon={<CheckCircleIcon />} value={k.requests.total} sub={trend(k.requests)} accent="#2563eb" hint="Requests you reviewed or that happened. Requests still waiting for your answer are not counted."
+        <KpiTile dense label="Requests" icon={<CheckCircleIcon />} value={k.requests.total} sub={trend(k.requests)} accent="#2563eb" hint="All requests sent to you, except those still waiting for your answer."
           onClick={() => open('Requests', data.drilldown.requests)} />
         <KpiTile dense label="Pending" icon={<TimeIcon />} value={o.pending} sub="waiting for your answer" accent="#0891b2" hint="Requests you have not answered yet. They are not included in Requests, Completed or any rate." />
         <KpiTile dense label="Completed" icon={<CheckCircleIcon />} value={k.completed.total} sub={trend(k.completed)} accent="#16a34a" onClick={() => open('Completed consultations', data.drilldown.completed)} />
@@ -77,7 +77,7 @@ export default function FacultyAnalytics() {
           hint="Missed rate = missed ÷ (completed + missed). Reasons given do not reduce this number." onClick={() => open('Missed consultations', data.drilldown.missed, ['Missed by students', 'Missed by me'])} />
         <KpiTile dense label="Cancelled" icon={<CloseIcon boxSize={3} />} value={k.cancelled.student + k.cancelled.faculty} sub={`${k.cancelled.student} students · ${k.cancelled.faculty} faculty`} accent="#64748b"
           onClick={() => open('Cancelled consultations', data.drilldown.cancelled, ['Cancelled by students', 'Cancelled by me'])} />
-        <KpiTile dense label="Approved" icon={<CheckIcon />} value={k.approved.total} sub={`${k.approved.last4} in last 4 wks · ${o.declined} declined`} accent="#0891b2" hint="Requests you approved. Approval rate = approved ÷ (approved + declined). Requests that expired unanswered are shown separately and do not lower it."
+        <KpiTile dense label="Approved" icon={<CheckIcon />} value={k.approved.total} sub={`${k.approved.last4} in last 4 wks · ${o.declined} rejected`} accent="#0891b2" hint="Requests you approved. Approval rate = approved ÷ (approved + rejected). Requests that expired unanswered are shown separately and do not lower it."
           onClick={() => open('Approved requests', data.drilldown.approved)} />
         <KpiTile dense label="Completion rate" icon={<TimeIcon />} value={pctText(k.completionRate)} sub="completed ÷ finished" accent="#8b5cf6" hint="Of the consultations that were supposed to happen, how many were completed." />
       </SimpleGrid>
@@ -93,23 +93,23 @@ export default function FacultyAnalytics() {
       </SimpleGrid>
 
       <SimpleGrid columns={{ base: 1, lg: 2 }} spacing={4} alignItems="stretch">
-        <ChartCard title="What happened to requests" hint={`All ${o.requests} requests you answered or that happened. ${o.pending} pending are not included. Who missed or cancelled is on the Missed and Cancelled tiles.`}>
+        <ChartCard title="What happened to requests" hint={`Your ${o.requests} requests. The ${o.pending} still pending are not included. Who missed or cancelled is on the Missed and Cancelled tiles.`}>
           <PieChart segments={[
             { label: 'Completed', value: o.completed, color: OUTCOME_COLORS.completed },
             { label: 'Missed', value: o.studentNoShows + o.missedByFaculty, color: OUTCOME_COLORS.missedStudent },
             { label: 'Cancelled', value: o.cancelledByStudent + o.cancelledByFaculty, color: OUTCOME_COLORS.cancelledFaculty },
-            { label: 'Declined by me', value: o.declined, color: OUTCOME_COLORS.declined },
+            { label: 'Rejected by me', value: o.declined, color: OUTCOME_COLORS.declined },
             { label: 'Expired (no response)', value: o.expired, color: OUTCOME_COLORS.expired },
             { label: 'Upcoming', value: o.upcoming, color: OUTCOME_COLORS.upcoming },
             ...(o.other > 0 ? [{ label: 'Other / older status', value: o.other, color: OUTCOME_COLORS.other }] : []),
           ]} />
         </ChartCard>
-        <ChartCard title="Students by year level and program" hint="Different students who asked you for a consultation.">
+        <ChartCard title="Students by year level and program" hint="Different students who requested a consultation appointment with you.">
           <CohortTable rows={s.cohorts} emptyText="No students yet." note="Counts each student once, even if they requested several times. Pending requests are not counted." />
         </ChartCard>
       </SimpleGrid>
 
-      <ChartCard title="Why students come" hint={`${s.purposes.total} requests, top reasons.`}>
+      <ChartCard title="Why students request consultations" hint={`${s.purposes.total} requests, top reasons.`}>
         <HBarChart color="#0891b2" items={s.purposes.items.map(p => ({ label: p.label, value: p.count, note: `${p.percent}%` }))} emptyText="No requests yet." />
       </ChartCard>
 

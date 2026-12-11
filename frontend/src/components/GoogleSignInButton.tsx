@@ -39,7 +39,7 @@ export default function GoogleSignInButton({ onCredential, text = 'signin_with' 
   }, [clientId, text]);
 
   if (!clientId) {
-    return <Box fontSize="sm" color="red.500">Google sign-in is not configured (missing VITE_GOOGLE_CLIENT_ID).</Box>;
+    return <Box fontSize="sm" color="red.500">Google log in is not set up (missing VITE_GOOGLE_CLIENT_ID).</Box>;
   }
   return <Box ref={holder} display="flex" justifyContent="center" minH="44px" />;
 }

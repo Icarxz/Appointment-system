@@ -281,7 +281,7 @@ export default function AdminDashboard() {
     try {
       const extension = bulkFile.name.toLowerCase();
       if (!extension.endsWith('.xlsx') && !extension.endsWith('.csv')) throw new Error('Only .xlsx and .csv files are accepted.');
-      if (bulkFile.size > 2 * 1024 * 1024) throw new Error('The file exceeds the 2 MB limit.');
+      if (bulkFile.size > 2 * 1024 * 1024) throw new Error('The file is larger than 2 MB.');
       const form = new FormData();
       form.append('file', bulkFile);
       const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/bulk/preview?template=${bulkTemplateKind}`, {
@@ -320,11 +320,11 @@ export default function AdminDashboard() {
         body: form,
       });
       const data = await response.json();
-      if (!response.ok) throw responseError(response, data.error || 'Could not validate the edited rows. Please try again.');
+      if (!response.ok) throw responseError(response, data.error || 'Could not check the edited rows. Please try again.');
       setBulkPreview(data);
       setBulkNeedsValidation(false);
     } catch (error: any) {
-      toast({ title: 'Revalidation failed', description: friendlyError(error, 'Could not validate the edited rows. Please try again.'), status: 'error' });
+      toast({ title: 'Could not check the rows', description: friendlyError(error, 'Could not check the edited rows. Please try again.'), status: 'error' });
     } finally {
       setBulkBusy(false);
     }
@@ -576,7 +576,7 @@ export default function AdminDashboard() {
       nav={[
         { key: 'appointments', section: 'Operations', icon: 'inbox', label: 'Appointments', badge: appointments.filter(a => a.status === 'PENDING').length, active: activePage === 'appointments', onClick: () => leaveEditorOk() && setActivePage('appointments') },
         { key: 'home', section: 'Operations', icon: 'grid', label: 'Class Schedules', active: activePage === 'home', onClick: () => leaveEditorOk() && setActivePage('home') },
-        { key: 'provision', section: 'People', icon: 'userPlus', label: 'Provision Account', active: activePage === 'provision', onClick: () => leaveEditorOk() && setActivePage('provision') },
+        { key: 'provision', section: 'People', icon: 'userPlus', label: 'Create Account', active: activePage === 'provision', onClick: () => leaveEditorOk() && setActivePage('provision') },
         { key: 'faculty', section: 'People', icon: 'users', label: `Faculty (${allUsers.filter(u => u.role === 'FACULTY' && !isAccountDisabled(u)).length})`, active: activePage === 'users' && userTab === 'faculty', onClick: () => { if (!leaveEditorOk()) return; setUserTab('faculty'); setActivePage('users'); } },
         { key: 'students', section: 'People', icon: 'graduation', label: `Students (${allUsers.filter(u => u.role === 'STUDENT' && !isAccountDisabled(u)).length})`, active: activePage === 'users' && userTab === 'students', onClick: () => { if (!leaveEditorOk()) return; setUserTab('students'); setActivePage('users'); } },
         { key: 'disabled', section: 'People', icon: 'users', label: `Disabled (${disabledAccounts.length})`, active: activePage === 'users' && userTab === 'disabled', onClick: () => { if (!leaveEditorOk()) return; setUserTab('disabled'); setActivePage('users'); } },
@@ -591,9 +591,9 @@ export default function AdminDashboard() {
         {/* The analytics page has no title (the menu already says where you are), like the faculty analytics. */}
         {activePage !== 'analytics' && <PageTitle>
           {activePage === 'home' && "Class Schedules"}
-          {activePage === 'provision' && "Provision Account"}
+          {activePage === 'provision' && "Create Account"}
           {activePage === 'users' && (userTab === 'faculty' ? "Faculty Management" : userTab === 'students' ? "Student Management" : "Disabled Accounts")}
-          {activePage === 'appointments' && "Appointments"}
+          {activePage === 'appointments' && "Consultation Appointments"}
           {activePage === 'records' && "Consultation Records"}
           {activePage === 'history' && "History"}
           {activePage === 'profile' && "My Profile"}
@@ -618,23 +618,23 @@ export default function AdminDashboard() {
         {activePage === 'home' && (
           <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
             <FormControl maxW="360px" mb={5}>
-              <FormLabel color={textColor}>Instructor</FormLabel>
-              <SearchableSelect placeholder="Choose instructor..." value={selectedFacultyId} onChange={(v: string) => { if (v !== selectedFacultyId && leaveEditorOk()) setSelectedFacultyId(v); }} maxW="360px"
+              <FormLabel color={textColor}>Faculty Member</FormLabel>
+              <SearchableSelect placeholder="Choose faculty member..." value={selectedFacultyId} onChange={(v: string) => { if (v !== selectedFacultyId && leaveEditorOk()) setSelectedFacultyId(v); }} maxW="360px"
                 options={facultyList.map(f => ({ value: f._id, label: f.name }))} />
             </FormControl>
             <HStack mb={3} justify="flex-end">
-              <ChakraButton size="sm" colorScheme="blue" onClick={() => importActions.begin('bulk', 'admin', '', '', { facultyList, callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload several faculty schedule PDFs at once. Each file name picks the faculty; you review and confirm each one.">Bulk Import PDFs</ChakraButton>
+              <ChakraButton size="sm" colorScheme="blue" onClick={() => importActions.begin('bulk', 'admin', '', '', { facultyList, callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload several schedule PDFs at once. The file name picks the faculty member. Nothing is saved until you confirm.">Import Several PDFs</ChakraButton>
             </HStack>
             {selectedFacultyId && (
               <HStack mb={3} justify="flex-end">
-                <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'admin', selectedFacultyId, facultyList.find(f => f._id === selectedFacultyId)?.name || '', { callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload a scanned Faculty Load PDF, review it, then confirm to replace the class schedule.">Import Schedule PDF</ChakraButton>
+                <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'admin', selectedFacultyId, facultyList.find(f => f._id === selectedFacultyId)?.name || '', { callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload a scanned Faculty Individual Load PDF, check it, then confirm. It replaces the classes and consultation hours in that schedule.">Import Schedule PDF</ChakraButton>
               </HStack>
             )}
             {selectedFacultyId
               ? <ScheduleEditor asAdmin key={`${selectedFacultyId}-${gridKey}`} facultyId={selectedFacultyId}
                   facultyName={facultyList.find(f => f._id === selectedFacultyId)?.name || ''}
                   role={facultyList.find(f => f._id === selectedFacultyId)?.role === 'DEAN' ? 'DEAN' : 'FACULTY'} onDirtyChange={setEditorDirty} />
-              : <Text color={mutedText}>Choose an instructor to see and edit their schedules.</Text>}
+              : <Text color={mutedText}>Choose a faculty member to see and edit their schedules.</Text>}
           </Box>
         )}
 
@@ -642,7 +642,7 @@ export default function AdminDashboard() {
           <Tabs variant="soft-rounded" size="sm" colorScheme="blue">
             <TabList mb={4}>
               <Tab>Single Account</Tab>
-              <Tab>Bulk Accounts</Tab>
+              <Tab>Several Accounts</Tab>
             </TabList>
             <TabPanels>
               <TabPanel px={0} pt={0}>
@@ -653,7 +653,7 @@ export default function AdminDashboard() {
                 <form onSubmit={handleAddFaculty}>
                   <VStack spacing={4} align="stretch">
                     <FormControl isRequired>
-                      <FormLabel color={textColor}>Full Name</FormLabel>
+                      <FormLabel color={textColor}>Full name</FormLabel>
                       <Input
                         value={name}
                         onChange={(e) => setName(e.target.value)}
@@ -684,11 +684,11 @@ export default function AdminDashboard() {
 
                     <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4} alignItems="start">
                       <FormControl isRequired>
-                        <FormLabel color={textColor}>Access Level</FormLabel>
+                        <FormLabel color={textColor}>Role</FormLabel>
                         <Select value={role} onChange={(e) => setRole(e.target.value)} color={textColor} borderColor={borderColor}>
                           <option value="STUDENT">Student</option>
                           <option value="FACULTY">Faculty Member</option>
-                          <option value="DEAN">College Dean</option>
+                          <option value="DEAN">Dean</option>
                         </Select>
                       </FormControl>
                     </SimpleGrid>
@@ -736,7 +736,7 @@ export default function AdminDashboard() {
                         </FormControl>
                         {role === 'FACULTY' && (
                           <FormControl>
-                            <FormLabel color={textColor}>Faculty Program (optional)</FormLabel>
+                            <FormLabel color={textColor}>Program (optional)</FormLabel>
                             <SearchableSelect placeholder="Not set" value={newProgram} onChange={setNewProgram} maxW="100%" searchable={false} options={PROGRAM_OPTIONS} />
                           </FormControl>
                         )}
@@ -749,7 +749,7 @@ export default function AdminDashboard() {
 
                     <ChakraButton type="submit" colorScheme="blue" w="100%" isLoading={loading}
                       isDisabled={!gender || (role === 'STUDENT' ? !isIdComplete('STUDENT', schoolId) : !isIdComplete('FACULTY', facultyId))}>
-                      Generate Account
+                      Create Account
                     </ChakraButton>
                   </VStack>
                 </form>
@@ -762,18 +762,18 @@ export default function AdminDashboard() {
                     <Heading size="sm" color="green.500" mb={1}>Account created for {newFacultyName}</Heading>
                     <Text fontSize="sm" color={mutedText} mb={4}>Add their classes below (optional). You can change them later under Class Schedules.</Text>
                     <HStack mb={3} justify="flex-end">
-                      <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'admin', newAccount.id, newFacultyName, { callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload a scanned Faculty Load PDF, review it, then confirm to replace the class schedule.">Import Schedule PDF</ChakraButton>
+                      <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'admin', newAccount.id, newFacultyName, { callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload a scanned Faculty Individual Load PDF, check it, then confirm. It replaces the classes and consultation hours in that schedule.">Import Schedule PDF</ChakraButton>
                     </HStack>
                     <ScheduleEditor asAdmin key={`${newAccount.id}-${gridKey}`} facultyId={newAccount.id} facultyName={newFacultyName} role="FACULTY" onDirtyChange={setEditorDirty} />
                   </>
                 ) : (
                   <VStack spacing={4}>
-                    <Heading size="md" color="green.500">Provisioning Complete</Heading>
-                    <Text textAlign="center" color={textColor}>Account created for <b>{newFacultyName}</b></Text>
+                    <Heading size="md" color="green.500">Account Created</Heading>
+                    <Text textAlign="center" color={textColor}><b>{newFacultyName}</b> can now log in with their school Google account.</Text>
                   </VStack>
                 )
               ) : (
-                <Text color={mutedText} textAlign="center">Fill provisioning form to create a faculty account.</Text>
+                <Text color={mutedText} textAlign="center">Fill in the form to create an account.</Text>
               )}
             </Box>
           </Box>
@@ -781,9 +781,9 @@ export default function AdminDashboard() {
               </TabPanel>
               <TabPanel px={0} pt={0}>
           <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
-            <Heading size="md" color={textColor} mb={1}>Bulk Account Provisioning</Heading>
+            <Heading size="md" color={textColor} mb={1}>Create Several Accounts from a Spreadsheet</Heading>
             <Text fontSize="sm" color={mutedText} mb={4}>
-              Use First name MI. (optional) Last name. Names are title-cased on import. Edit spreadsheet values in the preview, revalidate, then confirm to create accounts.
+              Download a template, fill it in and upload it. You can correct the rows in the preview, and no account is created until you press Create Accounts. Write names as First name MI. (optional) Last name; they are capitalized automatically.
             </Text>
             <HStack flexWrap="wrap" spacing={3} mb={4}>
               <ChakraButton size="sm" variant="outline" onClick={() => downloadBulkTemplate('student', 'xlsx')}>Download Student Template (Excel)</ChakraButton>
@@ -793,7 +793,7 @@ export default function AdminDashboard() {
             </HStack>
             <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4} alignItems="end">
               <FormControl>
-                <FormLabel color={textColor}>Template type</FormLabel>
+                <FormLabel color={textColor}>Type of accounts</FormLabel>
                 <Select value={bulkTemplateKind} onChange={(e) => { setBulkTemplateKind(e.target.value as 'student' | 'faculty'); setBulkFile(null); setBulkPreview(null); setBulkSummary(null); setBulkNeedsValidation(false); }} color={textColor}>
                   <option value="student">Student accounts</option>
                   <option value="faculty">Faculty and Dean accounts</option>
@@ -810,24 +810,24 @@ export default function AdminDashboard() {
               <Box mt={5}>
                 <HStack justify="space-between" flexWrap="wrap" mb={3}>
                   <Text fontWeight="semibold" color={textColor}>
-                    {bulkNeedsValidation ? 'Edits need validation. ' : ''}
-                    {bulkPreview.totalRows} rows: {bulkPreview.validRows} valid, {bulkPreview.rejectedRows} rejected
+                    {bulkNeedsValidation ? 'You edited some rows. Check them again before you create the accounts. ' : ''}
+                    {bulkPreview.totalRows} rows: {bulkPreview.validRows} ready, {bulkPreview.rejectedRows} with errors
                   </Text>
-                  <HStack>
-                    <ChakraButton size="sm" variant="outline" onClick={revalidateBulkRows} isLoading={bulkBusy}>Revalidate Rows</ChakraButton>
+                  <HStack flexWrap="wrap">
+                    <ChakraButton size="sm" variant="outline" onClick={revalidateBulkRows} isLoading={bulkBusy}>Check Rows Again</ChakraButton>
                     {!bulkNeedsValidation && bulkPreview.rejectedRows > 0 && (
-                      <ChakraButton size="sm" variant="outline" onClick={downloadBulkErrorReport}>Download Rejected Rows</ChakraButton>
+                      <ChakraButton size="sm" variant="outline" onClick={downloadBulkErrorReport}>Download Rows with Errors</ChakraButton>
                     )}
-                    <ChakraButton size="sm" colorScheme="green" onClick={confirmBulkFile} isDisabled={bulkNeedsValidation || bulkPreview.validRows === 0} isLoading={bulkBusy}>Confirm Import</ChakraButton>
+                    <ChakraButton size="sm" colorScheme="green" onClick={confirmBulkFile} isDisabled={bulkNeedsValidation || bulkPreview.validRows === 0} isLoading={bulkBusy}>Create Accounts</ChakraButton>
                   </HStack>
                 </HStack>
                 <ScrollTable><Table size="sm" minW="1200px">
-                  <Thead><Tr><Th>Row</Th><Th>Status</Th>{bulkColumns.map(column => <Th key={column.field} minW="150px">{column.label}</Th>)}<Th minW="240px">Validation</Th></Tr></Thead>
+                  <Thead><Tr><Th>Row</Th><Th>Status</Th>{bulkColumns.map(column => <Th key={column.field} minW="150px">{column.label}</Th>)}<Th minW="240px">Result</Th></Tr></Thead>
                   <Tbody>
                     {bulkPreview.rows.map((row: any) => (
                       <Tr key={row.rowNumber}>
                         <Td>{row.rowNumber}</Td>
-                        <Td><Badge colorScheme={bulkNeedsValidation ? 'orange' : row.valid ? 'green' : 'red'}>{bulkNeedsValidation ? 'Changed' : row.valid ? 'Valid' : 'Invalid'}</Badge></Td>
+                        <Td><Badge colorScheme={bulkNeedsValidation ? 'orange' : row.valid ? 'green' : 'red'}>{bulkNeedsValidation ? 'Not checked' : row.valid ? 'Ready' : 'Has errors'}</Badge></Td>
                         {bulkColumns.map(column => (
                           <Td key={column.field}>
                             <Input
@@ -844,7 +844,7 @@ export default function AdminDashboard() {
                           </Td>
                         ))}
                         <Td><Text fontSize="xs" color={bulkNeedsValidation || row.valid ? mutedText : 'red.500'}>
-                          {bulkNeedsValidation ? 'Edited; revalidate before confirming.' : row.valid ? 'Ready to create' : row.errors.join(' ')}
+                          {bulkNeedsValidation ? 'Check the rows again first.' : row.valid ? 'Ready to create' : row.errors.join(' ')}
                         </Text></Td>
                       </Tr>
                     ))}
@@ -856,9 +856,9 @@ export default function AdminDashboard() {
             {bulkSummary && (
               <Box mt={5} p={4} borderWidth="1px" borderColor={borderColor} borderRadius="md">
                 <Text fontWeight="semibold" color={textColor}>Import complete</Text>
-                <Text fontSize="sm" color={mutedText}>Processed {bulkSummary.totalRows}: {bulkSummary.created} created, {bulkSummary.rejected} rejected.</Text>
+                <Text fontSize="sm" color={mutedText}>{bulkSummary.totalRows} rows: {bulkSummary.created} created, {bulkSummary.rejected} not created.</Text>
                 {bulkSummary.rejectedRows?.length > 0 && (
-                  <ChakraButton mt={3} size="sm" variant="outline" onClick={downloadBulkErrorReport}>Download Error Report</ChakraButton>
+                  <ChakraButton mt={3} size="sm" variant="outline" onClick={downloadBulkErrorReport}>Download Rows with Errors</ChakraButton>
                 )}
               </Box>
             )}
@@ -871,7 +871,7 @@ export default function AdminDashboard() {
         {dataReady && activePage === 'users' && userTab === 'faculty' && (
           <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
             <FilterPanel
-              shown={visibleFaculty.length} total={facultyList.length} noun="faculty"
+              shown={visibleFaculty.length} total={facultyList.length} noun="faculty members"
               canClear={!!(facultyGender || facultyPositionFilter || facultyProgramFilter || facultyStatusFilter || facultySearch)}
               onClear={() => { setFacultyGender(''); setFacultyPositionFilter(''); setFacultyProgramFilter(''); setFacultyStatusFilter(''); setFacultySearch(''); }}
             >
@@ -900,10 +900,10 @@ export default function AdminDashboard() {
             </FilterPanel>
 
             <ScrollTable><Table variant="simple" size="md">
-              <Thead><Tr><Th color={mutedText}>Name</Th><Th color={mutedText}>Position</Th><Th color={mutedText}>Program</Th><Th color={mutedText}>Gender</Th><Th color={mutedText}>Faculty ID</Th><Th color={mutedText}>Status</Th><Th color={mutedText}>Action</Th></Tr></Thead>
+              <Thead><Tr><Th color={mutedText}>Name</Th><Th color={mutedText}>Position</Th><Th color={mutedText}>Program</Th><Th color={mutedText}>Gender</Th><Th color={mutedText}>Employee ID</Th><Th color={mutedText}>Status</Th><Th color={mutedText}>Action</Th></Tr></Thead>
               <Tbody>
                 {visibleFaculty.length === 0 && (
-                  <Tr><Td colSpan={7}><Text color={mutedText} py={6} textAlign="center">No faculty match these filters.</Text></Td></Tr>
+                  <Tr><Td colSpan={7}><Text color={mutedText} py={6} textAlign="center">No faculty members match these filters.</Text></Td></Tr>
                 )}
                 {visibleFaculty.map(prof => (
                   <Tr key={prof._id} _hover={{ bg: hoverBg }}>
@@ -1044,7 +1044,7 @@ export default function AdminDashboard() {
                     <Td color={textColor}>{account.role.charAt(0) + account.role.slice(1).toLowerCase()}</Td>
                     <Td color={textColor}>{account.email}</Td>
                     <Td color={textColor}>{account.role === 'STUDENT' ? (account.schoolId || '—') : (account.facultyId || '—')}</Td>
-                    <Td><Badge colorScheme={account.accountStatus === 'ARCHIVED' ? 'gray' : 'red'} borderRadius="full" px={2}>{account.accountStatus}</Badge></Td>
+                    <Td><Badge colorScheme={account.accountStatus === 'ARCHIVED' ? 'gray' : 'red'} borderRadius="full" px={2}>{account.accountStatus === 'ARCHIVED' ? 'Archived' : 'Disabled'}</Badge></Td>
                     <Td>
                       <ChakraButton size="xs" variant="outline" colorScheme="green" onClick={() => setStatusTarget(account)}>
                         Enable
@@ -1088,10 +1088,10 @@ export default function AdminDashboard() {
           <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
             <Flex mb={4} align="center" justify="space-between" gap={3} flexWrap="wrap" className="no-print">
               <Text color={mutedText} fontSize="sm">
-                Saved consultations of faculty. {recordsFaculty ? 'The printout is that faculty member\'s weekly Students\' Consultation Forms.' : 'Choose a faculty to print their Students\' Consultation Forms.'}
+                Completed consultations saved by faculty members. {recordsFaculty ? 'The printout is that faculty member\'s weekly Students\' Consultation Forms.' : 'Choose a faculty member to print their Students\' Consultation Forms.'}
               </Text>
               <ChakraButton colorScheme="blue" size="sm" onClick={() => setFormsOpen(true)} isDisabled={!printReady}
-                title={recordsFaculty ? undefined : 'Choose a faculty first'}>Print / Save as PDF</ChakraButton>
+                title={recordsFaculty ? undefined : 'Choose a faculty member first'}>Print / Save as PDF</ChakraButton>
             </Flex>
 
             <FilterPanel
@@ -1099,8 +1099,8 @@ export default function AdminDashboard() {
               canClear={!!(recordsFaculty || recordsCase || recordsSearch || recordsSort !== 'desc')}
               onClear={() => { setRecordsFaculty(''); setRecordsCase(''); setRecordsSearch(''); setRecordsSort('desc'); }}
             >
-              <FilterField label="Faculty">
-                <SearchableSelect placeholder="All faculty" value={recordsFaculty} onChange={setRecordsFaculty} maxW="100%"
+              <FilterField label="Faculty Member">
+                <SearchableSelect placeholder="All faculty members" value={recordsFaculty} onChange={setRecordsFaculty} maxW="100%"
                   options={[...new Map(consultationRecords.filter(r => r.facultyId?._id).map(r => [r.facultyId._id, { value: r.facultyId._id, label: r.facultyId.name || 'Unknown' }])).values()]} />
               </FilterField>
               <FilterField label="Case presented">
@@ -1126,7 +1126,7 @@ export default function AdminDashboard() {
                 <Tr>
                   <Th color={mutedText} whiteSpace="nowrap">Consultation Date</Th>
                   <Th color={mutedText}>Student</Th>
-                  <Th color={mutedText}>Faculty</Th>
+                  <Th color={mutedText}>Faculty Member</Th>
                   <Th color={mutedText}>Case Presented</Th>
                   <Th color={mutedText}>Intervention Taken</Th>
                 </Tr>
@@ -1174,7 +1174,7 @@ export default function AdminDashboard() {
             <ModalCloseButton />
             <ModalBody pb={6}>
               <Text fontSize="sm" mb={3} color={mutedText}>
-                Current: {emailEdit?.email}. Use their @{SCHOOL_DOMAIN} account so they can sign in with Google. You can change it again any time; appointments and ID stay with the account.
+                Current: {emailEdit?.email}. Use their @{SCHOOL_DOMAIN} account so they can log in with Google. You can change it again any time. Their appointments and ID stay with the account.
               </Text>
               <FormControl isRequired isInvalid={emailDomainWarn || (!!emailEditValue && !emailValid)} mb={4}>
                 <FormLabel>School email</FormLabel>
@@ -1249,14 +1249,14 @@ export default function AdminDashboard() {
                 <Alert status="warning" alignItems="flex-start" mb={3} borderRadius="md">
                   <AlertIcon mt={0.5} />
                   <Text fontSize="sm">
-                    This account is currently active. Disabling it will sign the user out on their next app request and tell them their account has been disabled.
+                    This account is active. If you disable it, the person is logged out the next time they use CCIS Sync, and is told that their account has been disabled.
                   </Text>
                 </Alert>
               )}
               <Text fontSize="sm" color={mutedText}>
                 {isAccountDisabled(statusTarget)
-                  ? 'This account will be able to sign in again and will show up in booking lists.'
-                  : 'They will no longer be able to sign in or appear in booking lists. Their appointments, ID and records are kept, and you can enable the account again any time.'}
+                  ? `This person will be able to log in again.${statusTarget?.role === 'FACULTY' ? ' Students will see them in the faculty list again.' : ''}`
+                  : `This person will no longer be able to log in.${statusTarget?.role === 'STUDENT' ? '' : ' Students will not see them in the faculty list.'} Their appointments, ID and records are kept, and you can enable the account again any time.`}
               </Text>
             </ModalBody>
             <ModalFooter gap={2}>

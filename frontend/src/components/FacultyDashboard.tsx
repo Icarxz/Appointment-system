@@ -12,7 +12,7 @@ import {
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
 import ProfileGate from './ProfileGate';
-import { hasStarted } from './appointmentStatus';
+import { hasStarted, canCorrectMissNow } from './appointmentStatus';
 import type { AvailableWindow, RequestRow } from './appointmentStatus';
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import { useDeepLink } from '../utils/useDeepLink';
@@ -366,7 +366,7 @@ const saveConsultLogChanges = async (apt: any) => {
   // Pending consultations are grouped by the day the student REQUESTED; saved consultations by the day they were SAVED.
   const requestedDayOf = (a: any) => manilaDay(a.createdAt);
   const savedDayOf = (a: any) => manilaDay(a.completedAt);
-  const signOffAll = myAppointments.filter(a => a.status === 'APPROVED'); // only approved consultations can be signed off; missed ones cannot
+  const signOffAll = myAppointments.filter(a => a.status === 'APPROVED' || canCorrectMissNow(a)); // approved, or marked missed in the last 24 hours (not by the student)
   const pendingSignOff = signOffAll.filter(a => matchesLogFilters(a) && (!logDay || requestedDayOf(a) === logDay));
   const savedLog = consultLog.filter(a => matchesLogFilters(a) && (!logDay || savedDayOf(a) === logDay));
   const signOffGroups = groupByDay(pendingSignOff, requestedDayOf, a => a.createdAt || '', logSort);
@@ -706,13 +706,13 @@ const saveConsultLogChanges = async (apt: any) => {
         body: JSON.stringify(body)
       });
       const data = await response.json();
-      if (!response.ok) throw responseError(response, data.error || 'Could not process the appointment. Please try again.');
+      if (!response.ok) throw responseError(response, data.error || 'Could not approve the request. Please try again.');
 
-      toast({ title: newStatus === 'APPROVED' && chosenTime !== targetApt.time ? `Approved for ${formatTime(chosenTime)}` : `Appointment ${newStatus}`, status: 'success' });
+      toast({ title: newStatus === 'APPROVED' && chosenTime !== targetApt.time ? `Approved for ${formatTime(chosenTime)}` : 'Request approved', status: 'success' });
       fetchData(); 
     } catch (error: any) {
       toast({
-        title: "Scheduling Conflict Blocked", description: friendlyError(error, 'Could not process the appointment. Please try again.'),
+        title: "Could not approve the request", description: friendlyError(error, 'Could not approve the request. Please try again.'),
         status: "error", duration: 7000, isClosable: true, position: "top", 
       });
     }
@@ -738,12 +738,13 @@ const saveConsultLogChanges = async (apt: any) => {
         }
       );
       const data = await response.json();
-      if (!response.ok) throw responseError(response, data.error || 'Could not cancel the consultation. Please try again.');
-      toast({ title: cancelMode === 'reject' ? 'Request declined' : 'Consultation cancelled', description: 'The student has been notified.', status: 'success' });
+      if (!response.ok) throw responseError(response, data.error || `Could not ${rejecting ? 'reject the request' : 'cancel the consultation'}. Please try again.`);
+      toast({ title: cancelMode === 'reject' ? 'Request rejected' : 'Consultation cancelled', description: 'The student has been notified.', status: 'success' });
       setCancelTarget(null);
       fetchData();
     } catch (error: any) {
-      toast({ title: 'Could not cancel', description: friendlyError(error, 'Could not cancel the consultation. Please try again.'), status: 'error' });
+      const failed = cancelMode === 'reject' ? 'Could not reject the request' : 'Could not cancel the consultation';
+      toast({ title: failed, description: friendlyError(error, `${failed}. Please try again.`), status: 'error' });
     } finally { setCancelBusy(false); }
   };
 
@@ -863,7 +864,7 @@ const saveConsultLogChanges = async (apt: any) => {
     const inGroup = !!(apt as any).groupId;
     return (
       <HStack spacing={3} flexWrap="wrap">
-        {w && w.minutes > 0 && <Text fontSize="xs" color={mutedText}>Available window: {w.label}</Text>}
+        {w && w.minutes > 0 && <Text fontSize="xs" color={mutedText}>Free time: {w.label}</Text>}
         {inGroup && <Text fontSize="xs" color={mutedText}>Joins the approved consultation at {formatTime(apt.time)}.</Text>}
         <HStack spacing={2} flexWrap="wrap">
           {inGroup && w && w.minutes <= 0 && (
@@ -1016,7 +1017,7 @@ const saveConsultLogChanges = async (apt: any) => {
                           const startTime = minutesToTime(startMin);
                           const endTime = minutesToTime(Math.min(END_HOUR * 60, startMin + 60));
                           if (isSlotBlocked(di, startTime, endTime)) {
-                            toast({ title: "That slot is occupied", description: "Notes can't be added on class or consultation hours.", status: "info", duration: 4000 });
+                            toast({ title: "That time is taken", description: "Notes can't be added on class or consultation hours.", status: "info", duration: 4000 });
                             return;
                           }
                           setNoteModal({ date: isoDate, startTime, endTime, text: '', editingId: null });
@@ -1083,7 +1084,7 @@ const saveConsultLogChanges = async (apt: any) => {
               <Flex justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="16px">
                 <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
                   <span style={{ fontSize: "10px", color: C.textMid, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>Legend</span>
-                  {[{ color: C.teach, label: "Teaching Block" }, { color: C.appt, label: "Approved Appointment" }, { color: C.consult, label: "Consultation Hours" }, { color: C.note, label: "Personal Note" }].map(({ color, label }) => (
+                  {[{ color: C.teach, label: "Class" }, { color: C.appt, label: "Approved Consultation" }, { color: C.consult, label: "Consultation Hours" }, { color: C.note, label: "Personal Note" }].map(({ color, label }) => (
                     <div key={label} style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                       <div style={{ width: "10px", height: "10px", borderRadius: "3px", background: color }} />
                       <span style={{ fontSize: "11px", color: C.textMid }}>{label}</span>
@@ -1283,7 +1284,7 @@ const saveConsultLogChanges = async (apt: any) => {
               
               <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm" flex="1">
                 <Heading size="md" color={textColor} mb={2}>Announce a Meeting or Leave</Heading>
-                <Text fontSize="sm" color={mutedText} mb={5}>Tell students ahead of time when you will be away. Students cannot book consultations during these times. Bookings you already have stay as they are.</Text>
+                <Text fontSize="sm" color={mutedText} mb={5}>Tell students ahead of time when you will be away. Students cannot request consultation appointments during these times. Requests and appointments you already have stay as they are.</Text>
                 <VStack spacing={4} alignItems="flex-start">
                   <FormControl><FormLabel color={textColor}>What are you announcing?</FormLabel>
                     <SearchableSelect maxW="320px" searchable={false} clearable={false} ariaLabel="What are you announcing?" placeholder="Choose one" value={nType}
@@ -1323,7 +1324,7 @@ const saveConsultLogChanges = async (apt: any) => {
                   )}
                   <ChakraButton colorScheme="blue" variant="outline" w="100%" isDisabled={!noticeReady} isLoading={isPosting} onClick={() => setConfirmCfg({
                     title: 'Announce this to students?',
-                    body: `${nType === 'IN_MEETING' ? 'Meeting' : 'Leave'}: ${whenText(nType, nStartDate, nEndDate, nStartTime, nEndTime)}. Students cannot book new consultations in this time. Bookings you already have stay as they are.`,
+                    body: `${nType === 'IN_MEETING' ? 'Meeting' : 'Leave'}: ${whenText(nType, nStartDate, nEndDate, nStartTime, nEndTime)}. Students cannot request consultation appointments during this time. Requests and appointments you already have stay as they are.`,
                     confirmLabel: 'Announce', run: handlePostNotice,
                   })}>Announce to Students</ChakraButton>
 
@@ -1344,7 +1345,7 @@ const saveConsultLogChanges = async (apt: any) => {
                             </Box>
                             <ChakraButton size="xs" variant="outline" colorScheme="red" onClick={() => setConfirmCfg({
                               title: 'Cancel this announcement?',
-                              body: 'Students will be able to book that time again.',
+                              body: 'Students will be able to request that time again.',
                               confirmLabel: 'Cancel announcement', run: () => handleCancelNotice(n._id),
                             })}>Cancel</ChakraButton>
                           </Flex>
@@ -1364,7 +1365,7 @@ const saveConsultLogChanges = async (apt: any) => {
         {activePage === "requests" && (
           <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>
             {/* This page lists every request, not only the pending ones (the menu badge counts the pending ones). */}
-            <PageTitle>Appointment Requests</PageTitle>
+            <PageTitle>Consultation Appointment Requests</PageTitle>
             <BulkCancelModal isOpen={bulkOpen} onClose={() => setBulkOpen(false)} role="FACULTY" appointments={myAppointments} onDone={fetchData} />
             <Flex justify="flex-end" mb={3}>
               <ChakraButton size="sm" colorScheme="red" variant="outline" onClick={() => setBulkOpen(true)}>Cancel several…</ChakraButton>
@@ -1444,15 +1445,15 @@ const saveConsultLogChanges = async (apt: any) => {
 
             <Tabs variant="soft-rounded" size="sm" colorScheme="blue" isLazy={false} className="no-print">
               <TabList mb={4} flexWrap="wrap" gap={1}>
-                <Tab>Pending consultations ({pendingSignOff.length})</Tab>
+                <Tab>Consultations to complete ({pendingSignOff.length})</Tab>
                 <Tab>Saved consultations ({savedLog.length})</Tab>
               </TabList>
               <TabPanels>
                 <TabPanel px={0} pt={0}>
             <Box className="no-print" bg={cardBg} p={5} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
-              <Heading size="md" color={textColor} mb={1}>Pending consultations</Heading>
+              <Heading size="md" color={textColor} mb={1}>Consultations to complete</Heading>
               <Text color={mutedText} fontSize="sm" mb={4}>
-                Complete the consultation details in the row, then save it. It moves to Saved consultations.
+                Complete the consultation details in the row, then save it. It moves to Saved consultations. If you marked one as missed by mistake, or did not complete it on time, you have 24 hours to complete it here.
               </Text>
               <Box overflowX="auto">
                 <Table size="sm" minW="1120px" variant="simple">
@@ -1469,7 +1470,7 @@ const saveConsultLogChanges = async (apt: any) => {
                   </Thead>
                   <Tbody>
                     {pendingSignOff.length === 0 ? (
-                      <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">No pending consultations.</Td></Tr>
+                      <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">No consultations to complete.</Td></Tr>
                     ) : signOffGroups.map(g => (
                       <React.Fragment key={g.day || 'older'}>
                       {dayRow(g.day, 'Requested', 'Earlier requests')}
@@ -1484,6 +1485,7 @@ const saveConsultLogChanges = async (apt: any) => {
                             {formatDate(apt.date)}
                             <Text fontSize="xs" color={mutedText}>{formatTime(apt.time)}</Text>
                             {!hasStarted(apt.date, apt.time) && <Badge mt={1} colorScheme="blue">Upcoming</Badge>}
+                            {canCorrectMissNow(apt) && <Badge mt={1} colorScheme="orange" whiteSpace="normal">Marked missed</Badge>}
                           </Td>
                           <Td minW="210px">
                             {/* Read-only: it is the student's Purpose of Meeting, so choosing an intervention never touches it. */}
@@ -1522,7 +1524,7 @@ const saveConsultLogChanges = async (apt: any) => {
                               if (!chosen || chosen === 'Others') { submitLogEntry(apt._id); return; }
                               setConfirmCfg({
                                 title: 'Complete and save this consultation?',
-                                body: `${apt.studentName}'s consultation on ${formatDate(apt.date)} will be saved to your Saved consultations. Afterwards only the intervention can be edited.`,
+                                body: `${apt.studentName}'s consultation on ${formatDate(apt.date)} will move to Saved consultations. Afterwards only the intervention can be edited.${canCorrectMissNow(apt) ? ' It will no longer count as missed, and the student will be notified.' : ''}`,
                                 confirmLabel: 'Complete & save', run: () => submitLogEntry(apt._id),
                               });
                             }}>

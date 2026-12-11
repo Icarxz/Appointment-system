@@ -124,7 +124,7 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
                         );
                       }
                       if (part.state === 'CLASS') {
-                        return <Box key={i} minH="44px" borderRadius="md" bg={classBg} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={muted} title="The professor is teaching a class">Class</Box>;
+                        return <Box key={i} minH="44px" borderRadius="md" bg={classBg} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={muted} title="The faculty member is teaching a class">Class</Box>;
                       }
                       if (part.state === 'BOOKED' && part.session && onViewSession) {
                         const sess = part.session;
@@ -134,12 +134,12 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
                             fontSize="11px" fontWeight="600" color={text} _hover={{ borderColor: '#2563eb' }}
                             title={sess.seatsLeft > 0 ? 'Click to view the details and join.' : 'Full. Click to view the details.'}
                             onClick={() => onViewSession(sess, d, part.sessionStart || '')}>
-                            {sess.seatsLeft > 0 ? 'Booked' : 'Full'}<Text as="span" display="block" fontSize="10px" fontWeight="700" color={sess.seatsLeft > 0 ? reqText : undefined}>{sess.seatsLeft > 0 ? `${sess.seatsLeft} ${sess.seatsLeft === 1 ? 'spot' : 'spots'} left` : ''}</Text>
+                            {sess.seatsLeft > 0 ? (compact ? 'Group' : 'Group session') : 'Full'}<Text as="span" display="block" fontSize="10px" fontWeight="700" color={sess.seatsLeft > 0 ? reqText : undefined}>{sess.seatsLeft > 0 ? `${sess.seatsLeft} ${sess.seatsLeft === 1 ? 'spot' : 'spots'} left` : ''}</Text>
                           </Button>
                         );
                       }
                       if (part.state === 'BOOKED') {
-                        return <Box key={i} minH="44px" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={text} title="Full: already booked with another student">Full</Box>;
+                        return <Box key={i} minH="44px" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={text} title="Full: already approved for another student">Full</Box>;
                       }
                       const why = part.state === 'PAST' ? 'This time has already started' : part.state === 'SOON' ? `Requests close ${leadHours} hour before the start time` : 'Not available';
                       return <Box key={i} minH="44px" borderRadius="md" bg={faintBg} title={why} />;
@@ -151,7 +151,7 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
           ))}
         </Grid>
       </Box>
-      <Text fontSize="xs" color={muted} mt={3}>Several students can request the same hour; the professor accepts one. Requests close {leadHours} hour before the start time.</Text>
+      <Text fontSize="xs" color={muted} mt={3}>Several students can request the same hour; the faculty member approves one. Requests close {leadHours} hour before the start time.</Text>
     </Box>
   );
 }

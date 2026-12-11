@@ -27,10 +27,10 @@ async function expirePendingRequests(nowMs = Date.now()) {
     });
     await notify(await resolveStudentId(updated), {
       type: 'APPOINTMENT_UPDATE',
-      title: reason === EXPIRY_REASON_TAKEN ? 'Consultation request declined' : 'Consultation request expired',
+      title: reason === EXPIRY_REASON_TAKEN ? 'Request rejected' : 'Request expired',
       message: reason === EXPIRY_REASON_TAKEN
-        ? `Your request for ${fmtDate(updated.date)} at ${fmtTime(updated.time)} was declined because that time went to another student. Please choose another slot.`
-        : `Your request for ${fmtDate(updated.date)} at ${fmtTime(updated.time)} was automatically rejected because the faculty member did not respond before the requested time. Please choose another slot.`,
+        ? `Your consultation appointment request for ${fmtDate(updated.date)} at ${fmtTime(updated.time)} was rejected because that time went to another student. Please choose another slot.`
+        : `Your consultation appointment request for ${fmtDate(updated.date)} at ${fmtTime(updated.time)} expired because the faculty member did not answer before the requested time. Please choose another slot.`,
       appointmentId: updated._id,
     });
   }

@@ -329,7 +329,7 @@ async function sendConsultationsCsv(req, res) {
     ]);
     const csv = buildCsv([{
       title: 'Consultation history',
-      header: ['Date', 'Time', 'Faculty', 'Student', 'Purpose', 'Status', 'Academic year', 'Term', 'History role'],
+      header: ['Date', 'Time', 'Faculty', 'Student', 'Purpose', 'Status', 'Academic year', 'Term', 'Role in this consultation'],
       rows,
     }]);
     res.setHeader('Content-Disposition', `attachment; filename="${own ? 'consultation-history' : 'user-consultation-history'}.csv"`);
@@ -373,7 +373,7 @@ router.get('/activity/export.csv', requireAuth(['ADMIN']), async (req, res) => {
     if (result.error) return res.status(400).json({ error: result.error });
     const csv = buildCsv([{
       title: 'Activity history',
-      header: ['Time', 'Actor', 'Actor role', 'Subject', 'Event type', 'Activity'],
+      header: ['Time', 'Done by', 'Role', 'About', 'Event type', 'Action'],
       rows: result.rows.map((row) => [formatManilaDateTime(row.time), row.actorName, row.actorRole, row.subjectName, row.eventType, row.description]),
     }]);
     res.setHeader('Content-Disposition', 'attachment; filename="activity-history.csv"');

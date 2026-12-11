@@ -60,7 +60,7 @@ function validateProvisionRow(raw, kind, allowedDomains) {
   const errors = [];
 
   if (!name || name.length < 2 || name.length > 100) errors.push('Full name must be 2 to 100 characters.');
-  if (formulaOrInjection(name)) errors.push('Full name cannot begin with a formula or formula-injection character.');
+  if (formulaOrInjection(name)) errors.push('Full name cannot start with =, +, - or @.');
   if (!EMAIL_REGEX.test(rawEmail)) errors.push('Enter a valid email address.');
   else {
     const domain = rawEmail.split('@')[1];
@@ -78,13 +78,13 @@ function validateProvisionRow(raw, kind, allowedDomains) {
     const year = text(row.year);
     const section = text(row.section).toUpperCase();
     if (!isValidCohort(program, year, section)) {
-      errors.push('Unknown or invalid program, year and section combination.');
+      errors.push('Choose a valid program, year and section.');
     }
     const genderRaw = text(row.gender).toLowerCase();
     const gender = genderRaw === 'male' ? 'Male' : genderRaw === 'female' ? 'Female' : text(row.gender);
     if (!['Male', 'Female'].includes(gender)) errors.push('Gender must be Male or Female.');
     if (formulaOrInjection(row.schoolId) || formulaOrInjection(program) || formulaOrInjection(year) || formulaOrInjection(section)) {
-      errors.push('Student fields cannot contain formula or formula-injection values.');
+      errors.push('No field can start with =, +, - or @.');
     }
     if (!errors.length) {
       account = {
@@ -135,7 +135,7 @@ function validateProvisionRow(raw, kind, allowedDomains) {
       else facultyProgram = submittedProgram;
     }
     if (formulaOrInjection(row.employeeId) || formulaOrInjection(position) || formulaOrInjection(submittedProgram) || formulaOrInjection(employmentType)) {
-      errors.push('Faculty fields cannot contain formula or formula-injection values.');
+      errors.push('No field can start with =, +, - or @.');
     }
     if (!errors.length) {
       account = {
@@ -200,19 +200,19 @@ async function validateImportRows(User, rows, kind, env) {
       ? text(result.submitted.schoolId).toUpperCase()
       : text(result.submitted.employeeId).toUpperCase();
     if (email && emailCounts.get(email) > 1) {
-      result.errors.push('Duplicate email within the spreadsheet.');
+      result.errors.push('This email appears more than once in the spreadsheet.');
       result.valid = false;
     }
     if (id && idCounts.get(id) > 1) {
-      result.errors.push(`Duplicate ${kind === 'student' ? 'School' : 'Employee'} ID within the spreadsheet.`);
+      result.errors.push(`This ${kind === 'student' ? 'School' : 'Employee'} ID appears more than once in the spreadsheet.`);
       result.valid = false;
     }
     if (email && existingEmails.has(email)) {
-      result.errors.push('Duplicate email in the database.');
+      result.errors.push('An account already uses this email.');
       result.valid = false;
     }
     if (id && existingIds.has(id)) {
-      result.errors.push(`Duplicate ${kind === 'student' ? 'School' : 'Employee'} ID in the database.`);
+      result.errors.push(`An account already uses this ${kind === 'student' ? 'School' : 'Employee'} ID.`);
       result.valid = false;
     }
   }

@@ -312,16 +312,16 @@ export default function StudentDashboard() {
     }
 
     if (!chosenSlot && !joinGroupId) {
-      toast({ title: 'Choose a time', description: 'Select an available consultation slot.', status: 'warning', position: 'top' });
+      toast({ title: 'Choose a time', description: 'Choose an open time on the calendar first.', status: 'warning', position: 'top' });
       return;
     }
 
     if (!aptReason.trim() && !joinGroupId) {
       toast({
-        title: 'Purpose of Meeting required',
+        title: 'Purpose required',
         description: aptPurpose === 'Others'
-          ? 'Please specify your purpose in the text box.'
-          : 'Please select a purpose of meeting.',
+          ? 'Please type your Purpose in the text box.'
+          : 'Please select your Purpose.',
         status: 'warning',
       });
       return;
@@ -341,13 +341,13 @@ export default function StudentDashboard() {
       // 2. === THE INTERCEPTOR ===
       // If the backend threw a 400 Bad Request (Class collision, Double-booking, or Spam)
       if (!response.ok) {
-        throw responseError(response, data.error || 'Could not request the appointment. Please try again.');
+        throw responseError(response, data.error || 'Your request was not sent. Please try again.');
       }
 
       // 3. If it was mathematically safe and successful:
       toast({ 
-        title: 'Appointment Requested!', 
-        description: 'Your request is now pending professor approval.',
+        title: 'Consultation appointment requested', 
+        description: 'Your request is Pending until the faculty member approves or rejects it.',
         status: 'success', 
         duration: 3000,
         isClosable: true
@@ -363,8 +363,8 @@ export default function StudentDashboard() {
       // 4. === THE SPAM BLOCKER TOAST ===
       // Catches the backend error and displays it loudly at the top of the screen
       toast({ 
-        title: 'Time Slot Unavailable', 
-        description: friendlyError(error, 'Could not request the appointment. Please try again.'),
+        title: 'Could not send your request', 
+        description: friendlyError(error, 'Your request was not sent. Please try again.', [429]), // 429 here is the weekly limit
         status: 'error', 
         duration: 6000, // Stays visible long enough for the student to read it
         isClosable: true,
@@ -389,7 +389,7 @@ export default function StudentDashboard() {
         body: JSON.stringify({ status: 'CANCELLED BY STUDENT', reason: cancelReason })
       });
       if (response.ok) {
-        toast({ title: `Appointment Cancelled`, status: 'info' });
+        toast({ title: cancelTarget.status === 'APPROVED' ? 'Consultation appointment cancelled' : 'Request cancelled', status: 'info' });
         setCancelTarget(null);
         fetchData();
       } else {
@@ -435,8 +435,8 @@ export default function StudentDashboard() {
       profileRequired={credentialReviewRequired}
       showMailbox={!credentialReviewRequired}
       nav={[
-        { key: 'home', section: 'Find & Book', icon: 'users', label: 'Faculty Status', active: activePage === 'home', onClick: () => setActivePage('home') },
-        { key: 'appointments', section: 'Find & Book', icon: 'calendarPlus', label: 'Consultation', active: activePage === 'appointments', onClick: () => setActivePage('appointments') },
+        { key: 'home', section: 'Find & Request', icon: 'users', label: 'Faculty Status', active: activePage === 'home', onClick: () => setActivePage('home') },
+        { key: 'appointments', section: 'Find & Request', icon: 'calendarPlus', label: 'Consultation', active: activePage === 'appointments', onClick: () => setActivePage('appointments') },
         { key: 'requests', section: 'My Activity', icon: 'inbox', label: 'My Requests', badge: myRequests.filter(r => r.status === 'PENDING').length, active: activePage === 'requests', onClick: () => setActivePage('requests') },
         { key: 'history', section: 'My Activity', icon: 'file', label: 'History', active: activePage === 'history', onClick: () => setActivePage('history') },
         { key: 'profile', section: 'Account', icon: 'user', label: 'My Profile', active: activePage === 'profile', onClick: () => setActivePage('profile') },
@@ -487,14 +487,14 @@ export default function StudentDashboard() {
                 </FilterField>
               </FilterPanel>
               <Text fontSize="xs" color={mutedText} mb={2}>
-                Not Published means the faculty member has not yet shared their current availability.
+                Not Published means the faculty member has not shared their current status yet.
               </Text>
               <TableContainer>
                 <Table variant="simple" size="md">
                   <Thead><Tr><Th color={mutedText}>Faculty Name</Th><Th color={mutedText}>Gender</Th><Th color={mutedText}>Status</Th><Th color={mutedText}>Announcements / Notices</Th></Tr></Thead>
                   <Tbody>
                     {statusFiltered.length === 0 && (
-                      <Tr><Td colSpan={4}><Text color={mutedText} fontSize="sm">No faculty match your search or filters.</Text></Td></Tr>
+                      <Tr><Td colSpan={4}><Text color={mutedText} fontSize="sm">No faculty members match your search or filters.</Text></Td></Tr>
                     )}
                     {statusFiltered.map((prof) => {
                       return (
@@ -545,17 +545,17 @@ export default function StudentDashboard() {
                     <FormControl isRequired>
                       <FormLabel color={textColor}>Your Section</FormLabel>
                       <Input value={studentSection} isReadOnly color={textColor} borderColor={borderColor} bg={readOnlyFieldBg} cursor="not-allowed" />
-                      <Text fontSize="xs" color={mutedText} mt={1}>From your account registration. Contact an admin if this is wrong.</Text>
+                      <Text fontSize="xs" color={mutedText} mt={1}>From your account registration. Contact the System Administrator if this is wrong.</Text>
                     </FormControl>
                     <FormControl>
                       <FormLabel color={textColor}>Program</FormLabel>
                       <SearchableSelect placeholder="All programs" value={bProgram} onChange={setBProgram} maxW="100%" searchable={false} options={PROGRAM_OPTIONS} />
-                      <Text fontSize="xs" color={mutedText} mt={1}>Starts on your own program. You can request any professor: change it, or type a name to search all.</Text>
+                      <Text fontSize="xs" color={mutedText} mt={1}>Starts on your own program. You can choose any faculty member: change the program, or type a name to search all.</Text>
                     </FormControl>
                     <FormControl isRequired>
-                      <FormLabel color={textColor}>Select Professor</FormLabel>
+                      <FormLabel color={textColor}>Select Faculty Member</FormLabel>
                       <Input
-                        placeholder="Search professor by name..."
+                        placeholder="Search faculty member by name..."
                         value={selectedFacultyObj ? selectedFacultyObj.name : facultySearch}
                         onChange={(e) => { setFacultySearch(e.target.value); setSelectedFaculty(''); }}
                         color={textColor} borderColor={borderColor} mb={2}
@@ -563,10 +563,10 @@ export default function StudentDashboard() {
                       {!selectedFaculty && (facultySearch.trim() || filteredFaculty.length > 0 || !!bProgram) && (
                         <Box borderWidth="1px" borderColor={borderColor} borderRadius="md" maxH="180px" overflowY="auto">
                           {!facultySearch.trim() && filteredFaculty.length > 0 && (
-                            <Text px={3} pt={2} fontSize="xs" color={mutedText}>Booked before on top. Type to search all professors.</Text>
+                            <Text px={3} pt={2} fontSize="xs" color={mutedText}>Faculty members you requested before are on top. Type to search all.</Text>
                           )}
                           {filteredFaculty.length === 0 && (
-                            <Text p={3} fontSize="sm" color={mutedText}>No professors found.</Text>
+                            <Text p={3} fontSize="sm" color={mutedText}>No faculty members found.</Text>
                           )}
                           {filteredFaculty.map(f => {
                             const unavailable = false; // closed times are not offered as slots; the professor can still be chosen for another day
@@ -579,7 +579,7 @@ export default function StudentDashboard() {
                                 _hover={unavailable ? {} : { bg: facultyRowHoverBg }}
                                 onClick={() => { if (!unavailable) { setSelectedFaculty(f._id); setFacultySearch(''); } }}
                               >
-                                <Text fontWeight="600" color={textColor} fontSize="sm">{f.name} {unavailable ? '(Unavailable)' : ''} {recommendedIds.includes(f._id) && <Badge ml={1} colorScheme="blue" fontSize="9px">Booked before</Badge>}</Text>
+                                <Text fontWeight="600" color={textColor} fontSize="sm">{f.name} {unavailable ? '(Unavailable)' : ''} {recommendedIds.includes(f._id) && <Badge ml={1} colorScheme="blue" fontSize="9px">Requested before</Badge>}</Text>
                                 <Text fontSize="xs" color={mutedText}>{f.programPosition}</Text>
                               </Box>
                             );
@@ -587,7 +587,7 @@ export default function StudentDashboard() {
                         </Box>
                       )}
                       {selectedFaculty && (
-                        <ChakraButton size="xs" variant="link" colorScheme="blue" onClick={() => { setSelectedFaculty(''); setFacultySearch(''); }}>Change professor</ChakraButton>
+                        <ChakraButton size="xs" variant="link" colorScheme="blue" onClick={() => { setSelectedFaculty(''); setFacultySearch(''); }}>Change faculty member</ChakraButton>
                       )}
                     </FormControl>
                 </VStack>
@@ -595,10 +595,10 @@ export default function StudentDashboard() {
 
               <Box bg={cardBg} p={CARD_PAD} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm" minW={0}>
                 <Heading size="sm" color={textColor} mb={4}>
-                  {selectedFacultyObj ? `${selectedFacultyObj.name}'s Weekly Calendar` : 'Select a professor to view their calendar'}
+                  {selectedFacultyObj ? `${selectedFacultyObj.name}'s Weekly Calendar` : 'Select a faculty member to view their calendar'}
                 </Heading>
                 {!selectedFaculty && (
-                  <Text fontSize="sm" color={mutedText}>Search and choose a professor on the left to see when they can be booked.</Text>
+                  <Text fontSize="sm" color={mutedText}>Search and choose a faculty member to see their open times.</Text>
                 )}
                 {selectedFaculty && scheduleLoading && (
                   <Text fontSize="sm" color={mutedText}>Loading schedule...</Text>
@@ -654,13 +654,13 @@ export default function StudentDashboard() {
       <Modal isOpen={!!cancelTarget} onClose={() => !cancelBusy && setCancelTarget(null)} isCentered>
         <ModalOverlay />
         <ModalContent>
-          <ModalHeader>{cancelTarget?.status === 'APPROVED' ? 'Cancel this appointment?' : 'Cancel this request?'}</ModalHeader>
+          <ModalHeader>{cancelTarget?.status === 'APPROVED' ? 'Cancel this consultation appointment?' : 'Cancel this request?'}</ModalHeader>
           <ModalCloseButton isDisabled={cancelBusy} />
           <ModalBody>
             {cancelTarget && (
               <Text fontSize="sm" mb={4} color={mutedText}>
-                {cancelTarget.facultyId ? cancelTarget.facultyId.name : 'The professor'} — {formatDate(cancelTarget.date)} at {formatTime(cancelTarget.time)}.
-                {cancelTarget.status === 'APPROVED' ? ' The professor already approved this, and will be notified.' : ''}
+                {cancelTarget.facultyId ? cancelTarget.facultyId.name : 'The faculty member'} — {formatDate(cancelTarget.date)} at {formatTime(cancelTarget.time)}.
+                {cancelTarget.status === 'APPROVED' ? ' The faculty member already approved this, and will be notified.' : ''}
               </Text>
             )}
             {cancelTarget && (
@@ -683,7 +683,7 @@ export default function StudentDashboard() {
           <ModalBody>
             {missTarget && (
               <Text fontSize="sm" mb={4} color={mutedText}>
-                {missTarget.facultyId ? missTarget.facultyId.name : 'The professor'} — {formatDate(missTarget.date)} at {formatTime(missTarget.time)}. The professor will be notified and will see your reason.
+                {missTarget.facultyId ? missTarget.facultyId.name : 'The faculty member'} — {formatDate(missTarget.date)} at {formatTime(missTarget.time)}. The faculty member will be notified and will see your reason.
               </Text>
             )}
             {missTarget && (
@@ -725,7 +725,7 @@ export default function StudentDashboard() {
           <ModalHeader>Last hour of the day</ModalHeader>
           <ModalCloseButton />
           <ModalBody>
-            <Text fontSize="sm">This faculty may no longer be on campus. Do you still want to request?</Text>
+            <Text fontSize="sm">This faculty member may no longer be on campus. Do you still want to request this time?</Text>
             {lastSlotWarn && <Text fontSize="xs" color="gray.500" mt={2}>{slotLabel(lastSlotWarn)}. This is the last open hour of a part-time faculty member's day.</Text>}
           </ModalBody>
           <ModalFooter>

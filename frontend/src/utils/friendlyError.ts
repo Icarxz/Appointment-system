@@ -11,21 +11,30 @@ export function responseError(response: Pick<Response, 'status'>, message: unkno
   return Object.assign(new Error(typeof message === 'string' ? message : ''), { status: response.status });
 }
 
-export function friendlyError(error: unknown, fallback: string): string {
+/**
+ * The text to show for an error. Most statuses get a general text, because the server's own may say only "Forbidden".
+ * `showServerText`: statuses for which this caller knows the server sends a sentence written for the user
+ * (401 and 403 when logging in, 429 when sending a request), so that sentence is shown instead.
+ */
+export function friendlyError(error: unknown, fallback: string, showServerText: readonly number[] = []): string {
   const details = error && typeof error === 'object' ? error as ErrorDetails : undefined;
   const status = typeof details?.status === 'number'
     ? details.status
     : typeof details?.response?.status === 'number' ? details.response.status : undefined;
 
-  if (status === 401) return 'Your session expired. Please sign in again.';
-  if (status === 403) return "You don't have permission to do that.";
-  if (status === 404) return 'That item could not be found. It may have been removed.';
-  if (status === 429) return 'Too many attempts. Please wait a minute and try again.';
-  if (status !== undefined && status >= 500) return SERVER_ERROR;
-
   const message = typeof error === 'string'
     ? error
     : typeof details?.message === 'string' ? details.message : '';
+  const useServerText = status !== undefined && showServerText.includes(status) && message.trim() !== '';
+
+  if (!useServerText) {
+    if (status === 401) return 'Your session expired. Please log in again.';
+    if (status === 403) return "You don't have permission to do that.";
+    if (status === 404) return 'That item could not be found. It may have been removed.';
+    if (status === 429) return 'Too many attempts. Please wait a minute and try again.';
+    if (status !== undefined && status >= 500) return SERVER_ERROR;
+  }
+
   if (/\b(?:failed to fetch|fetch failed|network error|load failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT)\b/i.test(message)
     || (error instanceof TypeError && !message.trim())) {
     return NETWORK_ERROR;

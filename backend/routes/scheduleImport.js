@@ -16,7 +16,7 @@ const { requireAuth } = require('../middleware/auth');
 const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const ScheduleImport = require('../models/ScheduleImport');
-const { notify } = require('../utils/notify');
+const { notify, fmtDate } = require('../utils/notify');
 const { fingerprint, replaceSchedule } = require('../utils/scheduleSwap');
 const { checkEffectivityDate, revalidate, applyImport, checkRestore } = require('../utils/scheduleImportService');
 const { activeImportsFilter } = require('../utils/scheduleStore');
@@ -174,7 +174,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
           userId: facultyId, eventType: 'SCHEDULE_IMPORT_STAGED', actorId: req.user.userId, actorRole: req.user.role,
           details: { importId: staged._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, term: record.term, academicYear: record.academicYear, confirmedBy: req.user.userId, confirmedByRole: req.user.role },
         });
-        await notify([facultyId], { type: 'SCHEDULE_IMPORT', title: 'Schedule scheduled', message: `A new class schedule${forTab} will take effect on ${effectivityDate}.`, page: 'schedule' });
+        await notify([facultyId], { type: 'SCHEDULE_IMPORT', title: 'A new class schedule is coming', message: `A new class schedule${forTab} will take effect on ${fmtDate(effectivityDate)}.`, page: 'schedule' });
         return res.json({ status: 'SCHEDULED', importId: staged._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, warnings: check.warnings });
       }
 

@@ -2,7 +2,7 @@ const cron = require('node-cron');
 const ScheduleImport = require('../models/ScheduleImport');
 const Appointment = require('../models/Appointment');
 const User = require('../models/User');
-const { notify } = require('../utils/notify');
+const { notify, fmtDate } = require('../utils/notify');
 const { manilaNow } = require('../utils/manilaTime');
 const { revalidate, applyImport } = require('../utils/scheduleImportService');
 const { activeImportsFilter } = require('../utils/scheduleStore');
@@ -28,7 +28,7 @@ async function activateDueImports() {
         userId: imp.facultyId, eventType: 'SCHEDULE_IMPORT_FAILED', actorRole: 'SYSTEM',
         details: { importId: imp._id, effectivityDate: imp.effectivityDate, reason },
       });
-      await notify([imp.facultyId, imp.uploadedBy], { type: 'SCHEDULE_IMPORT', title: 'Scheduled class schedule was not applied', message: `The schedule effective ${imp.effectivityDate} could not be applied: ${reason} Your current schedule was not changed.`, page: 'schedule' });
+      await notify([imp.facultyId, imp.uploadedBy], { type: 'SCHEDULE_IMPORT', title: 'New class schedule was not applied', message: `The class schedule set for ${fmtDate(imp.effectivityDate)} could not be applied: ${reason} The current schedule was not changed.`, page: 'schedule' });
     };
     try {
       const target = await User.findOne({ _id: imp.facultyId, role: { $in: ['FACULTY', 'DEAN'] } }).select('name').lean();
@@ -64,7 +64,7 @@ async function activateDueImports() {
       } catch (historyError) {
         console.error('Schedule import applied but its history event could not be recorded:', historyError.message);
       }
-      await notify([imp.facultyId], { type: 'SCHEDULE_IMPORT', title: 'New class schedule is now in effect', message: `Your class schedule${tab.name ? ` (${tab.name})` : ''} effective ${imp.effectivityDate} is now in place.`, page: 'schedule' });
+      await notify([imp.facultyId], { type: 'SCHEDULE_IMPORT', title: 'New class schedule is now in effect', message: `Your new class schedule${tab.name ? ` (${tab.name})` : ''}, effective ${fmtDate(imp.effectivityDate)}, is now in use.`, page: 'schedule' });
       applied++;
     } catch (e) {
       await fail('A server error stopped it. Nothing was changed unless the schedule page says otherwise.')

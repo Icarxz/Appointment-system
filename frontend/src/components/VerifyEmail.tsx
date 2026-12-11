@@ -102,7 +102,7 @@ export default function VerifyEmail() {
               <Heading size="md" color={headingColor}>Email verified</Heading>
               <Text color="gray.500">{message}</Text>
               <Button as={RouterLink} to="/" colorScheme="blue" size="lg" w="100%">
-                Go to Login
+                Go to log in
               </Button>
             </>
           )}
@@ -137,7 +137,7 @@ export default function VerifyEmail() {
               </Box>
 
               <Button as={RouterLink} to="/" colorScheme="blue" size="md" w="100%" variant="outline">
-                Back to Login
+                Back to log in
               </Button>
             </>
           )}

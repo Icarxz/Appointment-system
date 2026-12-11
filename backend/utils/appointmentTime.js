@@ -25,10 +25,11 @@ const hasStarted = (apt, nowMs = Date.now()) => minutesUntil(apt.date, apt.time,
 // A miss (Missed by Student or Missed by Faculty) may be marked once the grace period after the start has passed.
 const canMarkMissed = (apt, nowMs = Date.now()) => minutesUntil(apt.date, apt.time, nowMs) <= -MISS_GRACE_MINUTES;
 // A marked miss (MISSED (STUDENT) or MISSED (FACULTY)) can be corrected by signing off the consultation, for 24 hours after it
-// was marked. Older records without missedAt fall back to the last update time.
+// was marked. Older records without missedAt fall back to the last update time. A miss the STUDENT reported is never corrected
+// this way: the faculty member could otherwise erase a report about themselves.
 const isMissed = (apt) => apt.status === 'MISSED (STUDENT)' || apt.status === 'MISSED (FACULTY)';
 const canCorrectMiss = (apt, nowMs = Date.now()) => {
-  if (!isMissed(apt)) return false;
+  if (!isMissed(apt) || apt.missedBy === 'STUDENT') return false;
   const since = apt.missedAt || apt.updatedAt;
   if (!since) return false;
   return nowMs - new Date(since).getTime() <= CORRECTION_HOURS * 3600000;

@@ -19,7 +19,7 @@ export const FACULTY_CANCEL_REASONS: CancelReasonOption[] = [
   { label: 'Official University Duties', hint: 'e.g., Administrative meeting, committee assignment, faculty assembly' },
   { label: 'Emergency Leave / Personal Leave', hint: 'e.g., Sick leave, emergency personal leave' },
   { label: 'Teaching Overload / Class Extension', hint: 'e.g., Extended class discussion, makeup class' },
-  { label: 'Slot Unavailable / Fully Booked', hint: 'If the slot was accidentally double-booked or clashed with a fixed consultation limit' },
+  { label: 'Time Not Available / Already Full', hint: 'e.g., The time was given to another student, or a consultation limit was reached' },
 ];
 
 // Reasons for marking a consultation as missed (the other person sees the reason, as with a cancellation).
@@ -30,9 +30,9 @@ export const FACULTY_MISSED_REASONS: CancelReasonOption[] = [
 ];
 
 export const STUDENT_MISSED_REASONS: CancelReasonOption[] = [
-  { label: 'Instructor did not arrive within 30 minutes', hint: 'You waited and the instructor did not come' },
-  { label: 'Instructor was not at the meeting place', hint: 'The instructor was not where the consultation was to be held' },
-  { label: 'Instructor could not be reached', hint: 'No answer to messages or calls during the consultation time' },
+  { label: 'Faculty member did not arrive within 30 minutes', hint: 'You waited and the faculty member did not come' },
+  { label: 'Faculty member was not at the agreed place', hint: 'The faculty member was not where the consultation was to be held' },
+  { label: 'Faculty member could not be reached', hint: 'No answer to messages or calls during the consultation time' },
 ];
 
 // Reasons for appealing a missed or cancelled consultation (shown in the same dropdown picker).

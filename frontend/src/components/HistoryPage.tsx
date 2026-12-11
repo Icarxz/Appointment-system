@@ -397,7 +397,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
             const earlierRole = appointment.historyRole !== currentRole && !(currentRole === 'DEAN' && appointment.historyRole === 'FACULTY');
             const notes = [
               appointment.cancelReason && `Cancellation: ${appointment.cancelReason}`,
-              appointment.missReason && `Missed: ${appointment.missReason}`,
+              appointment.missReason && `${appointment.status === 'COMPLETED' ? 'Marked missed, then corrected' : 'Missed'}: ${appointment.missReason}`,
               appointment.casePresented && `Case: ${appointment.casePresented}`,
               appointment.interventionTaken && `Intervention: ${appointment.interventionTaken}`,
               appointment.remarks && `Notes: ${appointment.remarks}`,

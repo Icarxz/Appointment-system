@@ -2,7 +2,7 @@
 // jobs/semesterCarryOver.js and scripts/migrateScheduleSemesters.js; these functions decide WHAT they do.
 
 // Carry-over: on a semester's start, every faculty member with a schedule in an earlier semester but none prepared for
-// this one gets the latest earlier semester copied (with its Set A / Set B setting).
+// this one keeps the schedule of the latest earlier semester (with its Set A / Set B setting). No rows are copied.
 //   todayKey:  the semester that is active today
 //   people:    [facultyId]
 //   semesters: FacultySemester rows [{ facultyId, semesterKey, alternation }]
@@ -16,7 +16,7 @@ function planCarryOver(todayKey, people = [], semesters = []) {
   }
   const plan = [];
   for (const [facultyId, list] of byPerson) {
-    if (list.some(s => s.semesterKey === todayKey)) continue;                 // prepared (or already carried)
+    if (list.some(s => s.semesterKey === todayKey)) continue;                 // prepared (or already handled)
     const earlier = list.filter(s => s.semesterKey < todayKey).sort((a, b) => b.semesterKey.localeCompare(a.semesterKey))[0];
     if (!earlier) continue;                                                     // nothing to carry
     plan.push({ facultyId, fromKey: earlier.semesterKey, alternation: Boolean(earlier.alternation), keepSet: earlier.alternation ? null : (earlier.keepSet || null) });

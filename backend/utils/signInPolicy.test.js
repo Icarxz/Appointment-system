@@ -111,7 +111,7 @@ test('wrong-tab check: student vs faculty & staff', () => {
 
 test('Log in never creates a student, but a roster-listed staff first sign-in still works', () => {
   const { loginNeedsAccount } = require('./signInPolicy');
-  assert.match(loginNeedsAccount('LOGIN', 'CREATE', 'STUDENT'), /Sign up/);
+  assert.match(loginNeedsAccount('LOGIN', 'CREATE', 'STUDENT'), /No account was found.*System Administrator/);
   assert.strictEqual(loginNeedsAccount('LOGIN', 'CREATE', 'FACULTY'), null); // administrator already listed them
   assert.strictEqual(loginNeedsAccount('LOGIN', 'CREATE', 'ADMIN'), null);   // ADMIN_EMAILS
   assert.strictEqual(loginNeedsAccount('LOGIN', 'LOGIN', 'STUDENT'), null);  // existing account

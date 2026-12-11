@@ -60,7 +60,7 @@ async function targetOf(req, { manage = false } = {}) {
     if (asked && String(asked) !== self) return { status: 403, error: 'You can only change your own schedules.' };
     id = self;
   }
-  if (!mongoose.isValidObjectId(id)) return { status: 400, error: 'Choose an instructor.' };
+  if (!mongoose.isValidObjectId(id)) return { status: 400, error: 'Choose a faculty member.' };
   const owner = await User.findOne({ _id: id, role: { $in: ['FACULTY', 'DEAN'] } }).select('name role googleSub privacyAcceptedAt');
   if (!owner) return { status: 404, error: 'Faculty member not found.' };
   return { owner, isOwner: String(owner._id) === self };

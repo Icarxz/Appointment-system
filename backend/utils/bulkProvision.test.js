@@ -36,7 +36,7 @@ test('rejects wrong domain, bad ID and bad cohort', () => {
   }, 'student', domains);
   assert.equal(result.valid, false);
   assert.match(result.errors.join(' '), /school domain/i);
-  assert.match(result.errors.join(' '), /Student ID/i);
+  assert.match(result.errors.join(' '), /School ID must look like/i);
   assert.match(result.errors.join(' '), /program, year and section/i);
 });
 
@@ -117,7 +117,7 @@ test('rejects formula-injection values', () => {
     section: 'A',
   }, 'student', domains);
   assert.equal(result.valid, false);
-  assert.match(result.errors.join(' '), /formula/i);
+  assert.match(result.errors.join(' '), /cannot start with =/i);
 });
 
 test('reads rich-text values and normalizes common Excel casing', () => {
@@ -160,8 +160,8 @@ test('marks duplicate emails and IDs within a spreadsheet', async () => {
   ], 'student', { ALLOWED_EMAIL_DOMAIN: 'antiquespride.edu.ph' });
   assert.equal(results[0].valid, false);
   assert.equal(results[1].valid, false);
-  assert.match(results[0].errors.join(' '), /Duplicate email within/i);
-  assert.match(results[1].errors.join(' '), /Duplicate School ID within/i);
+  assert.match(results[0].errors.join(' '), /email appears more than once/i);
+  assert.match(results[1].errors.join(' '), /School ID appears more than once/i);
 });
 
 test('marks database email and ID duplicates', async () => {
@@ -180,8 +180,8 @@ test('marks database email and ID duplicates', async () => {
     { name: 'Existing Student', email: 'existing@antiquespride.edu.ph', schoolId: '2025-S00009', program: 'BS INFO', year: '1', section: 'A', gender: 'Male' },
   ], 'student', { ALLOWED_EMAIL_DOMAIN: 'antiquespride.edu.ph' });
   assert.equal(results[0].valid, false);
-  assert.match(results[0].errors.join(' '), /Duplicate email in the database/i);
-  assert.match(results[0].errors.join(' '), /Duplicate School ID in the database/i);
+  assert.match(results[0].errors.join(' '), /already uses this email/i);
+  assert.match(results[0].errors.join(' '), /already uses this School ID/i);
 });
 
 test('revalidates edited submitted values without losing spreadsheet row numbers', async () => {

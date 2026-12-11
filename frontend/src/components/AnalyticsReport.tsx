@@ -110,7 +110,7 @@ export default function AnalyticsReport() {
   const overview = (
     <Grid templateColumns={{ base: '1fr', xl: TILE_COLUMNS }} gap={4} alignItems="start">
       <SimpleGrid columns={{ base: 2, md: 3, xl: 6 }} spacing={3}>
-        <KpiTile dense label="Requests" icon={<CheckCircleIcon />} value={k.requests.total} sub={trend(k.requests)} accent="#2563eb" hint="All requests that were reviewed or happened. Requests still waiting for an answer are not counted."
+        <KpiTile dense label="Requests" icon={<CheckCircleIcon />} value={k.requests.total} sub={trend(k.requests)} accent="#2563eb" hint="All requests, except those still waiting for an answer."
           onClick={() => open('Requests', data.drilldown.requests)} />
         <KpiTile dense label="Pending" icon={<TimeIcon />} value={o.pending} sub="waiting for a faculty answer" accent="#0891b2" hint="Submitted but not answered yet. Pending requests are not included in Requests, Completed or any rate." />
         <KpiTile dense label="Completed" icon={<CheckCircleIcon />} value={k.completed.total} sub={trend(k.completed)} accent="#16a34a" onClick={() => open('Completed consultations', data.drilldown.completed)} />
@@ -133,11 +133,11 @@ export default function AnalyticsReport() {
       </SimpleGrid>
 
       <SimpleGrid columns={{ base: 1, lg: 2 }} spacing={4} alignItems="stretch">
-        <ChartCard title="What happened to requests" hint={`Share of each outcome among the ${o.requests} requests that were answered or happened. ${o.pending} pending are not included. Who missed or cancelled is on the Missed and Cancelled tiles.`}>
+        <ChartCard title="What happened to requests" hint={`Share of each outcome among ${o.requests} requests. The ${o.pending} still pending are not included. Who missed or cancelled is on the Missed and Cancelled tiles.`}>
           <StackedBar segments={[
             { label: 'Completed', value: o.completed, color: OUTCOME_COLORS.completed },
             { label: 'Upcoming', value: o.upcoming, color: OUTCOME_COLORS.upcoming },
-            { label: 'Declined', value: o.declined, color: OUTCOME_COLORS.declined },
+            { label: 'Rejected', value: o.declined, color: OUTCOME_COLORS.declined },
             { label: 'Expired (no response)', value: o.expired, color: OUTCOME_COLORS.expired },
             { label: 'Missed', value: o.missedStudent + o.missedFaculty, color: OUTCOME_COLORS.missedStudent },
             { label: 'Cancelled', value: o.cancelledStudent + o.cancelledFaculty, color: OUTCOME_COLORS.cancelledFaculty },
@@ -156,7 +156,7 @@ export default function AnalyticsReport() {
     <Box {...tableBox}>
       <Table size="sm">
         <Thead position="sticky" top={0} bg={surface} zIndex={1}><Tr>
-          <Th color={muted}>Faculty</Th><Th color={muted} isNumeric>Completed</Th><Th color={muted} isNumeric>Declined</Th><Th color={muted} isNumeric>Expired</Th>
+          <Th color={muted}>Faculty Member</Th><Th color={muted} isNumeric>Completed</Th><Th color={muted} isNumeric>Rejected</Th><Th color={muted} isNumeric>Expired</Th>
           <Th color={muted} isNumeric>Cancelled by faculty</Th><Th color={muted} isNumeric>Missed by faculty</Th><Th color={muted} isNumeric>Missed by student</Th>
         </Tr></Thead>
         <Tbody>
@@ -177,7 +177,7 @@ export default function AnalyticsReport() {
     <Box {...tableBox}>
       <Table size="sm">
         <Thead position="sticky" top={0} bg={surface} zIndex={1}><Tr>
-          <Th color={muted}>Student</Th><Th color={muted} isNumeric>Completed</Th><Th color={muted} isNumeric>Declined</Th>
+          <Th color={muted}>Student</Th><Th color={muted} isNumeric>Completed</Th><Th color={muted} isNumeric>Rejected</Th>
           <Th color={muted} isNumeric>Cancelled by student</Th><Th color={muted} isNumeric>Missed by student</Th>
         </Tr></Thead>
         <Tbody>
@@ -256,7 +256,7 @@ export default function AnalyticsReport() {
       <ChartCard title="Users by role" hint="Active accounts.">
         <HBarChart color="#2563eb" items={data.accountHealth.byRole.map(r => ({ label: ROLE_NAMES[r.label] || r.label, value: r.value }))} />
       </ChartCard>
-      <ChartCard title="Profile completion" hint="Students without a finished profile can browse but not book. Open a row to see who.">
+      <ChartCard title="Profile completion" hint="Students who have not finished their profile can look around but cannot request a consultation appointment. Open a row to see who.">
         <Accordion allowMultiple>
           {data.accountHealth.profile.map(p => (
             <AccordionItem key={p.role} borderColor={border} isDisabled={p.incomplete === 0}>

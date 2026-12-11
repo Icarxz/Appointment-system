@@ -17,7 +17,7 @@ const MAX_ROWS = 200;                        // a real load has about 15 rows; t
 const TITLES = new Set(['MIT', 'MSIT', 'MS', 'MBA', 'MAED', 'DIT', 'LPT', 'PHD', 'DBA', 'EDD', 'DR', 'MR', 'MRS', 'ENGR', 'PROF']);
 const FLAG_TEXT = {
   'room-prefix-check': 'The room starts with "ICT": the scan may have misread "IICT". Check it against the scan.',
-  'low-confidence': 'Low OCR confidence. Check this row against the scan.',
+  'low-confidence': 'This row was hard to read. Check it against the scan.',
 };
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -121,7 +121,7 @@ function validateDraft({ classes = [], consultationHours = [], metadata = {}, wo
   if (identity.status === 'mismatch') {
     err('IDENTITY_MISMATCH', `The printed name "${identity.read}" does not match the selected account "${targetName}". Choose the right faculty account or a different document.`);
   } else if (identity.status === 'unreadable' && !identityConfirmed) {
-    err('IDENTITY_NOT_CONFIRMED', 'The printed faculty name is missing, low-confidence or covered by a signature, so it cannot be checked automatically. Compare the scan with the selected account and confirm it belongs to them.');
+    err('IDENTITY_NOT_CONFIRMED', 'The printed faculty name is missing, hard to read or covered by a signature, so it cannot be checked automatically. Compare the scan with the selected account and confirm it belongs to them.');
   }
   for (const k of ['term', 'academicYear', 'effectivityDate']) {
     if (!metadata[k]) warn('METADATA_MISSING', `${k === 'academicYear' ? 'Academic year' : k === 'effectivityDate' ? 'Effectivity date' : 'Term'} was not read from the document. Enter it when confirming.`);
@@ -172,7 +172,7 @@ function validateDraft({ classes = [], consultationHours = [], metadata = {}, wo
   // Workload cross-check: the teaching hours in the blocks should equal lecture + laboratory hours printed on the sheet
   const teachingHours = record.reduce((n, { rec }) => (TIME_RE.test(rec.startTime) && TIME_RE.test(rec.endTime) ? n + Math.max(0, timeToMinutes(rec.endTime) - timeToMinutes(rec.startTime)) : n), 0) / 60;
   if (Number.isFinite(workload.lectureHours) && Number.isFinite(workload.laboratoryHours) && Math.abs(teachingHours - (workload.lectureHours + workload.laboratoryHours)) > 0.01) {
-    warn('WORKLOAD_MISMATCH', `The teaching blocks add up to ${teachingHours} hours but the sheet says ${workload.lectureHours + workload.laboratoryHours} (lecture + laboratory).`);
+    warn('WORKLOAD_MISMATCH', `The classes add up to ${teachingHours} hours but the sheet says ${workload.lectureHours + workload.laboratoryHours} (lecture + laboratory).`);
   }
 
   return {

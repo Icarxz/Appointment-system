@@ -103,12 +103,12 @@ export const MISS_GRACE_MINUTES = 30;
 export const canMarkMissedNow = (date: string, time: string): boolean =>
   Date.now() >= new Date(`${date}T${time}:00+08:00`).getTime() + MISS_GRACE_MINUTES * 60000;
 
-// A marked miss can still be corrected (signed off as completed) for 24 hours after it was marked
-// (must match CORRECTION_HOURS in backend/utils/appointmentTime.js).
+// A miss marked by the faculty member or the system can be corrected (completed) for 24 hours after it was marked. One the
+// student reported cannot. Same rule as canCorrectMiss and CORRECTION_HOURS in backend/utils/appointmentTime.js.
 export const CORRECTION_HOURS = 24;
 
-export const canCorrectMissNow = (apt: { status: string; missedAt?: string; updatedAt?: string }): boolean => {
-  if (apt.status !== 'MISSED (STUDENT)' && apt.status !== 'MISSED (FACULTY)') return false;
+export const canCorrectMissNow = (apt: { status: string; missedBy?: string; missedAt?: string; updatedAt?: string }): boolean => {
+  if ((apt.status !== 'MISSED (STUDENT)' && apt.status !== 'MISSED (FACULTY)') || apt.missedBy === 'STUDENT') return false;
   const since = apt.missedAt || apt.updatedAt;
   return !!since && Date.now() - new Date(since).getTime() <= CORRECTION_HOURS * 3600000;
 };
@@ -145,9 +145,9 @@ export interface RequestRow {
  */
 export const reasonLine = (apt: { status: string; cancelReason?: string; missReason?: string; missedBy?: string }, role: string): string => {
   const s = apt.status;
-  if (role === 'STUDENT' && apt.cancelReason && (s === 'REJECTED' || s === 'CANCELLED BY FACULTY' || s === 'CANCELLED (FACULTY ON LEAVE)')) return `Reason from professor: ${apt.cancelReason}`;
+  if (role === 'STUDENT' && apt.cancelReason && (s === 'REJECTED' || s === 'CANCELLED BY FACULTY' || s === 'CANCELLED (FACULTY ON LEAVE)')) return `Reason from faculty member: ${apt.cancelReason}`;
   if (role === 'FACULTY' && apt.cancelReason && s === 'CANCELLED BY STUDENT') return `Reason from student: ${apt.cancelReason}`;
-  if (apt.missReason && s === 'MISSED (STUDENT)' && role === 'STUDENT') return `Reason from professor: ${apt.missReason}`;
+  if (apt.missReason && s === 'MISSED (STUDENT)' && role === 'STUDENT') return `Reason from faculty member: ${apt.missReason}`;
   if (apt.missReason && s === 'MISSED (FACULTY)') {
     if (apt.missedBy === 'SYSTEM') return `Reason: ${apt.missReason}`;
     if (role === 'FACULTY') return `Reason from student: ${apt.missReason}`;

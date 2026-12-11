@@ -797,7 +797,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                   </ButtonGroup>
                   <FormHelperText>
                     {dialog.firstWeek === 'this' ? 'This week uses Set A, next week Set B, and so on.' : 'This week uses Set B, next week Set A, and so on.'}
-                    {' '}Weeks keep counting through breaks and holidays. Each schedule needs 4 hours of consultation hours.
+                    {' '}Weeks keep counting through breaks and holidays. Each schedule needs 4 consultation hours a week.
                   </FormHelperText>
                 </FormControl>
                 {dialog.setAId === dialog.setBId && <Text mt={3} fontSize="sm" color="red.500">Set A and Set B must be different schedules.</Text>}
@@ -865,7 +865,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
               </List>
               <Text fontSize="xs" color={muted} mt={3}>{asAdmin
                 ? `${ownerName} must answer or cancel these on their Requests page first. Then try again.`
-                : 'Decline, cancel or reschedule these on your Requests page, then try again.'}</Text>
+                : 'Answer or cancel these on your Requests page first. Then try again.'}</Text>
             </ModalBody>
           )}
           <ModalFooter>
@@ -914,7 +914,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                       <option value="consultation">Fixed weekly hours (count toward your 4 hours)</option>
                       <option value="added">Added hours (extra, in your vacant time)</option>
                     </Select>
-                    <FormHelperText>Students can book both kinds. Fixed hours are Monday to Friday; added hours can be on any day, Saturday and Sunday included.</FormHelperText>
+                    <FormHelperText>Students can send requests for both kinds. Fixed hours are Monday to Friday; added hours can be on any day, Saturday and Sunday included.</FormHelperText>
                   </FormControl>
                 )}
 

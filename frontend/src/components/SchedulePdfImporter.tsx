@@ -70,7 +70,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   const askConfirm = () => {
     const future = /^\d{4}-\d{2}-\d{2}$/.test(effDate) && effDate > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
     setConfirmCfg({
-      title: future ? 'Schedule this class schedule?' : 'Replace the current schedule?',
+      title: future ? 'Start this schedule on a later date?' : 'Replace the current schedule?',
       body: future
         ? <>The new schedule for <b>{facultyName}</b>{chosen ? <> goes into <b>{chosen.name}</b> and</> : ''} will start on <b>{effDate}</b>. Until then the current schedule stays. It is checked again on that day.</>
         : <>This replaces all of <b>{facultyName}</b>'s classes and official consultation hours{chosen ? <> in <b>{chosen.name}</b></> : ''} with the {classes.length} class(es) and {hours.length} consultation block(s) shown here. The old schedule is kept in the import history and can be undone. Appointments are not changed.{chosen && !chosenInUse ? <> {chosen.name} is on standby, so students keep seeing {inUseNames || 'the active schedule'}.</> : ''}</>,
@@ -105,7 +105,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
     title: state.kind === 'bulk' ? 'Cancel this schedule review?' : 'Discard this schedule import?',
     body: state.kind === 'bulk'
       ? <>The edits and check results for this PDF will be discarded. The rest of the bulk import will remain.</>
-      : <>The PDF, edits, and check results in this import session will be cleared.</>,
+      : <>The PDF, your edits and the check results will be cleared.</>,
     confirmLabel: state.kind === 'bulk' ? 'Cancel review' : 'Discard import',
     run: state.kind === 'bulk' ? actions.closeReview : actions.clear,
   });
@@ -121,7 +121,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
               <Alert status="success" borderRadius="md"><AlertIcon />
                 <Text fontSize="sm">{outcome.status === 'ACTIVE'
                   ? <><b>Schedule applied.</b> {facultyName}'s class schedule and official consultation hours{outcome.scheduleName ? ` in ${outcome.scheduleName}` : ''} were replaced{outcome.counts ? ` (${outcome.counts.classes} class(es), ${outcome.counts.hours} consultation block(s))` : ''}. The previous schedule is in the import history.</>
-                  : <><b>Schedule scheduled.</b> It will be applied{outcome.scheduleName ? ` to ${outcome.scheduleName}` : ''} on {outcome.effectivityDate} after one more check. The current schedule stays until then.</>}</Text>
+                  : <><b>Import scheduled.</b> It will be applied{outcome.scheduleName ? ` to ${outcome.scheduleName}` : ''} on {outcome.effectivityDate} after one more check. The current schedule stays until then.</>}</Text>
               </Alert>
               <HStack justify="flex-end"><Button colorScheme="blue" onClick={state.kind === 'bulk' ? actions.closeReview : actions.clear}>Done</Button></HStack>
             </VStack>
