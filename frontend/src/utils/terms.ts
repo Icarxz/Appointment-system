@@ -1,4 +1,4 @@
-// One source for the words users read (owner glossary, Dec 10 2026, doc 6). Import from here instead of typing the
+// One source for the words users read (owner glossary, doc 6, approved Dec 11 2026). Import from here instead of typing the
 // words again, so the same thing is never called two names. The check in terms.test.mjs fails on the BANNED words.
 
 export const TERMS = {
@@ -10,6 +10,8 @@ export const TERMS = {
   /** A faculty member's open times. */
   hours: 'consultation hours',
   faculty: 'faculty member',
+  /** The same, as a field label or column heading. */
+  facultyLabel: 'Faculty Member',
   admin: 'System Administrator',
   /** The field a student fills in. */
   purpose: 'Purpose',
@@ -18,10 +20,25 @@ export const TERMS = {
   /** Landing page section that lists what the student does (was "How it Works"). */
   howToTitle: 'How to Request a Consultation Appointment',
   howToNav: 'How to Request',
+  /** What a faculty member does with a request. */
+  approve: 'Approve',
+  reject: 'Reject',
+  /** What a student does with a different time that was offered (owner, Dec 11). Faculty members never "decline". */
+  declineOffer: 'Decline',
+  /** Request states. */
+  pending: 'Pending',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+  completed: 'Completed',
+  missed: 'Missed',
+  /** Free places in a group session. */
+  spot: 'spot',
+  spots: 'spots',
 } as const;
 
 /** Words that must not appear in user-facing text, each with the word to use instead. Ask the owner before adding one. */
-export const BANNED: { pattern: RegExp; use: string }[] = [
+export const BANNED: { pattern: RegExp; use: string; except?: RegExp }[] = [
   { pattern: /\bappoint(s|ed|ing)?\b/i, use: 'request (a consultation appointment)' },
   { pattern: /\bset an appointment\b/i, use: 'request a consultation appointment' },
   { pattern: /\bschedule (your|a) consultation\b/i, use: 'request a consultation appointment' },
@@ -29,7 +46,8 @@ export const BANNED: { pattern: RegExp; use: string }[] = [
   { pattern: /\b(professor|prof\.?|teacher|instructor)s?\b/i, use: 'faculty member' },
   { pattern: /\bconsultants?\b/i, use: 'faculty member' },
   { pattern: /\boffice hours\b/i, use: 'consultation hours' },
-  { pattern: /\bdeclin(e|es|ed|ing)\b/i, use: 'reject' },
+  // Allowed only where a student answers an offered time: the "Decline" button, "Offer declined", "accept or decline".
+  { pattern: /\bdeclin(e|es|ed|ing)\b/i, use: 'reject', except: /\boffer(ed|s)?\b|\baccepts? or declines?\b|^Decline$/i },
   { pattern: /\bseats?\b/i, use: 'spot / spots' },
   { pattern: /\blive status\b/i, use: 'Status, My Status' },
   { pattern: /\bpurpose of (your )?meeting\b/i, use: 'Purpose' },
@@ -37,10 +55,11 @@ export const BANNED: { pattern: RegExp; use: string }[] = [
   { pattern: /\bLogin\b/, use: 'Log in (verb) or Logged in' }, // capital L only: the API value 'LOGIN' is not text
 ];
 
-/** Every banned word found in `text`, with its replacement. Empty when the text is clean. */
+/** Every banned word found in one sentence or label, with its replacement. Empty when the text is clean. */
 export function findBanned(text: string): { word: string; use: string }[] {
   const found: { word: string; use: string }[] = [];
-  for (const { pattern, use } of BANNED) {
+  for (const { pattern, use, except } of BANNED) {
+    if (except?.test(text)) continue;
     const m = text.match(pattern);
     if (m) found.push({ word: m[0], use });
   }

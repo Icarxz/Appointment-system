@@ -1,15 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { BANNED, TERMS, findBanned } from './terms.ts';
 import { LANDING } from './landingCopy.ts';
 
 // Every string inside a value, however deeply nested.
 const strings = (v) => (typeof v === 'string' ? [v] : Object.values(v).flatMap(strings));
 
-// Page source with comments removed: comments may explain an old word ("was How it Works") without showing it.
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const withoutComments = (src) => src.replace(/\{?\/\*[\s\S]*?\*\/\}?/g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+// The text a source file can show: page text, string literals and templates. Comments, imports, object keys, compared
+// values and single lowercase words (code values such as 'login') are left out.
+function visibleText(rel) {
+  const file = ts.createSourceFile(rel, read(rel), ts.ScriptTarget.Latest, true, rel.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const out = [];
+  const add = (node, raw) => {
+    const text = raw.replace(/\s+/g, ' ').trim();
+    const p = node.parent;
+    if (!text || ts.isImportDeclaration(p) || ts.isLiteralTypeNode(p)) return;
+    if (ts.isPropertyAssignment(p) && p.name === node) return;
+    if (ts.isBinaryExpression(p) && /^[!=]==?$/.test(p.operatorToken.getText(file))) return;
+    if (!ts.isJsxText(node) && !/\s/.test(text) && !/^[A-Z][a-z]/.test(text)) return;
+    out.push(text);
+  };
+  const visit = (node) => {
+    if (ts.isJsxText(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) add(node, node.text);
+    else if (ts.isTemplateExpression(node)) add(node, node.head.text + node.templateSpans.map((s) => `…${s.literal.text}`).join(''));
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return out;
+}
 
 test('the check catches each banned word and passes the agreed words', () => {
   for (const bad of ['Appoint a consultation', 'Set an appointment', 'Book now', 'Prof. Cruz', 'approves or declines',
@@ -29,10 +51,32 @@ test('every sentence on the landing page uses the glossary words only', () => {
   assert.deepEqual(bad, []);
 });
 
-test('the landing page and index.html type no banned word outside the copy file', () => {
-  for (const file of ['../components/LandingPage.tsx', '../../index.html']) {
-    const found = findBanned(withoutComments(read(file)));
-    assert.deepEqual(found, [], `${file}: ${JSON.stringify(found)}`);
+// Files whose wording pass is done. Add a file here when its PR changes it (next: faculty and Dean, then Admin, then emails).
+const DONE = [
+  'LandingPage.tsx', 'GoogleSignInButton.tsx', 'VerifyEmail.tsx', 'ErrorBoundary.tsx', 'OnboardingModal.tsx',
+  'StudentDashboard.tsx', 'BookingConfirmModal.tsx', 'GroupSessionModal.tsx', 'WeeklyBookingCalendar.tsx', 'RequestList.tsx',
+  'AppealControls.tsx', 'AppealDialog.tsx', 'BulkCancelModal.tsx', 'CancelReasonPicker.tsx', 'appointmentStatus.ts',
+].map((f) => `../components/${f}`).concat('./friendlyError.ts');
+
+// Text in those files that belongs to a later PR: the faculty member's own cancel reason.
+const LATER = new Set([
+  'Slot Unavailable / Fully Booked',
+  'If the slot was accidentally double-booked or clashed with a fixed consultation limit',
+]);
+
+test('no banned word is shown by the files already done', () => {
+  const bad = DONE.flatMap((file) => visibleText(file).filter((s) => !LATER.has(s))
+    .flatMap((s) => findBanned(s).map((f) => `${file}: "${f.word}" in "${s}" (use ${f.use})`)));
+  assert.deepEqual(bad, []);
+  assert.deepEqual(findBanned(read('../../index.html')), []);
+});
+
+test('"decline" is only for a student answering an offered time', () => {
+  for (const ok of ['Decline', 'Offer declined', 'Decline the offered time?', 'Please accept or decline by 2:30 PM.']) {
+    assert.deepEqual(findBanned(ok), [], `wrongly caught: ${ok}`);
+  }
+  for (const bad of ['Request declined', 'Declined by me', 'The faculty member declined your request', 'will be declined']) {
+    assert.equal(findBanned(bad)[0]?.use, 'reject', `not caught: ${bad}`);
   }
 });
 

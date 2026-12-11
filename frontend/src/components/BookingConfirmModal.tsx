@@ -4,6 +4,7 @@ import {
   Select, Text, Textarea, VStack, useColorModeValue,
 } from '@chakra-ui/react';
 import type { Slot } from '../utils/weekGrid';
+import { TERMS } from '../utils/terms';
 
 // The confirm step after a student clicks a calendar cell: shows the chosen hour and its length, and asks for the
 // purpose of the meeting. The parent owns the form state and the submit (it posts the request).
@@ -38,33 +39,33 @@ export default function BookingConfirmModal({
     <Modal isOpen={isOpen} onClose={() => { if (!isSubmitting) onClose(); }} isCentered>
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader>Request this consultation</ModalHeader>
+        <ModalHeader pr={12}>Request this consultation appointment</ModalHeader>
         <ModalCloseButton isDisabled={isSubmitting} />
         <form onSubmit={onSubmit}>
           <ModalBody>
             <VStack align="stretch" spacing={4}>
-              <Box>{label('Professor')}<Text fontSize="sm">{facultyName}</Text></Box>
+              <Box>{label(TERMS.facultyLabel)}<Text fontSize="sm">{facultyName}</Text></Box>
               <Box>{label('When')}<Text fontSize="sm">{whenLabel}</Text></Box>
               <Box>
                 {label('Length')}
                 <Text fontSize="sm">{slot ? `${slot.duration} minutes` : ''}</Text>
-                <Text fontSize="xs" color={muted}>Your professor can shorten it when accepting.</Text>
+                <Text fontSize="xs" color={muted}>The faculty member can shorten it when approving.</Text>
               </Box>
               {slot && slot.pending > 0 && (
-                <Text fontSize="xs" color={muted}>{slot.pending} other {slot.pending === 1 ? 'student has' : 'students have'} already requested this hour. The professor accepts one.</Text>
+                <Text fontSize="xs" color={muted}>{slot.pending} other {slot.pending === 1 ? 'student has' : 'students have'} already requested this hour. The faculty member approves one.</Text>
               )}
               <FormControl isRequired>
-                <FormLabel>Purpose of Meeting</FormLabel>
-                <Select placeholder="Select a purpose" value={purpose} onChange={(e) => onPurposeChange(e.target.value)}>
+                <FormLabel>{TERMS.purpose}</FormLabel>
+                <Select placeholder="Select your Purpose" value={purpose} onChange={(e) => onPurposeChange(e.target.value)}>
                   {purposeOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                 </Select>
                 {purpose === 'Others' && (
-                  <Textarea mt={2} placeholder="Please specify your purpose..." value={reason} onChange={(e) => onReasonChange(e.target.value)} />
+                  <Textarea mt={2} placeholder="Please type your Purpose..." value={reason} onChange={(e) => onReasonChange(e.target.value)} />
                 )}
               </FormControl>
               {purpose !== 'Others' && offers.length > 0 && onJoin && offers.map(o => (
                 <Box key={o.groupId} p={3} borderWidth="1px" borderColor="yellow.400" borderRadius="md" bg={offerBg}>
-                  <Text fontSize="sm">A consultation for {purpose} is already approved at {formatTime(o.time)} ({o.seatsLeft} {o.seatsLeft === 1 ? 'spot' : 'spots'} left). You can join it, or keep your own time and submit below.</Text>
+                  <Text fontSize="sm">A consultation appointment for {purpose} is already Approved at {formatTime(o.time)} ({o.seatsLeft} {o.seatsLeft === 1 ? 'spot' : 'spots'} left). You can join it, or keep your own time and submit below.</Text>
                   <HStack mt={2} spacing={2}>
                     <Button size="sm" variant="outline" onClick={() => onJoin(o.groupId)} isDisabled={isSubmitting}>Join this consultation</Button>
                     {onViewOffer && <Button size="sm" variant="ghost" onClick={() => onViewOffer(o.groupId)} isDisabled={isSubmitting}>View Details</Button>}

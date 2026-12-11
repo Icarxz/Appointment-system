@@ -8,6 +8,7 @@ import CancelReasonPicker, { STUDENT_CANCEL_REASONS, FACULTY_CANCEL_REASONS } fr
 import { formatDate } from './dateUtils';
 import { hasStarted, isBeforeCutoff, CANCEL_CUTOFF_HOURS } from './appointmentStatus';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import { TERMS } from '../utils/terms';
 
 const fmtTime = (t: string) => {
   const [h, m] = (t || '00:00').split(':').map(Number);
@@ -44,7 +45,7 @@ export default function BulkCancelModal({ isOpen, onClose, role, appointments, o
   const tickable = rows.filter(canTick);
   const chosen = tickable.filter(a => picked[a._id]);
   const allOn = tickable.length > 0 && chosen.length === tickable.length;
-  const who = (a: any) => role === 'STUDENT' ? (a.facultyId?.name || 'Professor') : `${a.studentName} (${a.studentSection})`;
+  const who = (a: any) => role === 'STUDENT' ? (a.facultyId?.name || TERMS.facultyLabel) : `${a.studentName} (${a.studentSection})`;
 
   const close = () => { if (!busy) { setPicked({}); setReason(''); onClose(); } };
 
@@ -56,11 +57,11 @@ export default function BulkCancelModal({ isOpen, onClose, role, appointments, o
         body: JSON.stringify({ ids: chosen.map(a => a._id), reason }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw responseError(res, data.error || 'Could not cancel the selected appointments. Please try again.');
+      if (!res.ok) throw responseError(res, data.error || 'Could not cancel the selected consultation appointments. Please try again.');
       toast({ title: data.message, status: data.skipped?.length ? 'warning' : 'success', position: 'top' });
       setPicked({}); setReason(''); onDone(); onClose();
     } catch (e: any) {
-      toast({ title: 'Could not cancel', description: friendlyError(e, 'Could not cancel the selected appointments. Please try again.'), status: 'error', position: 'top' });
+      toast({ title: 'Could not cancel', description: friendlyError(e, 'Could not cancel the selected consultation appointments. Please try again.'), status: 'error', position: 'top' });
     }
     setBusy(false);
   };
@@ -69,10 +70,10 @@ export default function BulkCancelModal({ isOpen, onClose, role, appointments, o
     <Modal isOpen={isOpen} onClose={close} isCentered size="lg" scrollBehavior="inside">
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader>Cancel several appointments</ModalHeader>
+        <ModalHeader>Cancel several consultation appointments</ModalHeader>
         <ModalCloseButton />
         <ModalBody>
-          {rows.length === 0 ? <Text color={muted}>You have no upcoming appointments to cancel.</Text> : (
+          {rows.length === 0 ? <Text color={muted}>You have no upcoming requests or consultation appointments to cancel.</Text> : (
             <VStack align="stretch" spacing={3}>
               <Checkbox isChecked={allOn} isIndeterminate={chosen.length > 0 && !allOn} isDisabled={tickable.length === 0}
                 onChange={(e) => setPicked(e.target.checked ? Object.fromEntries(tickable.map(a => [a._id, true])) : {})}>
@@ -86,7 +87,7 @@ export default function BulkCancelModal({ isOpen, onClose, role, appointments, o
                       <Checkbox isDisabled={!ok} isChecked={!!picked[a._id]} onChange={(e) => setPicked({ ...picked, [a._id]: e.target.checked })} />
                       <VStack align="start" spacing={0} flex="1">
                         <Text fontSize="sm" fontWeight="600" color={text}>{who(a)}</Text>
-                        <Text fontSize="xs" color={muted}>{formatDate(a.date)} at {fmtTime(a.time)} · {a.status === 'PENDING' ? (role === 'FACULTY' ? 'Waiting for your answer (will be declined)' : 'Waiting for Faculty Approval') : 'Approved'}</Text>
+                        <Text fontSize="xs" color={muted}>{formatDate(a.date)} at {fmtTime(a.time)} · {a.status === 'PENDING' ? (role === 'FACULTY' ? 'Waiting for your answer (will be rejected)' : 'Waiting for Faculty Approval') : 'Approved'}</Text>
                       </VStack>
                       {!ok && <Text fontSize="xs" color={muted}>Within {CANCEL_CUTOFF_HOURS} hour</Text>}
                     </Flex>

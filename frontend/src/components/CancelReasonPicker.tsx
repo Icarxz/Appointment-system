@@ -30,9 +30,9 @@ export const FACULTY_MISSED_REASONS: CancelReasonOption[] = [
 ];
 
 export const STUDENT_MISSED_REASONS: CancelReasonOption[] = [
-  { label: 'Instructor did not arrive within 30 minutes', hint: 'You waited and the instructor did not come' },
-  { label: 'Instructor was not at the meeting place', hint: 'The instructor was not where the consultation was to be held' },
-  { label: 'Instructor could not be reached', hint: 'No answer to messages or calls during the consultation time' },
+  { label: 'Faculty member did not arrive within 30 minutes', hint: 'You waited and the faculty member did not come' },
+  { label: 'Faculty member was not at the agreed place', hint: 'The faculty member was not where the consultation was to be held' },
+  { label: 'Faculty member could not be reached', hint: 'No answer to messages or calls during the consultation time' },
 ];
 
 // Reasons for appealing a missed or cancelled consultation (shown in the same dropdown picker).

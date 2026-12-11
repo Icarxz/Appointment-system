@@ -145,9 +145,9 @@ export interface RequestRow {
  */
 export const reasonLine = (apt: { status: string; cancelReason?: string; missReason?: string; missedBy?: string }, role: string): string => {
   const s = apt.status;
-  if (role === 'STUDENT' && apt.cancelReason && (s === 'REJECTED' || s === 'CANCELLED BY FACULTY' || s === 'CANCELLED (FACULTY ON LEAVE)')) return `Reason from professor: ${apt.cancelReason}`;
+  if (role === 'STUDENT' && apt.cancelReason && (s === 'REJECTED' || s === 'CANCELLED BY FACULTY' || s === 'CANCELLED (FACULTY ON LEAVE)')) return `Reason from faculty member: ${apt.cancelReason}`;
   if (role === 'FACULTY' && apt.cancelReason && s === 'CANCELLED BY STUDENT') return `Reason from student: ${apt.cancelReason}`;
-  if (apt.missReason && s === 'MISSED (STUDENT)' && role === 'STUDENT') return `Reason from professor: ${apt.missReason}`;
+  if (apt.missReason && s === 'MISSED (STUDENT)' && role === 'STUDENT') return `Reason from faculty member: ${apt.missReason}`;
   if (apt.missReason && s === 'MISSED (FACULTY)') {
     if (apt.missedBy === 'SYSTEM') return `Reason: ${apt.missReason}`;
     if (role === 'FACULTY') return `Reason from student: ${apt.missReason}`;
