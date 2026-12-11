@@ -55,7 +55,7 @@ test('every sentence on the landing page uses the glossary words only', () => {
 const DONE = [
   'LandingPage.tsx', 'GoogleSignInButton.tsx', 'VerifyEmail.tsx', 'ErrorBoundary.tsx', 'OnboardingModal.tsx',
   'StudentDashboard.tsx', 'BookingConfirmModal.tsx', 'GroupSessionModal.tsx', 'WeeklyBookingCalendar.tsx', 'RequestList.tsx',
-  'AppealControls.tsx', 'AppealDialog.tsx', 'BulkCancelModal.tsx', 'CancelReasonPicker.tsx', 'appointmentStatus.ts',
+  'AppealControls.tsx', 'AppealDialog.tsx', 'BulkCancelModal.tsx', 'CancelReasonPicker.tsx', 'appointmentStatus.ts', 'PrivacyPolicyModal.tsx',
 ].map((f) => `../components/${f}`).concat('./friendlyError.ts');
 
 // Text in those files that belongs to a later PR: the faculty member's own cancel reason.
