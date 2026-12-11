@@ -147,7 +147,7 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
               <Text fontSize="xs" color="red.500" mt={2} textAlign="center">
                 {idYearTooNew
                   ? `The ID year must be ${currentIdYear} or earlier. Update this ID to save changes.`
-                  : 'Enter a valid ID, or restore your current one, to save.'}
+                  : 'Enter a valid ID, or put back the current one, to save.'}
               </Text>
             )}
           </FormControl>
@@ -206,12 +206,12 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
                   setPosition(v !== 'STUDENT' && user.role !== 'STUDENT' ? (user.programPosition || '') : '');
                 }}
                 options={[{ value: 'STUDENT', label: 'Student' }, { value: 'FACULTY', label: 'Faculty' }, { value: 'DEAN', label: 'Dean' }]} />
-              {roleChanged && <FormHelperText>Saving signs this person out. They sign in again with the new role. Their appointments stay.</FormHelperText>}
+              {roleChanged && <FormHelperText>Saving logs this person out. They log in again with the new role. Their appointments stay.</FormHelperText>}
             </FormControl>
             {!isStudent && (
               <FormControl isRequired={roleChanged && wasStudent}>
-                <FormLabel fontSize="sm">Academic position</FormLabel>
-                <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Academic position" placeholder="Select"
+                <FormLabel fontSize="sm">Position</FormLabel>
+                <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Position" placeholder="Select"
                   value={position} onChange={setPosition} options={FACULTY_POSITIONS.map(item => ({ value: item, label: item }))} />
               </FormControl>
             )}

@@ -57,10 +57,10 @@ export default function BulkSchedulePdfImporter() {
     if (i.alreadyImported && !i.importAgain) return <Badge colorScheme="orange">Already imported</Badge>;
     if (i.batchCheck?.status === 'ready') return <Badge colorScheme="green">Ready to submit</Badge>;
     if (i.batchCheck?.status === 'blocked' || i.batchCheck?.status === 'failed' || i.batchCheck?.status === 'submitFailed') return <Badge colorScheme="red">Needs review</Badge>;
-    if (!i.facultyId) return <Badge colorScheme="red">Needs faculty</Badge>;
-    if (i.ocr === 'failed') return <Badge colorScheme="red">Unreadable</Badge>;
+    if (!i.facultyId) return <Badge colorScheme="red">Choose faculty member</Badge>;
+    if (i.ocr === 'failed') return <Badge colorScheme="red">Could not read</Badge>;
     if (i.ocr !== 'done' || i.identity === 'checking') return <Badge>{i.ocr === 'queued' ? 'Waiting' : 'Reading'}</Badge>;
-    if (i.identity === 'mismatch') return <Badge colorScheme="red">Mismatch</Badge>;
+    if (i.identity === 'mismatch') return <Badge colorScheme="red">Wrong faculty member</Badge>;
     if (!i.ownershipConfirmed) return <Badge colorScheme="orange">Confirm owner</Badge>;
     if (i.alreadyImported || (i.fileHash && flags.firstByHash[i.fileHash] !== i.file.name)) return <Badge colorScheme="orange">Double-check</Badge>;
     return <Badge colorScheme="green">Ready to review</Badge>;
@@ -87,7 +87,7 @@ export default function BulkSchedulePdfImporter() {
     }
     if (i.batchCheck?.status === 'blocked' || i.batchCheck?.status === 'failed' || i.batchCheck?.status === 'submitFailed') {
       if (i.batchCheck.message?.toLowerCase().includes('more than one pdf')) {
-        return { status: 'error', message: `Only one PDF for ${nameOf(selectedFacultyId)} can be batch-submitted at a time.` };
+        return { status: 'error', message: `Only one PDF for ${nameOf(selectedFacultyId)} can be submitted at a time.` };
       }
       if (i.batchCheck.message?.toLowerCase().includes('effectivity date')) {
         return { status: 'error', message: 'Add an effectivity date in Review before submitting this PDF.' };
@@ -112,7 +112,7 @@ export default function BulkSchedulePdfImporter() {
 
   const discard = () => setConfirmCfg({
     title: 'Discard this bulk import?',
-    body: <>The PDFs, edits, and check results in this import session will be cleared.</>,
+    body: <>The PDFs, your edits and the check results will be cleared.</>,
     confirmLabel: 'Discard import',
     run: actions.clear,
   });
@@ -122,7 +122,7 @@ export default function BulkSchedulePdfImporter() {
       setConfirmCfg({
         title: 'File name does not match',
         body: `The file name says ${item.file.name.replace(/\.pdf$/i, '')}, but you chose ${nameOf(facultyId)}. Continue only if the file name has a typo or is wrong.`,
-        confirmLabel: 'Use this faculty',
+        confirmLabel: 'Use this faculty member',
         cancelLabel: 'Choose again',
         run: () => actions.assignFaculty(item.id, facultyId, true),
       });
@@ -139,7 +139,7 @@ export default function BulkSchedulePdfImporter() {
     if (!batchReadyCount) return;
     setConfirmCfg({
       title: `Submit ${batchReadyCount} schedules?`,
-      body: <>Each schedule is checked and saved separately. Green and yellow files are eligible; red files will not be saved.</>,
+      body: <>Each schedule is checked and saved separately. Files with red errors will not be saved.</>,
       confirmLabel: `Submit ${batchReadyCount} schedules`,
       run: () => { void actions.submitBulk(); },
     });
@@ -150,12 +150,12 @@ export default function BulkSchedulePdfImporter() {
       <Modal isOpen={!state.minimized} onClose={close} size="6xl" scrollBehavior="inside">
         <ModalOverlay />
         <ModalContent>
-          <ModalHeader>Import faculty schedule (PDFs)</ModalHeader>
+          <ModalHeader>Import Several Schedule PDFs</ModalHeader>
           <ModalCloseButton />
           <ModalBody pb={6}>
             <VStack align="stretch" spacing={4}>
               <Alert status="info" borderRadius="md"><AlertIcon />
-                <Text fontSize="sm">Choose up to {MAX_FILES} Faculty Individual Load PDFs (10 MB each) named after the faculty member, for example <b>Carl Spence.pdf</b> or <b>CARL_SPENCE.pdf</b>. Each file is matched to an account by its name and read one after another. Review files individually or pre-check and submit eligible files together; nothing is saved until you confirm submission.</Text>
+                <Text fontSize="sm">Choose up to {MAX_FILES} Faculty Individual Load PDFs (10 MB each) named after the faculty member, for example <b>Carl Spence.pdf</b> or <b>CARL_SPENCE.pdf</b>. The file name picks the account, and the files are read one at a time. You can review each file, or check them all and submit the ready ones together. Nothing is saved until you confirm.</Text>
               </Alert>
               <Input type="file" multiple accept="application/pdf,.pdf" pt={1} aria-label="Schedule PDFs" isDisabled={batchBusy}
                 onChange={e => { void actions.addFiles(Array.from(e.target.files || [])); e.target.value = ''; }} />
@@ -180,7 +180,7 @@ export default function BulkSchedulePdfImporter() {
               {items.length > 0 && (
                 <TableContainer>
                   <Table size="sm">
-                    <Thead><Tr><Th>PDF</Th><Th>Faculty</Th><Th>Status</Th><Th>Read</Th><Th /></Tr></Thead>
+                    <Thead><Tr><Th>PDF</Th><Th>Faculty Member</Th><Th>Status</Th><Th>Read</Th><Th /></Tr></Thead>
                     <Tbody>
                       {items.map(i => {
                         const pendingChoice = pendingNameChoice?.id === i.id ? pendingNameChoice : null;
@@ -198,7 +198,7 @@ export default function BulkSchedulePdfImporter() {
                               <Td maxW="220px" whiteSpace="normal" wordBreak="break-all" fontSize="xs">{i.file.name}</Td>
                               <Td>
                                 <VStack align="stretch" spacing={2}>
-                                  <Select size="sm" minW="200px" value={selectedFacultyId} aria-label={`Faculty for ${i.file.name}`} placeholder="Choose faculty..."
+                                  <Select size="sm" minW="200px" value={selectedFacultyId} aria-label={`Faculty for ${i.file.name}`} placeholder="Choose faculty member..."
                                     isDisabled={batchBusy || i.importState !== 'pending' || i.ocr === 'reading'} onChange={e => handleFacultyChange(i, e.target.value)}>
                                     {facultyList.map(f => <option key={f._id} value={f._id}>{f.name}</option>)}
                                   </Select>
@@ -222,7 +222,7 @@ export default function BulkSchedulePdfImporter() {
                               <Td>{statusCell(i, nameMismatch)}</Td>
                               <Td fontSize="xs" color={muted} whiteSpace="normal">
                                 {i.ocr === 'reading' ? <HStack><Spinner size="xs" /><Text>Reading...</Text></HStack>
-                                  : i.data ? `${i.data.classes.length} classes, ${i.data.consultationHours.length} consult blocks` : i.ocr === 'queued' ? 'Waiting for its turn' : ''}
+                                  : i.data ? `${i.data.classes.length} classes, ${i.data.consultationHours.length} consultation blocks` : i.ocr === 'queued' ? 'Waiting for its turn' : ''}
                               </Td>
                               <Td>
                                 <HStack spacing={1} justify="flex-end">
@@ -269,15 +269,15 @@ export default function BulkSchedulePdfImporter() {
               )}
               {items.some(i => i.importState === 'pending') && (
                 <VStack align="stretch" spacing={2} borderWidth="1px" borderRadius="md" p={3}>
-                  <Text fontSize="sm" color={muted}>Pre-check pending PDFs, then submit the files that pass server validation. Yellow warnings are allowed; files with blocking issues stay here for review.</Text>
+                  <Text fontSize="sm" color={muted}>Check the remaining PDFs, then submit the ones that are ready. Files with yellow warnings can still be submitted. Files with red errors stay here until you fix them.</Text>
                   <HStack justify="flex-end">
                     <Button variant="outline" onClick={() => { void actions.prepareBulkSubmit(); }}
                       isLoading={state.bulkChecking} isDisabled={batchBusy || !!reviewId}>
-                      Check files for batch submit
+                      Check all files
                     </Button>
                     <Button colorScheme="green" onClick={askBatchSubmit}
                       isDisabled={!batchReadyCount || batchBusy || !!reviewId}>
-                      Submit {batchReadyCount} eligible
+                      Submit ready files ({batchReadyCount})
                     </Button>
                   </HStack>
                 </VStack>

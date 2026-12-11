@@ -328,7 +328,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     options?: ImportSessionStartOptions,
   ): boolean => {
     if (activeRef.current) {
-      toast({ title: 'An import session is already active', description: 'Open or discard the current import before starting another.', status: 'warning', duration: 5000 });
+      toast({ title: 'Another import is still open', description: 'Finish or discard it before you start another.', status: 'warning', duration: 5000 });
       return false;
     }
     activeRef.current = true;
@@ -736,8 +736,8 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
           && item.batchCheck?.status === 'ready' && (!item.alreadyImported || item.importAgain)).length;
         const blocked = itemsRef.current.filter(item => item.importState === 'pending' && item.batchCheck?.status !== 'ready').length;
         toast({
-          title: ready ? 'Batch check complete' : 'No files are ready to submit',
-          description: `${ready} file(s) passed the server check${blocked ? `; ${blocked} need review or another check` : ''}. Yellow warnings do not prevent submission.`,
+          title: ready ? 'Check finished' : 'No files are ready to submit',
+          description: `${ready} file(s) ready to submit${blocked ? `; ${blocked} need review` : ''}. Files with yellow warnings can still be submitted.`,
           status: ready ? 'success' : 'warning',
           duration: 6000,
           isClosable: true,

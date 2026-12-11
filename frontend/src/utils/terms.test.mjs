@@ -51,8 +51,11 @@ test('every sentence on the landing page uses the glossary words only', () => {
   assert.deepEqual(bad, []);
 });
 
-// Files whose wording pass is done. Add a file here when its PR changes it (next: Admin, then emails).
+// Files whose wording pass is done. Add a file here when its PR changes it (next: notifications and emails).
 const DONE = [
+  'AdminDashboard.tsx', 'AdminEditAccountModal.tsx', 'AdminHistoryPage.tsx', 'BulkSchedulePdfImporter.tsx', 'ScheduleDraftCalendar.tsx',
+  'HistoryToolbar.tsx', 'ExportBar.tsx', 'PeopleUi.tsx', 'IdTray.tsx', '../utils/scheduleImportMessages.ts', '../utils/scheduleAdmin.ts',
+  '../context/ImportSessionContext.tsx', '../context/ImportSessionMinimizedBar.tsx',
   'FacultyDashboard.tsx', 'DeanDashboard.tsx', 'DeanConsultationSettings.tsx', 'FacultyAnalytics.tsx', 'AnalyticsReport.tsx',
   'AnalyticsCharts.tsx', 'AnalyticsTables.tsx', 'ScheduleEditor.tsx', 'WeeklyCalendar.tsx', 'FacultyScheduleModal.tsx', 'HistoryPage.tsx',
   'ProfilePage.tsx', 'DashboardShell.tsx', 'ConsultationFormsDialog.tsx', 'ConsultationPrintForm.tsx', 'SchedulePdfImporter.tsx',

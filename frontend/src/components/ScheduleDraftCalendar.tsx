@@ -289,7 +289,7 @@ export default function ScheduleDraftCalendar() {
     const isOverlap = overlapIds.has(item.id);
     const errors = [
       ...(isOverlap
-        ? [`Move or remove this ${item.type === 'class' ? 'class' : 'consultation block'} at ${DAY_SHORT[item.dayOfWeek] || 'Unknown day'} ${item.startTime} to ${item.endTime}; it overlaps another imported schedule event.`]
+        ? [`Move or remove this ${item.type === 'class' ? 'class' : 'consultation block'} at ${DAY_SHORT[item.dayOfWeek] || 'Unknown day'} ${item.startTime} to ${item.endTime}; it overlaps another imported class or consultation block.`]
         : []),
       ...issues.errors.map(issue => blockingIssueMessage(issue, item)),
     ];
@@ -518,7 +518,7 @@ export default function ScheduleDraftCalendar() {
           <AlertIcon />
           <VStack align="start" spacing={0}>
             <Text fontSize="sm" fontWeight="700">{IMPORT_BLOCKING_ACTION}</Text>
-            <Text fontSize="sm">Move or remove the highlighted overlapping schedule events.</Text>
+            <Text fontSize="sm">Some classes or consultation blocks overlap. Move or remove the highlighted ones.</Text>
           </VStack>
         </Alert>
       )}
@@ -598,7 +598,7 @@ export default function ScheduleDraftCalendar() {
                         borderTopWidth="1px"
                         borderColor={border}
                         borderRadius={0}
-                        aria-label={`Add an event on ${DAY_LONG[day]} at ${formatClock(time)}`}
+                        aria-label={`Add a class or consultation block on ${DAY_LONG[day]} at ${formatClock(time)}`}
                         onClick={() => openNew(day, time)}
                       />
                     ) : null;
@@ -618,12 +618,12 @@ export default function ScheduleDraftCalendar() {
         <HStack><Box w="12px" h="12px" bg={warningBg} borderWidth="1px" borderStyle="dashed" borderColor="orange.500" borderRadius="sm" /><Text>Double check (you can still submit)</Text></HStack>
         <HStack><Box w="12px" h="12px" bg={currentClassBg} opacity={0.5} borderWidth="1px" borderColor={border} borderRadius="sm" /><Text>Current schedule (faint)</Text></HStack>
       </HStack>
-      <Text fontSize="xs" color={muted}>Click an event to edit it, drag it to move it, or drag its bottom edge to change its length. Click an empty 30-minute slot to add a class or consultation block.</Text>
+      <Text fontSize="xs" color={muted}>Click a class or consultation block to edit it, drag it to move it, or drag its bottom edge to change its length. Click an empty 30-minute slot to add a class or consultation block.</Text>
 
       <Modal isOpen={!!editor} onClose={() => setEditor(null)} size="lg" isCentered>
         <ModalOverlay />
         <ModalContent>
-          <ModalHeader>{editor?.isNew ? 'Add schedule event' : 'Edit schedule event'}</ModalHeader>
+          <ModalHeader>{editor?.isNew ? 'Add to the schedule' : 'Edit the schedule'}</ModalHeader>
           <ModalCloseButton />
           {editor && (
             <>
@@ -639,7 +639,7 @@ export default function ScheduleDraftCalendar() {
                   )}
                   {editor.isNew && (
                     <FormControl>
-                      <FormLabel fontSize="sm">Event type</FormLabel>
+                      <FormLabel fontSize="sm">Type</FormLabel>
                       <Select
                         size="sm"
                         value={editor.type}
@@ -701,7 +701,7 @@ export default function ScheduleDraftCalendar() {
                   </Flex>
                   {editor.needsReview && (
                     <Checkbox isChecked={false} onChange={() => setEditor({ ...editor, needsReview: false })}>
-                      I checked this row against the scan
+                      I checked this against the PDF
                     </Checkbox>
                   )}
                   {editor.type === 'consult' && <Text fontSize="xs" color={muted}>Consultation hours are Monday to Friday only.</Text>}
@@ -710,7 +710,7 @@ export default function ScheduleDraftCalendar() {
               <ModalFooter gap={2}>
                 {!editor.isNew && <Button variant="outline" colorScheme="red" mr="auto" onClick={deleteEditor}>Delete</Button>}
                 <Button variant="ghost" onClick={() => setEditor(null)}>Cancel</Button>
-                <Button colorScheme="blue" onClick={saveEditor}>{editor.isNew ? 'Add event' : 'Save changes'}</Button>
+                <Button colorScheme="blue" onClick={saveEditor}>{editor.isNew ? 'Add' : 'Save changes'}</Button>
               </ModalFooter>
             </>
           )}
