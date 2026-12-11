@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Badge, Box, Button, Flex, FormControl, FormLabel, Heading, HStack, Input, SimpleGrid,
   Spinner, Table, TableContainer, Tbody, Td, Text, Th, Thead, Tr, VStack, useColorModeValue,
 } from '@chakra-ui/react';
+import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import ConfirmAction from './ConfirmAction';
+import FacultyScheduleModal from './FacultyScheduleModal';
+import HistoryPage from './HistoryPage';
+import type { HistorySubject } from './HistoryPage';
 import type { ConfirmConfig } from './ConfirmAction';
 import ExportBar from './ExportBar';
 import HistoryToolbar from './HistoryToolbar';
@@ -14,6 +18,7 @@ import { newPeriod, periodRange } from '../utils/periods.ts';
 import type { Period } from '../utils/periods.ts';
 import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { fetchAllPages } from '../utils/fetchAllPages.ts';
+import { rowAction } from '../utils/activityActions.ts';
 
 interface Term {
   _id: string;
@@ -24,13 +29,19 @@ interface Term {
   createdAt: string;
 }
 
+// GET /api/history/activity (backend utils/activityFeed.js activityRow)
 interface ActivityRow {
   time: string;
   actorName: string;
   actorRole: string;
   subjectName: string;
+  subjects: HistorySubject[];
   eventType: string;
   description: string;
+  group: 'ACCOUNT' | 'SCHEDULE' | 'APPOINTMENT' | null;
+  appointmentId: string | null;
+  hasSnapshot: boolean;
+  detailLines: string[];
 }
 
 interface ActivityResponse {
@@ -58,6 +69,9 @@ const GROUPS = [
 const emptyDraft: TermDraft = { academicYear: '', name: '', startDate: '', endDate: '' };
 const PRINT_PAGE_LIMIT = 10; // 10 pages of 200 = 2000 activity rows in one printout
 const roleLabel = (role: string) => role ? role.charAt(0) + role.slice(1).toLowerCase() : 'Unknown';
+const manilaDay = (value: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(value));
+const rowKey = (row: ActivityRow) => `${row.time}|${row.eventType}|${row.subjects.map((s) => s._id).join(',')}`;
+
 const manilaTimestamp = (value: string) => new Date(value).toLocaleString(undefined, {
   timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short',
 });
@@ -117,6 +131,12 @@ export default function AdminHistoryPage() {
   const [page, setPage] = useState(1);
   const cardMuted = useColorModeValue('gray.600', 'gray.300');
   const tableBorder = useColorModeValue('gray.100', 'whiteAlpha.200');
+  const factsBg = useColorModeValue('gray.50', 'whiteAlpha.50');
+  // Drill-down (Phase 3): one user's own history, an appointment's details, a calendar, or an account event's facts.
+  const [viewUser, setViewUser] = useState<HistorySubject | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [calendarRow, setCalendarRow] = useState<ActivityRow | null>(null);
+  const [openFacts, setOpenFacts] = useState('');
 
   const loadTerms = useCallback(async () => {
     try {
@@ -297,6 +317,22 @@ export default function AdminHistoryPage() {
     setTermMessage('');
   };
 
+  const openRow = (row: ActivityRow) => {
+    const action = rowAction(row);
+    if (action === 'details') setDetailsId(row.appointmentId);
+    else if (action === 'calendar') setCalendarRow(row);
+    else if (action === 'facts') setOpenFacts((key) => (key === rowKey(row) ? '' : rowKey(row)));
+  };
+  const actionLabel = (row: ActivityRow) => {
+    const action = rowAction(row);
+    if (action === 'details') return 'View the appointment details';
+    if (action === 'calendar') return `View ${row.subjects[0]?.name}'s schedule right after this change`;
+    return openFacts === rowKey(row) ? 'Hide the details' : 'Show the details';
+  };
+
+  // One user's history, read-only (the same page they see). The filters and page here are kept for "Back".
+  if (viewUser) return <HistoryPage key={viewUser._id} subject={viewUser} onBack={() => setViewUser(null)} />;
+
   return (
     <Box flex="1" minH={0} overflowY="auto" p={{ base: 3, md: 6 }}>
       <HStack mb={4} spacing={2} flexWrap="wrap">
@@ -356,17 +392,52 @@ export default function AdminHistoryPage() {
                     <Th>Time</Th><Th>Actor</Th><Th>Action</Th><Th>Subject</Th>
                   </Tr></Thead>
                   <Tbody>
-                    {activity.rows.map((row, index) => (
-                      <Tr key={`${row.time}-${row.eventType}-${index}`} borderColor={tableBorder}>
-                        <Td whiteSpace="nowrap">{manilaTimestamp(row.time)}</Td>
-                        <Td minW="160px">
-                          <Text>{row.actorName}</Text>
-                          <Badge mt={1} colorScheme={row.actorRole === 'SYSTEM' ? 'gray' : 'blue'}>{roleLabel(row.actorRole)}</Badge>
-                        </Td>
-                        <Td whiteSpace="normal" minW="220px">{row.description}</Td>
-                        <Td>{row.subjectName}</Td>
-                      </Tr>
-                    ))}
+                    {activity.rows.map((row, index) => {
+                      const action = rowAction(row);
+                      const factsOpen = action === 'facts' && openFacts === rowKey(row);
+                      return (
+                        <Fragment key={`${row.time}-${row.eventType}-${index}`}>
+                          <Tr borderColor={tableBorder}>
+                            <Td whiteSpace="nowrap">{manilaTimestamp(row.time)}</Td>
+                            <Td minW="160px">
+                              <Text>{row.actorName}</Text>
+                              <Badge mt={1} colorScheme={row.actorRole === 'SYSTEM' ? 'gray' : 'blue'}>{roleLabel(row.actorRole)}</Badge>
+                            </Td>
+                            <Td whiteSpace="normal" minW="220px">
+                              {action ? (
+                                <Button variant="link" colorScheme="blue" fontWeight="normal" whiteSpace="normal" textAlign="left" height="auto"
+                                  aria-label={`${row.description} ${actionLabel(row)}`} aria-expanded={action === 'facts' ? factsOpen : undefined}
+                                  onClick={() => openRow(row)}>{row.description}</Button>
+                              ) : row.description}
+                              {action && (
+                                <Text fontSize="xs" color={cardMuted} mt={1}>
+                                  {action === 'details' ? 'View details' : action === 'calendar' ? 'View calendar' : factsOpen ? 'Hide details' : 'Show details'}
+                                </Text>
+                              )}
+                            </Td>
+                            <Td>
+                              {row.subjects.length ? (
+                                <VStack align="start" spacing={1}>
+                                  {row.subjects.map((person) => (
+                                    <Button key={person._id} variant="link" size="sm" fontWeight="normal" color="inherit" textDecoration="underline"
+                                      aria-label={`View ${person.name}'s history`} onClick={() => setViewUser(person)}>{person.name}</Button>
+                                  ))}
+                                </VStack>
+                              ) : row.subjectName}
+                            </Td>
+                          </Tr>
+                          {factsOpen && (
+                            <Tr>
+                              <Td colSpan={4} bg={factsBg}>
+                                <VStack align="start" spacing={0} fontSize="sm">
+                                  {row.detailLines.map((line) => <Text key={line}>{line}</Text>)}
+                                </VStack>
+                              </Td>
+                            </Tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
                   </Tbody>
                 </Table>
               </TableContainer>
@@ -433,6 +504,11 @@ export default function AdminHistoryPage() {
         </VStack>
       )}
       <ConfirmAction config={confirmConfig} onClose={() => setConfirmConfig(null)} />
+      <AppointmentDetailsDrawer aptId={detailsId} onClose={() => setDetailsId(null)} />
+      <FacultyScheduleModal faculty={calendarRow?.subjects[0] || null} isOpen={!!calendarRow} onClose={() => setCalendarRow(null)}
+        title={calendarRow ? `${calendarRow.subjects[0]?.name}: schedule after "${calendarRow.description}"` : undefined}
+        initialWeek={calendarRow ? manilaDay(calendarRow.time) : undefined} initialWeekLabel="Week of the change"
+        history={calendarRow ? { asOf: calendarRow.time } : undefined} />
     </Box>
   );
 }

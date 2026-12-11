@@ -125,7 +125,24 @@ function HistoryCard({ children }: { children: React.ReactNode }) {
   return <Box borderWidth="1px" borderColor={border} borderRadius="lg" p={{ base: 3, md: 4 }} bg={bg}>{children}</Box>;
 }
 
-export default function HistoryPage({ showScheduleAccount = false }: { showScheduleAccount?: boolean }) {
+/** Whose history: the signed-in person (default), or one user opened by the Admin from System activity (Phase 3). */
+export interface HistorySubject { _id: string; name: string; role: string }
+
+interface Props {
+  showScheduleAccount?: boolean;
+  /** Admin only: show this user's history instead of your own. Consultation hours are left out (Doc 3). */
+  subject?: HistorySubject;
+  /** With subject: the "Back to System activity" button. */
+  onBack?: () => void;
+}
+
+export default function HistoryPage({ showScheduleAccount: ownScheduleTab = false, subject, onBack }: Props) {
+  // The Admin sees the schedule and account tab of faculty and Dean users, as they see it themselves.
+  const showScheduleAccount = subject ? ['FACULTY', 'DEAN'].includes(subject.role) : ownScheduleTab;
+  const historyBase = subject ? `${API}/api/history/users/${subject._id}` : `${API}/api/history/me`;
+  const historyPath = subject ? `/api/history/users/${subject._id}` : '/api/history/me';
+  const consultationsPath = subject ? `/api/history/users/${subject._id}/consultations` : '/api/history/consultations';
+  const personName = subject ? subject.name : localStorage.getItem('userName') || '';
   const { calendar, failed: calendarFailed } = useTermCalendar();
   const [period, setPeriod] = useState(() => newPeriod('all'));
   const [consultations, setConsultations] = useState<ConsultationResponse | null>(null);
@@ -160,7 +177,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
     if (status) params.set('status', status);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
-    authFetch(`${API}/api/history/consultations?${params}`)
+    authFetch(`${API}${consultationsPath}?${params}`)
       .then(async (response) => {
         if (!response.ok) throw new Error();
         return response.json() as Promise<ConsultationResponse>;
@@ -172,12 +189,12 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
       .catch(() => { if (active) setError(FRIENDLY_ERROR); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [status, from, to, page, waitingForSemesters]);
+  }, [status, from, to, page, waitingForSemesters, consultationsPath]);
 
   useEffect(() => {
     if (!showScheduleAccount) return;
     let active = true;
-    authFetch(`${API}/api/history/me`)
+    authFetch(historyBase)
       .then(async (response) => {
         if (!response.ok) throw new Error();
         return response.json() as Promise<PersonalHistory>;
@@ -185,15 +202,15 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
       .then((data) => { if (active) setPersonalHistory(data); })
       .catch(() => { if (active) setError(FRIENDLY_ERROR); });
     return () => { active = false; };
-  }, [showScheduleAccount]);
+  }, [showScheduleAccount, historyBase]);
 
   const statusCounts = consultations?.statusCounts || {};
-  const currentRole = localStorage.getItem('userRole') || '';
+  const currentRole = subject ? subject.role : localStorage.getItem('userRole') || '';
   // Click a consultation to see its details; faculty and Dean can also open their schedule as a read-only calendar.
   const [detailsId, setDetailsId] = useState<string | null>(null);
   // The calendar dialog: this week (and earlier weeks as they stood), one change, or one import's contents.
   const [calendarView, setCalendarView] = useState<CalendarView | null>(null);
-  const ownId = localStorage.getItem('userId') || '';
+  const ownId = subject ? subject._id : localStorage.getItem('userId') || ''; // whose schedule the calendar shows
   const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY'])].sort();
   // Status changes are in the Schedule group too; they are left out here and get their own tab later.
   const allEvents = personalHistory?.events || [];
@@ -225,7 +242,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   const loadPrintRows = async () => {
     try {
       const result = await fetchAllPages<Consultation>(async (n) => {
-        const response = await authFetch(`${API}/api/history/consultations?${filterParams({ page: String(n), limit: '100' })}`);
+        const response = await authFetch(`${API}${consultationsPath}?${filterParams({ page: String(n), limit: '100' })}`);
         if (!response.ok) throw new Error();
         const data = await response.json() as ConsultationResponse;
         return { items: data.appointments, pages: data.pages };
@@ -242,18 +259,27 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   const printHeading = (title: string, withStatus: boolean) => (
     <Box className="print-only" mb={3}>
       <Heading size="md">{title}</Heading>
-      <Text fontSize="sm">{localStorage.getItem('userName') || ''} · {range.label}{withStatus && status ? ` · ${status}` : ''}</Text>
+      <Text fontSize="sm">{personName} · {range.label}{withStatus && status ? ` · ${status}` : ''}</Text>
       <Text fontSize="xs">Printed {new Date().toLocaleString(undefined, { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })}</Text>
     </Box>
   );
 
   return (
     <Box flex="1" minH={0} overflowY="auto" p={{ base: 3, md: 6 }}>
-      <Heading size="lg" color={heading} mb={4}>History</Heading>
+      {subject ? (
+        <Box mb={4}>
+          {onBack && <Button size="sm" variant="ghost" ml={-3} mb={1} className="no-print" onClick={onBack}>Back to System activity</Button>}
+          <Flex align="center" gap={3} flexWrap="wrap">
+            <Heading size="lg" color={heading}>{subject.name}</Heading>
+            <Badge colorScheme="blue">{ROLE_LABELS[subject.role] || subject.role}</Badge>
+          </Flex>
+          <Text fontSize="sm" color={muted} mt={1}>Their history as recorded, read-only.{showScheduleAccount ? ' Consultation hours are shown to the faculty member only.' : ''}</Text>
+        </Box>
+      ) : <Heading size="lg" color={heading} mb={4}>History</Heading>}
       {showScheduleAccount && (
         <HStack mb={4} spacing={2} flexWrap="wrap">
           <Button size="sm" variant={activeTab === 'consultations' ? 'solid' : 'outline'} colorScheme="blue" onClick={() => setActiveTab('consultations')}>Consultations</Button>
-          <Button size="sm" variant={activeTab === 'schedule' ? 'solid' : 'outline'} colorScheme="blue" onClick={() => setActiveTab('schedule')}>My schedule and account</Button>
+          <Button size="sm" variant={activeTab === 'schedule' ? 'solid' : 'outline'} colorScheme="blue" onClick={() => setActiveTab('schedule')}>{subject ? 'Schedule and account' : 'My schedule and account'}</Button>
         </HStack>
       )}
       {error && <Text role="alert" color="red.500" mb={3}>{error}</Text>}
@@ -279,8 +305,8 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
               <Text fontSize="sm" color={muted}>{imports.length} imports · {scheduleEvents.length} schedule changes · {accountEvents.length} account events</Text>
             )}
             {activeTab === 'consultations'
-              ? <ExportBar csvPath={`/api/history/consultations/export.csv?${filterParams()}`} fileBase="consultation-history" beforePrint={loadPrintRows} />
-              : <ExportBar csvPath={`/api/history/me/export.csv?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}`} fileBase="my-history" />}
+              ? <ExportBar csvPath={`${consultationsPath}/export.csv?${filterParams()}`} fileBase={subject ? 'user-consultation-history' : 'consultation-history'} beforePrint={loadPrintRows} />
+              : <ExportBar csvPath={`${historyPath}/export.csv?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}`} fileBase={subject ? 'user-history' : 'my-history'} />}
           </Flex>
         </HistoryCard>
       </Box>
@@ -368,13 +394,13 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
 
       {activeTab === 'schedule' && showScheduleAccount && (
         <VStack align="stretch" spacing={4} id="printable-report">
-          {printHeading('My schedule and account history', false)}
+          {printHeading(subject ? 'Schedule and account history' : 'My schedule and account history', false)}
           <Box className="no-print">
             <HistoryCard>
-              <Heading size="sm" color={heading} mb={2}>My schedule</Heading>
-              <Text fontSize="sm" color={muted} mb={3}>Your classes and consultation hours as a weekly calendar. This view cannot be edited.</Text>
+              <Heading size="sm" color={heading} mb={2}>{subject ? 'Schedule' : 'My schedule'}</Heading>
+              <Text fontSize="sm" color={muted} mb={3}>{subject ? 'Their classes as a weekly calendar, each past week as it stood.' : 'Your classes and consultation hours as a weekly calendar.'} This view cannot be edited.</Text>
               <Button size="sm" colorScheme="blue" variant="outline" isDisabled={!ownId}
-                onClick={() => setCalendarView({ history: {}, title: 'My schedule' })}>View calendar</Button>
+                onClick={() => setCalendarView({ history: {}, title: subject ? `${subject.name}: schedule` : 'My schedule' })}>View calendar</Button>
             </HistoryCard>
           </Box>
           <HistoryCard>
@@ -391,7 +417,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
                       classes: item.classes || [],
                       official: item.consultationHours || [],
                       added: [],
-                      note: `What this import contained (${item.status.toLowerCase()}, effective ${item.effectivityDate}): its classes and consultation hours, every week. It is the import itself, not the whole schedule in use that week.`,
+                      note: `What this import contained (${item.status.toLowerCase()}, effective ${item.effectivityDate}): its classes${subject ? '' : ' and consultation hours'}, every week. It is the import itself, not the whole schedule in use that week.`,
                     },
                   })}>
                   {item.status} · effective {item.effectivityDate} · {item.term || 'Term not specified'} {item.academicYear} · added {displayTimestamp(item.createdAt)}
@@ -433,7 +459,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
         </VStack>
       )}
       <AppointmentDetailsDrawer aptId={detailsId} onClose={() => setDetailsId(null)} />
-      <FacultyScheduleModal {...(calendarView || {})} faculty={calendarView && ownId ? { _id: ownId, name: localStorage.getItem('userName') || 'My schedule' } : null}
+      <FacultyScheduleModal {...(calendarView || {})} faculty={calendarView && ownId ? { _id: ownId, name: personName || 'My schedule' } : null}
         isOpen={!!calendarView && !!ownId} onClose={() => setCalendarView(null)} />
     </Box>
   );

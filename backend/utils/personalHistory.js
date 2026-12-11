@@ -7,7 +7,7 @@ const personalAppointmentFilter = (userId) => ({
 
 const personalHistoryFilter = (userId) => ({ userId });
 
-function personalHistoryCsv(history) {
+function personalHistoryCsv(history, { own = true } = {}) {
   const events = (history.events || []).map(event => [
     formatManilaDateTime(event.occurredAt), event.eventType, event.actorRole, JSON.stringify(event.details || {}),
   ]);
@@ -40,12 +40,14 @@ function personalHistoryCsv(history) {
     ]),
   ]);
 
+  // own: false when the Admin exports someone else's history, so the titles do not say "My".
+  const title = (text) => (own ? `My ${text}` : text.charAt(0).toUpperCase() + text.slice(1));
   return buildCsv([
     { title: 'Account', header: ['Item', 'Timestamp'], rows: [['First activated', formatManilaDateTime(history.activatedAt)]] },
-    { title: 'My account and schedule events', header: ['Timestamp', 'Event', 'Actor role', 'Details'], rows: events },
-    { title: 'My appointments and consultations', header: ['Created', 'Type', 'Date', 'Time', 'Status', 'Purpose', 'Case presented', 'Intervention', 'Remarks'], rows: appointments },
-    { title: 'My status history', header: ['Timestamp', 'Type', 'Status', 'Note'], rows: statuses },
-    { title: 'My current schedule', header: ['Type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: [...classes, ...consultationHours, ...addedHours] },
+    { title: title('account and schedule events'), header: ['Timestamp', 'Event', 'Actor role', 'Details'], rows: events },
+    { title: title('appointments and consultations'), header: ['Created', 'Type', 'Date', 'Time', 'Status', 'Purpose', 'Case presented', 'Intervention', 'Remarks'], rows: appointments },
+    { title: title('status history'), header: ['Timestamp', 'Type', 'Status', 'Note'], rows: statuses },
+    { title: title('current schedule'), header: ['Type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: [...classes, ...consultationHours, ...addedHours] },
     { title: 'Schedule import history', header: ['Timestamp', 'Status', 'Effective date', 'Term', 'Academic year', 'Block type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: imports },
   ]);
 }
@@ -67,4 +69,22 @@ function filterPersonalHistory(history, { from = '', to = '' } = {}) {
   };
 }
 
-module.exports = { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory };
+// Someone's history as the Admin sees it (Phase 3 per-user view): consultation hours are shown to the
+// faculty member themselves only (Doc 3), so they are left out, also from each import and from the
+// details of the hours events (the event itself stays, so the change is still on record). Classes stay.
+const HOURS_EVENTS = new Set(['ADDED_CONSULTATION_HOURS', 'ADDED_CONSULTATION_HOURS_REMOVED', 'CONSULTATION_HOURS_REPLACED']);
+function historyForStaff(history) {
+  const schedule = history.schedule || {};
+  return {
+    ...history,
+    events: (history.events || []).map((event) => (HOURS_EVENTS.has(event.eventType) ? { ...event, details: {} } : event)),
+    schedule: {
+      ...schedule,
+      consultationHours: [],
+      addedHours: [],
+      imports: (schedule.imports || []).map((entry) => ({ ...entry, consultationHours: [] })),
+    },
+  };
+}
+
+module.exports = { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForStaff };
