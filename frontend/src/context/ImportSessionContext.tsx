@@ -6,7 +6,12 @@ import { useToast } from '@chakra-ui/react';
 import { authFetch } from '../components/authFetch';
 import { matchFacultyByFilename, needsNameConfirmation, type FacultyLite, type FileMatch } from '../utils/facultyMatch';
 import { ImportSessionContext } from './ImportSessionContextCore';
-import { friendlyError } from '../utils/friendlyError';
+import { friendlyError, responseError } from '../utils/friendlyError';
+
+// The PDF import answers these statuses with a sentence written for the user: reading the PDF (busy, too many uploads,
+// took too long, could not be read) and applying the schedule (500: whether the old schedule was changed or not).
+const READ_STATUSES = [429, 502, 503, 504];
+const APPLY_STATUSES = [500];
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -381,7 +386,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       });
       const data = await res.json().catch(() => ({}));
       if (generation !== draftGenerationRef.current) return;
-      if (!res.ok) { setUploadErrorState(data.error || 'Could not read that PDF.'); return; }
+      if (!res.ok) { setUploadErrorState(friendlyError(responseError(res, data.error), 'Could not read that PDF.', READ_STATUSES)); return; }
       setParsed(data);
       setClasses(data.classes);
       setHours(data.consultationHours);
@@ -403,7 +408,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       const data = await res.json();
       if (generation !== draftGenerationRef.current) return;
       if (!res.ok) {
-        toast({ title: 'Could not read the draft', description: data.error, status: 'error', duration: 5000 });
+        toast({ title: 'Could not read the draft', description: friendlyError(responseError(res, data.error), 'Please try again.'), status: 'error', duration: 5000 });
         return;
       }
       setParsed(data);
@@ -468,7 +473,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       });
       const data = await res.json();
       if (generation !== draftGenerationRef.current) return;
-      if (!res.ok) { toast({ title: 'Could not check the schedule', description: data.error, status: 'error', duration: 5000 }); return; }
+      if (!res.ok) { toast({ title: 'Could not check the schedule', description: friendlyError(responseError(res, data.error), 'Please try again.'), status: 'error', duration: 5000 }); return; }
       setReport(data);
     } catch (error) { if (generation === draftGenerationRef.current) toast({ title: 'Could not reach the server', description: friendlyError(error, 'Could not reach the server.'), status: 'error', duration: 4000 }); }
     finally { if (generation === draftGenerationRef.current) setBusy(false); }
@@ -488,7 +493,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       if (generation !== draftGenerationRef.current) return;
       if (!res.ok) {
         setReport(null);
-        toast({ title: 'The schedule was not applied', description: data.error || 'Please check the schedule again.', status: 'error', duration: 8000, isClosable: true });
+        toast({ title: 'The schedule was not applied', description: friendlyError(responseError(res, data.error), 'Please check the schedule again.', APPLY_STATUSES), status: 'error', duration: 8000, isClosable: true });
         return;
       }
       if (kind === 'bulk' && reviewId) {
@@ -572,7 +577,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
           await checkOne(it.id, generation);
           return;
         }
-        message = data.error || message;
+        message = friendlyError(responseError(res, data.error), message, READ_STATUSES);
         if (data.code === 'OCR_BUSY' && attempt < 3) { await sleep(6000); continue; }
         break;
       } catch (error) { message = friendlyError(error, 'Could not reach the server.'); break; }
@@ -796,7 +801,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
             patch(current.id, {
               batchCheck: {
                 status: 'submitFailed',
-                message: data.error || 'The schedule was not submitted. Review it and check again.',
+                message: friendlyError(responseError(res, data.error), 'The schedule was not submitted. Review it and check again.', APPLY_STATUSES),
                 report: { ...report, ok: false, errors },
                 snapshot,
               },

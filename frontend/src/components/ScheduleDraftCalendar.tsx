@@ -6,6 +6,7 @@ import {
   useColorModeValue,
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
+import { friendlyError, responseError } from '../utils/friendlyError';
 import type { ImportIssue, ImportRow } from '../context/ImportSessionContext';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import {
@@ -158,10 +159,7 @@ export default function ScheduleDraftCalendar() {
     const getRows = async (path: string): Promise<unknown> => {
       const response = await authFetch(`${API}/api/faculty/${path}`);
       const data: unknown = await response.json();
-      if (!response.ok) {
-        const message = isRecord(data) && typeof data.error === 'string' ? data.error : 'Could not load the current schedule.';
-        throw new Error(message);
-      }
+      if (!response.ok) throw responseError(response, isRecord(data) ? data.error : '');
       return data;
     };
 
@@ -182,7 +180,7 @@ export default function ScheduleDraftCalendar() {
       });
     }).catch((error: unknown) => {
       if (cancelled) return;
-      setCurrentError(error instanceof Error ? error.message : 'Could not load the current schedule.');
+      setCurrentError(friendlyError(error, 'Could not load the current schedule.'));
     });
 
     return () => { cancelled = true; };

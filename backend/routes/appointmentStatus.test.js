@@ -11,6 +11,8 @@ const FACULTY_ID = '64b000000000000000000001';
 const STUDENT_ID = '64b000000000000000000002';
 const OTHER_ID = '64b000000000000000000003';
 const ADMIN_ID = '64b000000000000000000004';
+const DEAN_ID = '64b000000000000000000005';
+const OTHER_FACULTY_ID = '64b000000000000000000006';
 const APT_ID = '64b0000000000000000000a1';
 
 // Replace what the route uses before the router is loaded (it takes these functions when it loads).
@@ -21,6 +23,8 @@ const people = {
   [STUDENT_ID]: { role: 'STUDENT', name: 'Maria Santos' },
   [OTHER_ID]: { role: 'STUDENT', name: 'Maria Santos' }, // another person with the same name
   [ADMIN_ID]: { role: 'ADMIN', name: 'Sample Admin' },
+  [DEAN_ID]: { role: 'DEAN', name: 'Sample Dean' },
+  [OTHER_FACULTY_ID]: { role: 'FACULTY', name: 'Other Faculty' },
 };
 const User = require('../models/User');
 User.findById = (id) => {
@@ -88,12 +92,26 @@ test('the faculty member can reject a request', async () => {
   assert.equal(row.status, 'REJECTED');
 });
 
-test('only approve and reject are accepted from faculty and staff; nothing else is ever saved', async () => {
-  for (const userId of [FACULTY_ID, ADMIN_ID]) {
-    for (const status of ['BANANA', 'COMPLETED', 'MISSED (STUDENT)', 'CANCELLED BY STUDENT', 'PENDING', '', undefined, { $ne: 1 }, ['APPROVED']]) {
+test('only approve and reject are accepted from the faculty member; nothing else is ever saved', async () => {
+  for (const status of ['BANANA', 'COMPLETED', 'MISSED (STUDENT)', 'CANCELLED BY STUDENT', 'PENDING', '', undefined, { $ne: 1 }, ['APPROVED']]) {
+    assert.equal((await change(FACULTY_ID, { status, reason: 'x' })).status, 400, JSON.stringify(status));
+    assert.equal(row.status, 'PENDING');
+  }
+});
+
+// Owner decision of Dec 11, 2026: the Admin does not answer requests.
+test('only the faculty member who received the request can answer it: not the Admin, a Dean or another faculty member', async () => {
+  for (const userId of [ADMIN_ID, DEAN_ID, OTHER_FACULTY_ID]) {
+    for (const status of ['APPROVED', 'REJECTED']) {
       const res = await change(userId, { status, reason: 'x' });
-      assert.equal(res.status, 400, `${people[userId].role} ${JSON.stringify(status)}`);
+      assert.equal(res.status, 403, `${people[userId].role} ${status}`);
+      assert.equal(res.body.error, 'Only the faculty member who received this request can answer it.');
       assert.equal(row.status, 'PENDING');
     }
   }
+});
+
+test('a Dean can answer a request made to the Dean', async () => {
+  assert.equal((await change(DEAN_ID, { status: 'REJECTED', reason: 'Official University Duties' }, { facultyId: DEAN_ID })).status, 200);
+  assert.equal(row.status, 'REJECTED');
 });

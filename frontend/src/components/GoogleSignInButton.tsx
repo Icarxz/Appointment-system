@@ -38,8 +38,8 @@ export default function GoogleSignInButton({ onCredential, text = 'signin_with' 
     return () => script?.removeEventListener('load', render);
   }, [clientId, text]);
 
-  if (!clientId) {
-    return <Box fontSize="sm" color="red.500">Google log in is not set up (missing VITE_GOOGLE_CLIENT_ID).</Box>;
+  if (!clientId) { // VITE_GOOGLE_CLIENT_ID was missing when the site was built (docs/DEPLOYMENT.md)
+    return <Box fontSize="sm" color="red.500">Google log in is not available right now. Please tell your administrator.</Box>;
   }
   return <Box ref={holder} display="flex" justifyContent="center" minH="44px" />;
 }

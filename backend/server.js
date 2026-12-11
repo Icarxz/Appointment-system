@@ -12,6 +12,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const { TRUSTED_PROXIES } = require('./utils/trustedProxies');
+const { errorHandler } = require('./utils/errorReply');
 
 // Initialize the Express app
 const app = express();
@@ -95,5 +96,7 @@ mongoose.connect(process.env.MONGO_URI)
 app.get('/', (req, res) => {
   res.send('Faculty Attendance API is running...');
 });
+
+app.use(errorHandler); // keep this last: it answers the errors that no route caught
 
 module.exports = app; // for routes/loginLimit.test.js, which replaces the database connection first

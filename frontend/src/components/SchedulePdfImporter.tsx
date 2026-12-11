@@ -7,6 +7,7 @@ import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
 import ScheduleDraftCalendar from './ScheduleDraftCalendar';
 import { authFetch } from './authFetch';
+import { friendlyError, responseError } from '../utils/friendlyError';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import {
   acceptedIssueMessage, blockingIssueMessage, IMPORT_BLOCKING_ACTION, IMPORT_WARNING_ACTION, parsedWarningDisplay,
@@ -82,14 +83,14 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
       const res = await authFetch(`${API}/api/schedule-import/history/${encodeURIComponent(facultyId)}`);
       const data = await res.json();
       setHistory(res.ok ? data : []);
-      if (!res.ok) toast({ title: 'Could not load the history', description: data.error, status: 'error', duration: 4000 });
+      if (!res.ok) toast({ title: 'Could not load the history', description: friendlyError(responseError(res, data.error), 'Please try again.'), status: 'error', duration: 4000 });
     } catch { toast({ title: 'Could not reach the server', status: 'error', duration: 4000 }); }
   };
   const act = async (id: string, what: 'rollback' | 'cancel') => {
     try {
       const res = await authFetch(`${API}/api/schedule-import/${id}/${what}`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { toast({ title: what === 'rollback' ? 'Could not undo' : 'Could not cancel', description: data.error, status: 'error', duration: 7000, isClosable: true }); return; }
+      if (!res.ok) { toast({ title: what === 'rollback' ? 'Could not undo' : 'Could not cancel', description: friendlyError(responseError(res, data.error), 'Please try again.'), status: 'error', duration: 7000, isClosable: true }); return; }
       toast({ title: what === 'rollback' ? 'Previous schedule restored' : 'Scheduled import cancelled', status: 'success', duration: 3000 });
       if (what === 'rollback') actions.notifyApplied();
       loadHistory();
