@@ -12,7 +12,7 @@ import {
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
 import ProfileGate from './ProfileGate';
-import { hasStarted } from './appointmentStatus';
+import { hasStarted, canCorrectMissNow } from './appointmentStatus';
 import type { AvailableWindow, RequestRow } from './appointmentStatus';
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import { useDeepLink } from '../utils/useDeepLink';
@@ -366,7 +366,7 @@ const saveConsultLogChanges = async (apt: any) => {
   // Pending consultations are grouped by the day the student REQUESTED; saved consultations by the day they were SAVED.
   const requestedDayOf = (a: any) => manilaDay(a.createdAt);
   const savedDayOf = (a: any) => manilaDay(a.completedAt);
-  const signOffAll = myAppointments.filter(a => a.status === 'APPROVED'); // only approved consultations can be signed off; missed ones cannot
+  const signOffAll = myAppointments.filter(a => a.status === 'APPROVED' || canCorrectMissNow(a)); // approved, or marked missed in the last 24 hours (not by the student)
   const pendingSignOff = signOffAll.filter(a => matchesLogFilters(a) && (!logDay || requestedDayOf(a) === logDay));
   const savedLog = consultLog.filter(a => matchesLogFilters(a) && (!logDay || savedDayOf(a) === logDay));
   const signOffGroups = groupByDay(pendingSignOff, requestedDayOf, a => a.createdAt || '', logSort);
@@ -1453,7 +1453,7 @@ const saveConsultLogChanges = async (apt: any) => {
             <Box className="no-print" bg={cardBg} p={5} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
               <Heading size="md" color={textColor} mb={1}>Consultations to complete</Heading>
               <Text color={mutedText} fontSize="sm" mb={4}>
-                Complete the consultation details in the row, then save it. It moves to Saved consultations.
+                Complete the consultation details in the row, then save it. It moves to Saved consultations. If you marked one as missed by mistake, or did not complete it on time, you have 24 hours to complete it here.
               </Text>
               <Box overflowX="auto">
                 <Table size="sm" minW="1120px" variant="simple">
@@ -1485,6 +1485,7 @@ const saveConsultLogChanges = async (apt: any) => {
                             {formatDate(apt.date)}
                             <Text fontSize="xs" color={mutedText}>{formatTime(apt.time)}</Text>
                             {!hasStarted(apt.date, apt.time) && <Badge mt={1} colorScheme="blue">Upcoming</Badge>}
+                            {canCorrectMissNow(apt) && <Badge mt={1} colorScheme="orange" whiteSpace="normal">Marked missed</Badge>}
                           </Td>
                           <Td minW="210px">
                             {/* Read-only: it is the student's Purpose of Meeting, so choosing an intervention never touches it. */}
@@ -1523,7 +1524,7 @@ const saveConsultLogChanges = async (apt: any) => {
                               if (!chosen || chosen === 'Others') { submitLogEntry(apt._id); return; }
                               setConfirmCfg({
                                 title: 'Complete and save this consultation?',
-                                body: `${apt.studentName}'s consultation on ${formatDate(apt.date)} will move to Saved consultations. Afterwards only the intervention can be edited.`,
+                                body: `${apt.studentName}'s consultation on ${formatDate(apt.date)} will move to Saved consultations. Afterwards only the intervention can be edited.${canCorrectMissNow(apt) ? ' It will no longer count as missed, and the student will be notified.' : ''}`,
                                 confirmLabel: 'Complete & save', run: () => submitLogEntry(apt._id),
                               });
                             }}>
