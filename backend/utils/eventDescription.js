@@ -6,11 +6,11 @@ function describeEvent(event = {}) {
   const role = (value) => ROLE_LABELS[value] || from(value);
   switch (event.eventType) {
     case 'ACCOUNT_PROVISIONED':
-      return 'Account provisioned.';
+      return 'Account created.';
     case 'ACCOUNT_ACTIVATED':
-      return 'Account approved or activated.';
+      return 'Account activated.';
     case 'ACCOUNT_ONBOARDED':
-      return 'Account onboarding completed.';
+      return 'Account setup completed.';
     case 'ACCOUNT_DETAILS_CONFIRMED':
       return 'Account details confirmed.';
     case 'ACCOUNT_DISABLED':
@@ -23,8 +23,7 @@ function describeEvent(event = {}) {
       return `Position changed from ${from(details.fromPosition)} to ${from(details.toPosition)}.`;
     case 'SIGN_IN_BLOCKED': {
       const status = String(details.accountStatus || '').toUpperCase();
-      const account = status === 'ARCHIVED' ? 'an archived' : status === 'RESTRICTED' ? 'a restricted' : 'a disabled';
-      return `Sign-in blocked for ${account} account.`;
+      return `Log in blocked because the account is ${status === 'ARCHIVED' ? 'archived' : 'disabled'}.`;
     }
     case 'PROFILE_UPDATED':
       return 'Account profile updated.';
@@ -35,7 +34,7 @@ function describeEvent(event = {}) {
     case 'SCHEDULE_IMPORT_FAILED':
       return 'Schedule import could not be applied.';
     case 'SCHEDULE_IMPORT_ROLLED_BACK':
-      return 'Schedule import rolled back.';
+      return 'Schedule import undone.';
     case 'SCHEDULE_IMPORT_CANCELLED':
       return 'Scheduled import cancelled.';
     case 'CLASS_SCHEDULE_ADDED':
@@ -84,7 +83,7 @@ function describeEvent(event = {}) {
       if (status === 'REJECTED') {
         return event.actorRole === 'SYSTEM'
           ? 'Appointment request automatically rejected by the system.'
-          : 'Appointment request declined.';
+          : 'Appointment request rejected.';
       }
       if (status === 'CANCELLED BY STUDENT') return 'Appointment cancelled by the student.';
       if (status === 'CANCELLED BY FACULTY') return 'Appointment cancelled by the faculty member.';
@@ -100,7 +99,7 @@ function describeEvent(event = {}) {
     case 'CONSULTATION_LOG_UPDATED':
       return 'Consultation log updated.';
     case 'APPEAL_SUBMITTED':
-      return 'Appointment appeal submitted.';
+      return 'Reason added to a missed or cancelled appointment.';
     default:
       return 'Activity recorded.';
   }

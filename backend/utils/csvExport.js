@@ -50,7 +50,7 @@ function sharedReportCsv(report, { generatedAt, role }) {
       ['Requests (total)', k.requests.total], ['Requests (last 4 weeks)', k.requests.last4], ['Requests (the 4 weeks before)', k.requests.prev4],
       ['Completed', k.completed.total], ['Missed by students', k.missed.student], ['Missed by faculty', k.missed.faculty],
       ['Cancelled by students', o.cancelledStudent], ['Cancelled by faculty', o.cancelledFaculty],
-      ['Declined by faculty', o.declined], ['Expired (not answered in time)', o.expired],
+      ['Rejected by faculty', o.declined], ['Expired (not answered in time)', o.expired],
       ['Upcoming (approved)', o.upcoming], ['Other / older status', o.other], ['Pending (not in Requests)', o.pending],
       ['Completion rate', pct(k.completionRate)], ['Missed rate', pct(k.missedRate)], ['Active faculty', k.activeFaculty],
     ] },
@@ -70,7 +70,7 @@ function facultyReportCsv(report, { generatedAt, name }) {
     { title: 'CCIS Sync: My Analytics', rows: [['Generated', generatedAt], ['Faculty', name]] },
     { title: 'Summary', header: ['Measure', 'Value'], rows: [
       ['Requests (total)', k.requests.total], ['Requests (last 4 weeks)', k.requests.last4], ['Requests (the 4 weeks before)', k.requests.prev4],
-      ['Completed', k.completed.total], ['Approved', k.approved.total], ['Declined', o.declined], ['Expired (not answered in time)', o.expired],
+      ['Completed', k.completed.total], ['Approved', k.approved.total], ['Rejected', o.declined], ['Expired (not answered in time)', o.expired],
       ['Missed by students', o.studentNoShows], ['Missed by me', o.missedByFaculty],
       ['Cancelled by students', o.cancelledByStudent], ['Cancelled by me', o.cancelledByFaculty],
       ['Upcoming (approved)', o.upcoming], ['Other / older status', o.other], ['Pending (not in Requests)', o.pending],

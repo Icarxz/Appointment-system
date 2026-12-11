@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const FacultySemester = require('../models/FacultySemester');
 const { MODEL_OF, loadTerms } = require('../utils/scheduleResolver');
-const { semesterKeyForDate } = require('../utils/semesters');
+const { semesterKeyForDate, semesterLabel } = require('../utils/semesters');
 const { planCarryOver } = require('../utils/semesterMaintenance');
 const { manilaNow } = require('../utils/manilaTime');
 const { notify } = require('../utils/notify');
@@ -51,7 +51,7 @@ async function carryOverSchedules() {
       await appendHistoryEvent({ userId: step.facultyId, eventType: 'SCHEDULE_CARRIED_OVER', actorRole: 'SYSTEM', details: { from: step.fromKey, to: todayKey } });
       await notify([step.facultyId], {
         type: 'SCHEDULE_CHANGED', title: 'Please review your schedule for the new semester',
-        message: `You had no schedule prepared for ${todayKey}, so your schedule from ${step.fromKey} was carried over. Please review it and change anything that is different this semester.`,
+        message: `You had no schedule prepared for ${semesterLabel(todayKey)}, so your schedule from ${semesterLabel(step.fromKey)} was carried over. Please review it and change anything that is different this semester.`,
         page: 'schedule',
       });
       await FacultySemester.updateOne({ _id: claimed._id }, { $set: { reviewNotifiedAt: new Date() } });
