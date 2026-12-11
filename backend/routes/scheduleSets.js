@@ -31,12 +31,18 @@ const { makeTabSchedule, setsInUse, cleanName, nameKey, nameError, nextSlot, anc
 const { onDatesUsingTab } = require('../utils/tabReads');
 const { planTabBatch } = require('../utils/tabBatch');
 const { checkSwitch, checkDelete } = require('../utils/tabSwitch');
+const { tabAddedNotice, tabRenamedNotice, tabDeletedNotice } = require('../utils/tabNotices');
 
 const MAX_SETS = ScheduleSet.MAX_SETS;
 const EDITORS = ['FACULTY', 'DEAN', 'ADMIN'];
 const TYPES = ['class', 'consultation', 'added'];
 const appendActor = (req) => ({ actorId: req.user.userId, actorRole: req.user.role });
 const hasSignedIn = (u) => Boolean(u && (u.googleSub || u.privacyAcceptedAt));
+// Tell the owner about a change someone else (the Admin) made to their tabs. A failed notice does not undo the change.
+async function tellOwner({ owner, isOwner }, notice) {
+  if (!hasSignedIn(owner) || isOwner) return;
+  await notify(owner._id, notice).catch((e) => console.error('Schedule tab notice failed:', e.message));
+}
 const idStr = (v) => (v === null || v === undefined ? '' : String(v));
 const today = () => manilaNow().dateStr;
 // "This week only" added hours may be set from today to the Sunday of this week (Manila), as in routes/faculty.js.
@@ -251,6 +257,7 @@ router.post('/schedule-sets', requireAuth(EDITORS), async (req, res) => {
       for (const type of TYPES) if (kinds[type].length) await MODEL_OF[type].insertMany(copy(kinds[type]));
     }
     await appendScheduleEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_ADDED', ...appendActor(req), details: { scheduleSetId: String(created._id), scheduleName: name, copiedFrom: source ? source.name : null } });
+    await tellOwner(t, tabAddedNotice(name, source ? source.name : null));
     await sendList(res, owner._id, { message: source ? `${name} added as a copy of ${source.name}.` : `${name} added.`, setId: String(created._id) });
   } catch (error) {
     if (created) {
@@ -332,6 +339,7 @@ router.put('/schedule-sets/:id', requireAuth(EDITORS), async (req, res) => {
         throw e;
       }
       await appendScheduleEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_RENAMED', ...appendActor(req), details: { scheduleSetId: String(set._id), from: set.name, to: name } });
+      await tellOwner(t, tabRenamedNotice(set.name, name));
     }
     await sendList(res, owner._id, { message: 'Schedule renamed.' });
   } catch (error) {
@@ -364,6 +372,7 @@ router.delete('/schedule-sets/:id', requireAuth(EDITORS), async (req, res) => {
     await ScheduleSet.updateOne({ _id: set._id }, { $set: { deleted: true, deletedAt: new Date() }, $inc: { version: 1 } });
     const cancelled = await ScheduleImport.updateMany({ facultyId: owner._id, scheduleSetId: set._id, status: 'SCHEDULED' }, { $set: { status: 'CANCELLED' } });
     await appendScheduleEvent({ userId: owner._id, eventType: 'SCHEDULE_TAB_DELETED', ...appendActor(req), details: { scheduleSetId: id, scheduleName: set.name, importsCancelled: cancelled.modifiedCount || 0 } });
+    await tellOwner(t, tabDeletedNotice(set.name, cancelled.modifiedCount || 0));
     await sendList(res, owner._id, { message: `${set.name} deleted.` });
   } catch (error) {
     console.error('Delete schedule error:', error.message);
