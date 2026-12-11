@@ -1,5 +1,5 @@
 const { buildCsv } = require('./csvExport');
-const { formatManilaDateTime } = require('./manilaTime');
+const { formatManilaDateTime, manilaNow } = require('./manilaTime');
 
 const personalAppointmentFilter = (userId) => ({
   $or: [{ studentId: userId }, { facultyId: userId }],
@@ -50,4 +50,21 @@ function personalHistoryCsv(history) {
   ]);
 }
 
-module.exports = { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv };
+// Keep only the records dated inside { from, to } ('YYYY-MM-DD', either may be empty).
+// Each record type is filtered by its own date (docs/history-nav-plan.md section 3.2):
+// events by the Manila day they happened, consultations by their scheduled date,
+// imports by their effective date, statuses by their timestamp. The current schedule is kept.
+function filterPersonalHistory(history, { from = '', to = '' } = {}) {
+  const inRange = (day) => !!day && (!from || day >= from) && (!to || day <= to);
+  const manilaDay = (value) => (value ? manilaNow(new Date(value)).dateStr : '');
+  const schedule = history.schedule || {};
+  return {
+    ...history,
+    events: (history.events || []).filter((event) => inRange(manilaDay(event.occurredAt))),
+    appointments: (history.appointments || []).filter((appointment) => inRange(appointment.date)),
+    statuses: (history.statuses || []).filter((entry) => inRange(manilaDay(entry.timestamp))),
+    schedule: { ...schedule, imports: (schedule.imports || []).filter((entry) => inRange(entry.effectivityDate)) },
+  };
+}
+
+module.exports = { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory };

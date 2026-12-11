@@ -70,4 +70,34 @@ function matchesTermFilter(termInfo, { academicYear, term } = {}) {
   return true;
 }
 
-module.exports = { isValidDateString, defaultTermForDate, termForDate, validateTerm, matchesTermFilter, academicYearLabel };
+// Every semester the History period control can step through: the default semesters of each
+// academic year from fromYear to toYear (widened to cover the Admin terms), plus the Admin terms,
+// oldest first. A default semester that an Admin term overlaps is kept but marked overridden:
+// termForDate still uses it for the dates the Admin term does not cover, but the period control skips it.
+function buildTermCalendar(adminTerms = [], { fromYear, toYear }) {
+  const admin = adminTerms
+    .filter((t) => isValidDateString(t.startDate) && isValidDateString(t.endDate) && /^\d{4}-\d{4}$/.test(String(t.academicYear || '')))
+    .map((t) => ({ academicYear: t.academicYear, name: t.name, startDate: t.startDate, endDate: t.endDate, source: 'admin', overridden: false }));
+  let first = fromYear;
+  let last = toYear;
+  admin.forEach((t) => {
+    const start = Number(t.academicYear.slice(0, 4));
+    first = Math.min(first, start);
+    last = Math.max(last, start);
+  });
+  const defaults = [];
+  for (let year = first; year <= last; year += 1) {
+    defaults.push(
+      { academicYear: academicYearLabel(year), name: 'First Semester', startDate: `${year}-08-01`, endDate: `${year}-12-31` },
+      { academicYear: academicYearLabel(year), name: 'Second Semester', startDate: `${year + 1}-01-01`, endDate: `${year + 1}-04-30` },
+    );
+  }
+  const marked = defaults.map((t) => ({
+    ...t,
+    source: 'default',
+    overridden: admin.some((a) => a.startDate <= t.endDate && t.startDate <= a.endDate),
+  }));
+  return [...marked, ...admin].sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.source === 'default' ? -1 : 1));
+}
+
+module.exports = { isValidDateString, defaultTermForDate, termForDate, validateTerm, matchesTermFilter, academicYearLabel, buildTermCalendar };
