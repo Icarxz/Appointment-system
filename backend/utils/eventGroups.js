@@ -34,9 +34,11 @@ function eventGroup(eventType) {
   return GROUP_OF.get(eventType) || null;
 }
 
-// A personal history event as the screen shows it: the backend's sentence and group.
+// A personal history event as the screen shows it: the backend's sentence and group. A schedule snapshot
+// (utils/scheduleSnapshot.js) stays on the server; hasSnapshot says the change can be shown as it stood.
 function presentEvent(event) {
-  return { ...event, description: describeEvent(event), group: eventGroup(event.eventType) };
+  const { snapshot, ...details } = event.details || {};
+  return { ...event, details, description: describeEvent(event), group: eventGroup(event.eventType), hasSnapshot: Boolean(snapshot) };
 }
 
 module.exports = { ACTIVITY_GROUPS, eventGroup, presentEvent };

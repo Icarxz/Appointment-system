@@ -7,7 +7,7 @@ const { semesterKeyForDate } = require('../utils/semesters');
 const { planCarryOver } = require('../utils/semesterMaintenance');
 const { manilaNow } = require('../utils/manilaTime');
 const { notify } = require('../utils/notify');
-const { appendHistoryEvent } = require('../utils/historyEvents');
+const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
 
 // Doc 1 section 5. Daily at 00:10 Manila (and once at startup, to catch up after downtime): when a semester has started
 // and a faculty member prepared nothing for it, their latest earlier semester is copied into it (same Set A / Set B
@@ -48,7 +48,7 @@ async function carryOverSchedules() {
       continue;
     }
     try {
-      await appendHistoryEvent({ userId: step.facultyId, eventType: 'SCHEDULE_CARRIED_OVER', actorRole: 'SYSTEM', details: { from: step.fromKey, to: todayKey } });
+      await appendScheduleEvent({ userId: step.facultyId, eventType: 'SCHEDULE_CARRIED_OVER', actorRole: 'SYSTEM', details: { from: step.fromKey, to: todayKey } });
       await notify([step.facultyId], {
         type: 'SCHEDULE_CHANGED', title: 'Please review your schedule for the new semester',
         message: `You had no schedule prepared for ${todayKey}, so your schedule from ${step.fromKey} was carried over. Please review it and change anything that is different this semester.`,
