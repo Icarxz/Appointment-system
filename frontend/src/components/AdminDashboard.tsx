@@ -16,7 +16,7 @@ import { ConnectionBanner, OfflineState, FilterPanelSkeleton, TableSkeleton, Car
 import { authFetch } from './authFetch';
 import ConsultationPrintForm, { printConsultationForm } from './ConsultationPrintForm';
 import { dayHeading, groupByDay, manilaDay } from '../utils/logDays';
-import ClassGridEditor from './ClassGridEditor';
+import ScheduleEditor from './ScheduleEditor';
 import AdminEditAccountModal from './AdminEditAccountModal';
 import ProfilePage from './ProfilePage';
 import ProfileGate from './ProfileGate';
@@ -97,6 +97,14 @@ export default function AdminDashboard() {
   const [newAccount, setNewAccount] = useState<{ id: string; role: string } | null>(null); // the account just created, so its class grid can open
 
   const [gridKey, setGridKey] = useState(0); // bumped after an import so the class grid reloads
+  // Unsaved changes in the schedule in use (the editor keeps drafts of schedules on standby by itself).
+  const [editorDirty, setEditorDirty] = useState(false);
+  const leaveEditorOk = () => {
+    if (!editorDirty) return true;
+    if (!window.confirm('You have unsaved schedule changes. Leave without saving them?')) return false;
+    setEditorDirty(false); // the editor closes and its changes are dropped
+    return true;
+  };
   const [scheduleOf, setScheduleOf] = useState<any | null>(null); // faculty whose schedule is open
   const [emailEdit, setEmailEdit] = useState<any | null>(null); // account being moved to a school email
   const [emailEditValue, setEmailEditValue] = useState('');
@@ -565,16 +573,16 @@ export default function AdminDashboard() {
       showMailbox={false}
       extras={<><ProfileGate role="ADMIN" /><FacultyScheduleModal faculty={scheduleOf} isOpen={!!scheduleOf} onClose={() => setScheduleOf(null)} /></>}
       nav={[
-        { key: 'appointments', section: 'Operations', icon: 'inbox', label: 'Appointments', badge: appointments.filter(a => a.status === 'PENDING').length, active: activePage === 'appointments', onClick: () => setActivePage('appointments') },
-        { key: 'home', section: 'Operations', icon: 'grid', label: 'Class Schedules', active: activePage === 'home', onClick: () => setActivePage('home') },
-        { key: 'provision', section: 'People', icon: 'userPlus', label: 'Provision Account', active: activePage === 'provision', onClick: () => setActivePage('provision') },
-        { key: 'faculty', section: 'People', icon: 'users', label: `Faculty (${allUsers.filter(u => u.role === 'FACULTY' && !isAccountDisabled(u)).length})`, active: activePage === 'users' && userTab === 'faculty', onClick: () => { setUserTab('faculty'); setActivePage('users'); } },
-        { key: 'students', section: 'People', icon: 'graduation', label: `Students (${allUsers.filter(u => u.role === 'STUDENT' && !isAccountDisabled(u)).length})`, active: activePage === 'users' && userTab === 'students', onClick: () => { setUserTab('students'); setActivePage('users'); } },
-        { key: 'disabled', section: 'People', icon: 'users', label: `Disabled (${disabledAccounts.length})`, active: activePage === 'users' && userTab === 'disabled', onClick: () => { setUserTab('disabled'); setActivePage('users'); } },
-        { key: 'analytics', section: 'Reports', icon: 'chart', label: 'Reports & Analytics', active: activePage === 'analytics', onClick: () => setActivePage('analytics') },
-        { key: 'records', section: 'Reports', icon: 'file', label: 'Consultation Records', active: activePage === 'records', onClick: () => setActivePage('records') },
-        { key: 'history', section: 'Reports', icon: 'clock', label: 'History', active: activePage === 'history', onClick: () => setActivePage('history') },
-        { key: 'profile', section: 'Account', icon: 'user', label: 'My Profile', active: activePage === 'profile', onClick: () => setActivePage('profile') },
+        { key: 'appointments', section: 'Operations', icon: 'inbox', label: 'Appointments', badge: appointments.filter(a => a.status === 'PENDING').length, active: activePage === 'appointments', onClick: () => leaveEditorOk() && setActivePage('appointments') },
+        { key: 'home', section: 'Operations', icon: 'grid', label: 'Class Schedules', active: activePage === 'home', onClick: () => leaveEditorOk() && setActivePage('home') },
+        { key: 'provision', section: 'People', icon: 'userPlus', label: 'Provision Account', active: activePage === 'provision', onClick: () => leaveEditorOk() && setActivePage('provision') },
+        { key: 'faculty', section: 'People', icon: 'users', label: `Faculty (${allUsers.filter(u => u.role === 'FACULTY' && !isAccountDisabled(u)).length})`, active: activePage === 'users' && userTab === 'faculty', onClick: () => { if (!leaveEditorOk()) return; setUserTab('faculty'); setActivePage('users'); } },
+        { key: 'students', section: 'People', icon: 'graduation', label: `Students (${allUsers.filter(u => u.role === 'STUDENT' && !isAccountDisabled(u)).length})`, active: activePage === 'users' && userTab === 'students', onClick: () => { if (!leaveEditorOk()) return; setUserTab('students'); setActivePage('users'); } },
+        { key: 'disabled', section: 'People', icon: 'users', label: `Disabled (${disabledAccounts.length})`, active: activePage === 'users' && userTab === 'disabled', onClick: () => { if (!leaveEditorOk()) return; setUserTab('disabled'); setActivePage('users'); } },
+        { key: 'analytics', section: 'Reports', icon: 'chart', label: 'Reports & Analytics', active: activePage === 'analytics', onClick: () => leaveEditorOk() && setActivePage('analytics') },
+        { key: 'records', section: 'Reports', icon: 'file', label: 'Consultation Records', active: activePage === 'records', onClick: () => leaveEditorOk() && setActivePage('records') },
+        { key: 'history', section: 'Reports', icon: 'clock', label: 'History', active: activePage === 'history', onClick: () => leaveEditorOk() && setActivePage('history') },
+        { key: 'profile', section: 'Account', icon: 'user', label: 'My Profile', active: activePage === 'profile', onClick: () => leaveEditorOk() && setActivePage('profile') },
       ]}
     >
       <WelcomeHeader name={userName || ''} actions={activePage === 'analytics' ? <ExportBar solid csvPath="/api/analytics/report.csv" fileBase="ccis-sync-report" /> : undefined} />
@@ -610,7 +618,7 @@ export default function AdminDashboard() {
           <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
             <FormControl maxW="360px" mb={5}>
               <FormLabel color={textColor}>Instructor</FormLabel>
-              <SearchableSelect placeholder="Choose instructor..." value={selectedFacultyId} onChange={setSelectedFacultyId} maxW="360px"
+              <SearchableSelect placeholder="Choose instructor..." value={selectedFacultyId} onChange={(v: string) => { if (v !== selectedFacultyId && leaveEditorOk()) setSelectedFacultyId(v); }} maxW="360px"
                 options={facultyList.map(f => ({ value: f._id, label: f.name }))} />
             </FormControl>
             <HStack mb={3} justify="flex-end">
@@ -622,8 +630,10 @@ export default function AdminDashboard() {
               </HStack>
             )}
             {selectedFacultyId
-              ? <ClassGridEditor key={`${selectedFacultyId}-${gridKey}`} facultyId={selectedFacultyId} facultyName={facultyList.find(f => f._id === selectedFacultyId)?.name || ''} />
-              : <Text color={mutedText}>Choose an instructor to see and edit their classes.</Text>}
+              ? <ScheduleEditor asAdmin key={`${selectedFacultyId}-${gridKey}`} facultyId={selectedFacultyId}
+                  facultyName={facultyList.find(f => f._id === selectedFacultyId)?.name || ''}
+                  role={facultyList.find(f => f._id === selectedFacultyId)?.role === 'DEAN' ? 'DEAN' : 'FACULTY'} onDirtyChange={setEditorDirty} />
+              : <Text color={mutedText}>Choose an instructor to see and edit their schedules.</Text>}
           </Box>
         )}
 
@@ -753,7 +763,7 @@ export default function AdminDashboard() {
                     <HStack mb={3} justify="flex-end">
                       <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'admin', newAccount.id, newFacultyName, { callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload a scanned Faculty Load PDF, review it, then confirm to replace the class schedule.">Import Schedule PDF</ChakraButton>
                     </HStack>
-                    <ClassGridEditor key={`${newAccount.id}-${gridKey}`} facultyId={newAccount.id} facultyName={newFacultyName} />
+                    <ScheduleEditor asAdmin key={`${newAccount.id}-${gridKey}`} facultyId={newAccount.id} facultyName={newFacultyName} role="FACULTY" onDirtyChange={setEditorDirty} />
                   </>
                 ) : (
                   <VStack spacing={4}>

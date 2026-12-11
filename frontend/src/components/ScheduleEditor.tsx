@@ -17,6 +17,7 @@ import {
 import type { EditorEntry, SemesterEdit, ServerError, Working } from '../utils/scheduleEditorState';
 import { affectedLine, draftDecision, draftKey, firstWeekOf, readDraft, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTabs';
+import { canChange, editorIntro, lockedHoursText } from '../utils/scheduleAdmin';
 
 // Master Schedule > Edit Schedule (CCIS SYNC Doc 2, schedule tabs from Doc 4).
 // Up to 4 schedule tabs ("Schedule 1" ... by default, renameable). One tab is active (students see it), or two
@@ -38,6 +39,8 @@ import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTa
 // Keyboard: every block is a button; Enter opens the modal, where day and times can be changed.
 // Doc 3: added hours can be "Every week" or "This week only" (a date this week, in the schedule in use this week) and
 // may be on Saturday or Sunday.
+// Admin (asAdmin): the same editor for any faculty member or Dean. The Admin manages the tabs and changes classes;
+// consultation hours and added hours are shown but locked (only their owner changes them; the server refuses too).
 
 const FIRST = 7 * 60;
 const LAST = 19 * 60;
@@ -83,11 +86,13 @@ type Dialog =
 interface Props {
   facultyId: string;
   facultyName: string;
-  role: 'FACULTY' | 'DEAN';
+  role: 'FACULTY' | 'DEAN';   // the schedule owner's role (for the 4-hour rule)
   onDirtyChange?: (dirty: boolean) => void;
+  /** The Admin edits someone else's schedule: tabs and classes; consultation hours are read only. */
+  asAdmin?: boolean;
 }
 
-export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyChange }: Props) {
+export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyChange, asAdmin = false }: Props) {
   const toast = useToast();
   const border = useColorModeValue('#dde3ec', '#1e3048');
   const muted = useColorModeValue('#6b7fa0', '#7a93b0');
@@ -118,6 +123,9 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   const [draftNote, setDraftNote] = useState('');
 
   const q = `facultyId=${encodeURIComponent(facultyId)}`;
+  const ownerName = facultyName || 'the faculty member';
+  const isLocked = (e: { type: EntryType }) => !canChange(e.type, asAdmin);
+  const lockedText = lockedHoursText(facultyName);
   const nameOf = (id: string): string => tabs?.sets.find(s => s._id === id)?.name || 'Schedule';
 
   // ---- loading ------------------------------------------------------------------------------------------------
@@ -246,6 +254,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
 
   const startDrag = (e: ReactPointerEvent<HTMLElement>, entry: EditorEntry, mode: DragMode, colIndex: number) => {
     if (e.pointerType === 'touch' || e.button !== 0 || saving) return;
+    if (isLocked(entry)) { e.stopPropagation(); return; }   // the Admin cannot move consultation hours
     e.preventDefault();      // no text selection or native drag, which used to cancel the gesture (upward drags)
     e.stopPropagation();
     const column = e.currentTarget.closest('[data-grid-column]') as HTMLElement | null;
@@ -424,7 +433,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
       if (saved.length) general.unshift(`Saved: ${saved.map(nameOf).join(', ')}.`);
       setProblem({ general, byKey, stale });
     } else {
-      toast({ title: 'Schedule saved', description: 'Your weekly view now shows these changes.', status: 'success', duration: 3000 });
+      toast({ title: 'Schedule saved', description: asAdmin ? `${ownerName}'s weekly view now shows these changes.` : 'Your weekly view now shows these changes.', status: 'success', duration: 3000 });
     }
     setSaving(false);
   };
@@ -515,8 +524,8 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
         <Box maxW="640px">
           <Text fontWeight="700" color={text}>{facultyName}</Text>
           <Text fontSize="xs" color={muted}>
-            Add, edit, or remove class schedules and consultation hours. Your weekly view updates after you save.
-            Drag a block to move it, or drag its top or bottom edge to change the time.
+            {editorIntro(facultyName, asAdmin)}
+            {' '}Drag a {asAdmin ? 'class' : 'block'} to move it, or drag its top or bottom edge to change the time.
           </Text>
           {note && <Text fontSize="xs" color="red.500" role="alert" mt={1}>{note}</Text>}
         </Box>
@@ -592,14 +601,16 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
       {savedHoursProblem && (
         <Box borderWidth="1px" borderColor="orange.300" bg={reviewBg} borderRadius="md" p={3} mb={3} role="status">
           <Text fontSize="sm" color={text}>
-            {savedHoursProblem} Consultation hours must total exactly 4 hours a week. Other changes still save; your next change to the consultation hours must bring them to 4 hours.
+            {savedHoursProblem} Consultation hours must total exactly 4 hours a week. {asAdmin
+              ? `Only ${ownerName} can change them; class changes still save.`
+              : 'Other changes still save; your next change to the consultation hours must bring them to 4 hours.'}
           </Text>
         </Box>
       )}
 
       <Flex gap={4} mb={2} wrap="wrap" fontSize="xs" color={muted} align="center">
         <HStack><Box w="12px" h="12px" borderRadius="sm" bg={colors.class.bg} /><Text>Class</Text></HStack>
-        <HStack><Box w="12px" h="12px" borderRadius="sm" bg={colors.consultation.bg} /><Text>Consultation hours</Text></HStack>
+        <HStack><Box w="12px" h="12px" borderRadius="sm" bg={colors.consultation.bg} /><Text>Consultation hours{asAdmin ? ' (read only)' : ''}</Text></HStack>
         <HStack><Box w="12px" h="12px" borderRadius="sm" bg={colors.added.bg} borderWidth="1px" borderStyle="dashed" borderColor={colors.added.fg} /><Text>Added hours</Text></HStack>
         <HStack><Box w="12px" h="12px" borderRadius="sm" bg={colors.conflict.bg} /><Text>Overlap</Text></HStack>
         <Text>Consultation hours: {(officialMinutes / 60).toFixed(1)} / 4.0 hours</Text>
@@ -630,6 +641,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                   const palette = red ? colors.conflict : colors[e.type];
                   const once = e.repeat === false && e.date ? ` · ${shortDate(e.date)} only` : '';
                   const label = e.type === 'class' ? (e.subject || 'Class') : TYPE_LABEL[e.type];
+                  const readOnly = isLocked(e);
                   return (
                     <Box
                       as="button" key={e.key} position="absolute" left="2px" right="2px" top={`${top + 1}px`} h={`${height}px`}
@@ -637,25 +649,25 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                       borderWidth={red || serverError ? '2px' : e.type === 'added' ? '1px' : 0}
                       borderStyle={e.type === 'added' && !red && !serverError ? 'dashed' : 'solid'}
                       borderColor={red ? 'red.500' : serverError ? 'orange.400' : colors.added.fg}
-                      cursor={dragging ? 'grabbing' : 'grab'} opacity={dragging ? 0.85 : 1} zIndex={dragging ? 3 : red ? 2 : 1}
+                      cursor={readOnly ? 'not-allowed' : dragging ? 'grabbing' : 'grab'} opacity={dragging ? 0.85 : 1} zIndex={dragging ? 3 : red ? 2 : 1}
                       style={{ userSelect: 'none', touchAction: 'manipulation' }}
-                      _hover={{ boxShadow: '0 0 0 2px #2563eb' }}
+                      _hover={readOnly ? undefined : { boxShadow: '0 0 0 2px #2563eb' }}
                       onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'move', i)}
-                      onClick={(ev: ReactMouseEvent) => { ev.stopPropagation(); if (suppressClick.current) return; openEdit(e); }}
-                      title={`${label}${e.type === 'class' && e.room ? ` · ${e.room}` : ''} · ${clock(toMin(e.startTime))} to ${clock(toMin(e.endTime))}${once}${red ? ' · overlaps another entry' : ''}${serverError ? ` · ${serverError}` : ''}`}
-                      aria-label={`${label}, ${DAY_LONG[day]} ${clock(toMin(e.startTime))} to ${clock(toMin(e.endTime))}${once}${red ? ', overlaps another entry' : ''}. Edit`}
+                      onClick={(ev: ReactMouseEvent) => { ev.stopPropagation(); if (suppressClick.current) return; if (readOnly) { setNote(lockedText); return; } openEdit(e); }}
+                      title={`${label}${e.type === 'class' && e.room ? ` · ${e.room}` : ''} · ${clock(toMin(e.startTime))} to ${clock(toMin(e.endTime))}${once}${red ? ' · overlaps another entry' : ''}${serverError ? ` · ${serverError}` : ''}${readOnly ? ` · ${lockedText}` : ''}`}
+                      aria-label={`${label}, ${DAY_LONG[day]} ${clock(toMin(e.startTime))} to ${clock(toMin(e.endTime))}${once}${red ? ', overlaps another entry' : ''}.${readOnly ? ` Read only. ${lockedText}` : ' Edit'}`}
                     >
-                      <Box position="absolute" left={0} right={0} top={0} h="6px" cursor="ns-resize" bg="blackAlpha.200" _hover={{ bg: 'blackAlpha.400' }}
+                      {!readOnly && <Box position="absolute" left={0} right={0} top={0} h="6px" cursor="ns-resize" bg="blackAlpha.200" _hover={{ bg: 'blackAlpha.400' }}
                         title="Drag to change the start time" aria-hidden="true"
-                        onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'start', i)} />
+                        onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'start', i)} />}
                       <Flex justify="space-between" gap={1} mt="4px">
                         <Text fontSize="10px" fontWeight="700" lineHeight="1.2" noOfLines={2}>{label}</Text>
                         {e.repeat === false && e.date && <Badge fontSize="8px" colorScheme="teal" flexShrink={0}>{shortDate(e.date)}</Badge>}
                       </Flex>
                       {height > 40 && e.type === 'class' && <Text fontSize="9px" lineHeight="1.1">{e.room}</Text>}
-                      <Box position="absolute" left={0} right={0} bottom={0} h="6px" cursor="ns-resize" bg="blackAlpha.200" _hover={{ bg: 'blackAlpha.400' }}
+                      {!readOnly && <Box position="absolute" left={0} right={0} bottom={0} h="6px" cursor="ns-resize" bg="blackAlpha.200" _hover={{ bg: 'blackAlpha.400' }}
                         title="Drag to change the end time" aria-hidden="true"
-                        onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'end', i)} />
+                        onPointerDown={(ev: ReactPointerEvent<HTMLElement>) => startDrag(ev, e, 'end', i)} />}
                     </Box>
                   );
                 })}
@@ -851,7 +863,9 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
               <List spacing={1} fontSize="sm" color={text}>
                 {dialog.appointments.map(a => <ListItem key={a._id}>{affectedLine(a)}</ListItem>)}
               </List>
-              <Text fontSize="xs" color={muted} mt={3}>Decline, cancel or reschedule these on your Requests page, then try again.</Text>
+              <Text fontSize="xs" color={muted} mt={3}>{asAdmin
+                ? `${ownerName} must answer or cancel these on their Requests page first. Then try again.`
+                : 'Decline, cancel or reschedule these on your Requests page, then try again.'}</Text>
             </ModalBody>
           )}
           <ModalFooter>
@@ -871,8 +885,8 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                 <ButtonGroup size="sm" isAttached variant="outline" mb={4} role="group" aria-label="Entry type">
                   {(['class', 'consultation'] as const).map(g => (
                     <Button key={g} variant={draft.group === g ? 'solid' : 'outline'} colorScheme="blue" aria-pressed={draft.group === g}
-                      isDisabled={!!draft.key && draft.group !== g}
-                      title={draft.key && draft.group !== g ? 'To change the type, remove this entry and add a new one.' : undefined}
+                      isDisabled={(!!draft.key && draft.group !== g) || (asAdmin && g === 'consultation')}
+                      title={asAdmin && g === 'consultation' ? lockedText : draft.key && draft.group !== g ? 'To change the type, remove this entry and add a new one.' : undefined}
                       onClick={() => setD({ group: g, ...(g === 'consultation' && draft.consultKind === 'consultation' && !(CONSULTATION_DAYS as readonly number[]).includes(draft.dayOfWeek) ? { dayOfWeek: 1 } : {}) })}>
                       {g === 'class' ? 'Class Schedule' : 'Consultation Hours'}
                     </Button>
