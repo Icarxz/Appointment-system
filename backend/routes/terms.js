@@ -2,7 +2,8 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Term = require('../models/Term');
 const { requireAuth } = require('../middleware/auth');
-const { validateTerm } = require('../utils/termCalendar');
+const { validateTerm, buildTermCalendar } = require('../utils/termCalendar');
+const { manilaNow } = require('../utils/manilaTime');
 
 const router = express.Router();
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
@@ -13,6 +14,20 @@ router.get('/', requireAuth(ALL_ROLES), async (req, res) => {
     res.json(terms);
   } catch (error) {
     console.error('Term calendar load failed:', error.message);
+    res.status(500).json({ error: 'Could not load the term calendar.' });
+  }
+});
+
+// The default semesters merged with the Admin terms, for the History period control
+// (Semester steps) and the weekly consultation forms (term per week). Covers the last
+// five academic years, the next one, and every Admin term.
+router.get('/calendar', requireAuth(ALL_ROLES), async (req, res) => {
+  try {
+    const terms = await Term.find().select('academicYear name startDate endDate').lean();
+    const year = Number(manilaNow().dateStr.slice(0, 4));
+    res.json(buildTermCalendar(terms, { fromYear: year - 5, toYear: year + 1 }));
+  } catch (error) {
+    console.error('Term calendar list failed:', error.message);
     res.status(500).json({ error: 'Could not load the term calendar.' });
   }
 });

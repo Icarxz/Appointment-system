@@ -9,10 +9,25 @@ import { friendlyError, responseError } from '../utils/friendlyError';
 // or print it / save it as a PDF through the browser's print dialog. No PDF library is used.
 // The print layout hides this bar and the navigation (see index.css).
 // solid = the dark buttons used in the page header bar.
-export default function ExportBar({ csvPath, fileBase, solid = false }: { csvPath: string; fileBase: string; solid?: boolean }) {
+// beforePrint: optional, e.g. load every page of a long list into the print layout first.
+// Return false to cancel printing (show your own message).
+export default function ExportBar({ csvPath, fileBase, solid = false, beforePrint }: {
+  csvPath: string; fileBase: string; solid?: boolean; beforePrint?: () => Promise<boolean>;
+}) {
   const toast = useToast();
-  const print = usePrintReport();
+  const printReport = usePrintReport();
   const [busy, setBusy] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+
+  const print = async () => {
+    if (beforePrint) {
+      setPreparing(true);
+      const ok = await beforePrint().catch(() => false);
+      setPreparing(false);
+      if (!ok) return;
+    }
+    printReport();
+  };
 
   const download = async () => {
     setBusy(true);
@@ -37,7 +52,7 @@ export default function ExportBar({ csvPath, fileBase, solid = false }: { csvPat
   return (
     <HStack spacing={2} className="no-print">
       <Button {...look} leftIcon={solid ? <DownloadIcon /> : undefined} onClick={download} isLoading={busy}>Download CSV</Button>
-      <Button {...look} leftIcon={solid ? <PrintIcon /> : undefined} onClick={print}>Print / Save as PDF</Button>
+      <Button {...look} leftIcon={solid ? <PrintIcon /> : undefined} onClick={print} isLoading={preparing}>Print / Save as PDF</Button>
     </HStack>
   );
 }
