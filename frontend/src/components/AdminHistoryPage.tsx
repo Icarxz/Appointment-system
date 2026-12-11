@@ -301,7 +301,7 @@ export default function AdminHistoryPage() {
     <Box flex="1" minH={0} overflowY="auto" p={{ base: 3, md: 6 }}>
       <HStack mb={4} spacing={2} flexWrap="wrap">
         <Button size="sm" colorScheme="blue" variant={activeTab === 'activity' ? 'solid' : 'outline'} onClick={() => setActiveTab('activity')}>System Activity</Button>
-        <Button size="sm" colorScheme="blue" variant={activeTab === 'terms' ? 'solid' : 'outline'} onClick={() => setActiveTab('terms')}>Term Calendar</Button>
+        <Button size="sm" colorScheme="blue" variant={activeTab === 'terms' ? 'solid' : 'outline'} onClick={() => setActiveTab('terms')}>Term calendar</Button>
       </HStack>
       {error && <Text role="alert" color="red.500" mb={3}>{error}</Text>}
 

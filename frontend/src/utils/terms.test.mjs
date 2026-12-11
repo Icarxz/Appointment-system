@@ -54,15 +54,15 @@ test('every sentence on the landing page uses the glossary words only', () => {
 // Files whose wording pass is done. Add a file here when its PR changes it (next: notifications and emails).
 const DONE = [
   'AdminDashboard.tsx', 'AdminEditAccountModal.tsx', 'AdminHistoryPage.tsx', 'BulkSchedulePdfImporter.tsx', 'ScheduleDraftCalendar.tsx',
-  'HistoryToolbar.tsx', 'ExportBar.tsx', 'PeopleUi.tsx', 'IdTray.tsx',
+  'HistoryToolbar.tsx', 'ExportBar.tsx', 'PeopleUi.tsx', 'IdTray.tsx', '../utils/scheduleImportMessages.ts', '../utils/scheduleAdmin.ts',
+  '../context/ImportSessionContext.tsx', '../context/ImportSessionMinimizedBar.tsx',
   'FacultyDashboard.tsx', 'DeanDashboard.tsx', 'DeanConsultationSettings.tsx', 'FacultyAnalytics.tsx', 'AnalyticsReport.tsx',
   'AnalyticsCharts.tsx', 'AnalyticsTables.tsx', 'ScheduleEditor.tsx', 'WeeklyCalendar.tsx', 'FacultyScheduleModal.tsx', 'HistoryPage.tsx',
   'ProfilePage.tsx', 'DashboardShell.tsx', 'ConsultationFormsDialog.tsx', 'ConsultationPrintForm.tsx', 'SchedulePdfImporter.tsx',
   'LandingPage.tsx', 'GoogleSignInButton.tsx', 'VerifyEmail.tsx', 'ErrorBoundary.tsx', 'OnboardingModal.tsx',
   'StudentDashboard.tsx', 'BookingConfirmModal.tsx', 'GroupSessionModal.tsx', 'WeeklyBookingCalendar.tsx', 'RequestList.tsx',
   'AppealControls.tsx', 'AppealDialog.tsx', 'BulkCancelModal.tsx', 'CancelReasonPicker.tsx', 'appointmentStatus.ts',
-].map((f) => `../components/${f}`).concat('./friendlyError.ts', './scheduleImportMessages.ts', './scheduleAdmin.ts',
-  '../context/ImportSessionContext.tsx', '../context/ImportSessionMinimizedBar.tsx');
+].map((f) => `../components/${f}`).concat('./friendlyError.ts');
 
 test('no banned word is shown by the files already done', () => {
   const bad = DONE.flatMap((file) => visibleText(file)

@@ -825,7 +825,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
 
       if (generation === generationRef.current) {
         toast({
-          title: failed ? 'Some files were not submitted' : 'All ready files submitted',
+          title: failed ? 'Batch submission finished with issues' : 'Batch submission complete',
           description: `${submitted} submitted${failed ? `; ${failed} need attention` : ''}. Each schedule is saved separately, so a failed file does not undo successful ones.`,
           status: failed ? 'warning' : 'success',
           duration: 7000,
