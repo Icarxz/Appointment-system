@@ -14,7 +14,7 @@ export function responseError(response: Pick<Response, 'status'>, message: unkno
 /**
  * The text to show for an error. Most statuses get a general text, because the server's own may say only "Forbidden".
  * `showServerText`: statuses for which this caller knows the server sends a sentence written for the user
- * (403 when logging in, 429 when sending a request), so that sentence is shown instead.
+ * (401 and 403 when logging in, 429 when sending a request), so that sentence is shown instead.
  */
 export function friendlyError(error: unknown, fallback: string, showServerText: readonly number[] = []): string {
   const details = error && typeof error === 'object' ? error as ErrorDetails : undefined;

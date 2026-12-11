@@ -10,6 +10,12 @@ test('a refused log in shows why (owner, Dec 11 2026)', () => {
   assert.equal(friendlyError(error(403, NO_ACCOUNT), 'Try again.', [403]), NO_ACCOUNT);
 });
 
+test('a log in Google cannot confirm is not called an expired session; elsewhere a 401 still is', () => {
+  const text = 'Google could not confirm your log in. Please try again.';
+  assert.equal(friendlyError(error(401, text), 'Try again.', [401, 403]), text);
+  assert.equal(friendlyError(error(401, 'Invalid or expired token'), 'Try again.'), 'Your session expired. Please log in again.');
+});
+
 test('the weekly request limit is explained, not called "too many attempts"', () => {
   assert.equal(friendlyError(error(429, WEEKLY), 'Try again.', [429]), WEEKLY);
 });
