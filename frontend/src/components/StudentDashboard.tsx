@@ -364,7 +364,7 @@ export default function StudentDashboard() {
       // Catches the backend error and displays it loudly at the top of the screen
       toast({ 
         title: 'Could not send your request', 
-        description: friendlyError(error, 'Your request was not sent. Please try again.'),
+        description: friendlyError(error, 'Your request was not sent. Please try again.', [429]), // 429 here is the weekly limit
         status: 'error', 
         duration: 6000, // Stays visible long enough for the student to read it
         isClosable: true,
