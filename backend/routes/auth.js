@@ -16,8 +16,9 @@ const { appendHistoryEvent } = require('../utils/historyEvents');
 
 const router = express.Router();
 
+// Per address. High because a whole campus can share one Wi-Fi address, and there is no password here to guess.
 const googleLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, max: 40,
+  windowMs: 15 * 60 * 1000, max: 300,
   message: { error: 'Too many log in attempts. Please try again in a few minutes.' }
 });
 
