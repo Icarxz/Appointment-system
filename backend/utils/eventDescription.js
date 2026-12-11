@@ -107,7 +107,7 @@ function describeEvent(event = {}) {
 
 // The facts behind an account event, one short line each, for the Admin drill-down. Only named facts are
 // read (never the whole details object), and changed fields are listed by name, never with their values.
-const SOURCE_LABELS = { GOOGLE_SIGN_IN: 'Google sign-in', ADMIN: 'Admin', BULK_IMPORT: 'Bulk import' };
+const SOURCE_LABELS = { GOOGLE_SIGN_IN: 'Google log in', ADMIN: 'Admin', BULK_IMPORT: 'Bulk import' };
 const FIELD_LABELS = {
   schoolId: 'school ID', facultyId: 'faculty ID', avatar: 'profile picture', programPosition: 'program or position',
   privacyAcceptedAt: 'privacy notice accepted', gender: 'gender', name: 'name', email: 'email',

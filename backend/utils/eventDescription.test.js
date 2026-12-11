@@ -6,7 +6,7 @@ test('account detail lines: named facts only, field names but never values', () 
   assert.deepEqual(eventDetailLines({ eventType: 'ACCOUNT_PROVISIONED', details: { source: 'BULK_IMPORT', role: 'STUDENT', email: 'private@example.test' } }),
     ['Created by: Bulk import', 'Role: Student']);
   assert.deepEqual(eventDetailLines({ eventType: 'ACCOUNT_PROVISIONED', details: { source: 'GOOGLE_SIGN_IN', role: 'FACULTY' } }),
-    ['Created by: Google sign-in', 'Role: Faculty']);
+    ['Created by: Google log in', 'Role: Faculty']);
   assert.deepEqual(eventDetailLines({ eventType: 'PROFILE_UPDATED', details: { fields: ['schoolId', 'avatar', 'someNewField'] } }),
     ['Changed: school ID, profile picture, some new field']);
   assert.deepEqual(eventDetailLines({ eventType: 'ACCOUNT_ONBOARDED', details: { profileFields: ['gender', 'privacyAcceptedAt'] } }),
