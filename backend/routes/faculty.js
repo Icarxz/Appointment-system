@@ -2043,15 +2043,14 @@ router.patch('/appointment/:id/complete', requireAuth(['FACULTY', 'DEAN']), asyn
     // The case presented is the student's Purpose of Meeting and is not editable: the body value is ignored.
     const caseValue = String(apt.reason ?? '').trim();
     if (!caseValue) return res.status(400).json({ error: 'This appointment has no purpose of meeting to record.' });
-    // A consultation marked as missed (by the faculty member, the student or the system) can still be signed off as
-    // completed if it did take place, but only for CORRECTION_HOURS after the miss was marked.
+    // A consultation marked as missed by the faculty member or the system can still be completed if it did take place, but
+    // only for CORRECTION_HOURS after the miss was marked. One the student reported stays missed (canCorrectMiss).
     const wasMissed = apt.status === 'MISSED (STUDENT)' || apt.status === 'MISSED (FACULTY)';
-    // A consultation marked missed (by the student, the faculty member or the system) cannot be saved to the log.
-    if (wasMissed) {
-      return res.status(400).json({ error: 'A consultation marked as missed cannot be saved to the Consultation Log.' });
-    }
-    if (apt.status !== 'APPROVED') {
+    if (apt.status !== 'APPROVED' && !wasMissed) {
       return res.status(400).json({ error: 'Only approved consultations can be completed.' });
+    }
+    if (wasMissed && apt.missedBy === 'STUDENT') {
+      return res.status(400).json({ error: 'This consultation was reported by the student as missed, so you cannot change it. You can add your own reason instead.' });
     }
     if (wasMissed && !canCorrectMiss(apt)) {
       return res.status(400).json({ error: `A missed consultation can only be corrected within ${CORRECTION_HOURS} hours of being marked missed.` });

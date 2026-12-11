@@ -103,6 +103,16 @@ export const MISS_GRACE_MINUTES = 30;
 export const canMarkMissedNow = (date: string, time: string): boolean =>
   Date.now() >= new Date(`${date}T${time}:00+08:00`).getTime() + MISS_GRACE_MINUTES * 60000;
 
+// A miss marked by the faculty member or the system can be corrected (completed) for 24 hours after it was marked. One the
+// student reported cannot. Same rule as canCorrectMiss and CORRECTION_HOURS in backend/utils/appointmentTime.js.
+export const CORRECTION_HOURS = 24;
+
+export const canCorrectMissNow = (apt: { status: string; missedBy?: string; missedAt?: string; updatedAt?: string }): boolean => {
+  if ((apt.status !== 'MISSED (STUDENT)' && apt.status !== 'MISSED (FACULTY)') || apt.missedBy === 'STUDENT') return false;
+  const since = apt.missedAt || apt.updatedAt;
+  return !!since && Date.now() - new Date(since).getTime() <= CORRECTION_HOURS * 3600000;
+};
+
 /** The fields the request lists (table rows and phone cards) read from an appointment. The API sends more. */
 /** The free time still left for a pending request (the server sends it with the faculty request list). */
 export interface AvailableWindow { start: string; end: string; minutes: number; maxMinutes: number; label: string }
