@@ -214,7 +214,7 @@ export default function LandingPage() {
       if (!response.ok) throw responseError(response, data.error || LANDING.logInRetry);
       finishLogin(data); // provisioned accounts with saved details review them on My Profile after sign-in
     } catch (error: any) {
-      toast({ title: LANDING.logInFailed, description: friendlyError(error, LANDING.logInRetry, [401, 403]), duration: 9000, isClosable: true, status: 'error', position: 'top' });
+      toast({ title: LANDING.logInFailed, description: friendlyError(error, LANDING.logInRetry, [401, 403, 429]), duration: 9000, isClosable: true, status: 'error', position: 'top' });
     }
   };
 
