@@ -1,10 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  isSemesterKey, previousSemesterKey, nextSemesterKey, semesterKeyForDate, ceilingKeyForDate, semesterInfo, weekSetForDate, mondayOf,
+  isSemesterKey, previousSemesterKey, nextSemesterKey, semesterKeyForDate, ceilingKeyForDate, semesterInfo, weekSetForDate, mondayOf, semesterLabel,
 } = require('./semesters');
 
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+test('notices show a semester in words, never the key', () => {
+  assert.equal(semesterLabel('2026-2027-S1'), '1st Semester 2026-2027');
+  assert.equal(semesterLabel('2026-2027-S2'), '2nd Semester 2026-2027');
+  assert.equal(semesterLabel(null), 'this semester');
+});
 
 test('semester keys: format, order and neighbours', () => {
   assert.ok(isSemesterKey('2026-2027-S1'));

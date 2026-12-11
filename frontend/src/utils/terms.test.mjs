@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import ts from 'typescript';
 import { BANNED, TERMS, findBanned } from './terms.ts';
 import { LANDING } from './landingCopy.ts';
@@ -25,6 +25,7 @@ function visibleText(rel) {
     out.push(text);
   };
   const visit = (node) => {
+    if (ts.isCallExpression(node) && /^console\./.test(node.expression.getText(file))) return;
     if (ts.isJsxText(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) add(node, node.text);
     else if (ts.isTemplateExpression(node)) add(node, node.head.text + node.templateSpans.map((s) => `…${s.literal.text}`).join(''));
     ts.forEachChild(node, visit);
@@ -51,8 +52,9 @@ test('every sentence on the landing page uses the glossary words only', () => {
   assert.deepEqual(bad, []);
 });
 
-// Files whose wording pass is done. Add a file here when its PR changes it (next: notifications and emails).
+// Files whose wording pass is done. Add a file here when its PR changes it.
 const DONE = [
+  'authFetch.ts',
   'AdminDashboard.tsx', 'AdminEditAccountModal.tsx', 'AdminHistoryPage.tsx', 'BulkSchedulePdfImporter.tsx', 'ScheduleDraftCalendar.tsx',
   'HistoryToolbar.tsx', 'ExportBar.tsx', 'PeopleUi.tsx', 'IdTray.tsx', '../utils/scheduleImportMessages.ts', '../utils/scheduleAdmin.ts',
   '../context/ImportSessionContext.tsx', '../context/ImportSessionMinimizedBar.tsx',
@@ -69,6 +71,19 @@ test('no banned word is shown by the files already done', () => {
     .flatMap((s) => findBanned(s).map((f) => `${file}: "${f.word}" in "${s}" (use ${f.use})`)));
   assert.deepEqual(bad, []);
   assert.deepEqual(findBanned(read('../../index.html')), []);
+});
+
+// Notices, emails, error messages and CSV files are written by the server, so its files are read too. console lines
+// (server logs) are skipped: no user sees them.
+const BACKEND = ['routes', 'jobs', 'utils', 'middleware'].flatMap((dir) => readdirSync(new URL(`../../../backend/${dir}/`, import.meta.url))
+  .filter((f) => f.endsWith('.js') && !f.endsWith('.test.js') && !/^demo/.test(f))
+  .map((f) => `../../../backend/${dir}/${f}`));
+
+test('no banned word is sent by the server (notices, emails, errors, CSV files)', () => {
+  assert.ok(BACKEND.length > 50, 'the backend files were not found');
+  const bad = BACKEND.flatMap((file) => visibleText(file)
+    .flatMap((s) => findBanned(s).map((f) => `${file}: "${f.word}" in "${s}" (use ${f.use})`)));
+  assert.deepEqual(bad, []);
 });
 
 test('"decline" is only for a student answering an offered time', () => {

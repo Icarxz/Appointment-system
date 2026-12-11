@@ -31,7 +31,7 @@ const { onDatesUsingTab, offersClearOfClasses } = require('../utils/tabReads');
 const { validateEntryShape, findConflicts, entriesConflict, describe: describeEntry, WEEK_SETS, effectiveSet, isExpired } = require('../utils/scheduleRules');
 const { planBatch, applyWrites, invertWrites } = require('../utils/scheduleBatch');
 const { isValidDateString } = require('../utils/termCalendar');
-const { semesterInfo, isSemesterKey } = require('../utils/semesters');
+const { semesterInfo, isSemesterKey, semesterLabel } = require('../utils/semesters');
 const { isConsultationDay, parseDay } = require('../utils/daySettings');
 const { requireAuth } = require('../middleware/auth');
 
@@ -238,7 +238,7 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
 
       // Safety net: the plan already keeps clear of classes and approved appointments; check again before writing.
       if (isOverlapping(plan.time, [...dayClasses, ...approvedAppointments], plan.duration)) {
-        return res.status(409).json({ error: 'Double-Booking Prevented: This time block conflicts with an existing class or approved appointment.' });
+        return res.status(409).json({ error: 'This time overlaps a class or an approved consultation appointment. Choose another time.' });
       }
       if (plan.moved) { movedFrom = targetApt.time; changes.requestedTime = targetApt.time; changes.time = plan.time; }
       changes.duration = plan.duration;
@@ -262,19 +262,19 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
       if (req.user.role === 'STUDENT') {
         await notify(targetApt.facultyId, {
           type: 'APPOINTMENT_UPDATE',
-          title: 'Consultation cancelled by student',
-          message: `${targetApt.studentName} cancelled the consultation on ${when}. Reason: ${reason}`,
+          title: 'Consultation appointment cancelled by the student',
+          message: `${targetApt.studentName} cancelled the consultation appointment on ${when}. Reason: ${reason}`,
           appointmentId: targetApt._id,
         });
       } else {
         const faculty = await User.findById(targetApt.facultyId).select('name');
-        const verb = status === 'APPROVED' ? 'approved' : status === 'REJECTED' ? 'declined' : `updated to ${status}`;
+        const verb = status === 'APPROVED' ? 'approved' : status === 'REJECTED' ? 'rejected' : `updated to ${status}`;
         await notify(await resolveStudentId(targetApt), {
           type: 'APPOINTMENT_UPDATE',
-          title: movedFrom ? 'Consultation approved at a different time' : `Consultation ${verb}`,
+          title: movedFrom ? 'Request approved at a different time' : `Request ${verb}`,
           message: movedFrom
-            ? `Your request with ${faculty ? faculty.name : 'your instructor'} for ${fmtDate(targetApt.date)} at ${fmtTime(movedFrom)} was approved at a different time: ${fmtTime(targetApt.time)} (${targetApt.duration} minutes). If that time does not work for you, you can cancel up to ${CANCEL_CUTOFF_HOURS} hour before.`
-            : `Your request with ${faculty ? faculty.name : 'your instructor'} on ${when} was ${verb}.${status === 'REJECTED' && reason ? ` Reason: ${reason}` : ''}`,
+            ? `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} for ${fmtDate(targetApt.date)} at ${fmtTime(movedFrom)} was approved at a different time: ${fmtTime(targetApt.time)} (${targetApt.duration} minutes). If that time does not work for you, you can cancel up to ${CANCEL_CUTOFF_HOURS} hour before.`
+            : `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} for ${when} was ${verb}.${status === 'REJECTED' && reason ? ` Reason: ${reason}` : ''}`,
           appointmentId: targetApt._id,
         });
       }
@@ -284,7 +284,7 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
 
   } catch (error) {
     console.error('Appointment Collision Check Error:', error);
-    res.status(500).json({ error: 'Server error processing appointment interval math.' });
+    res.status(500).json({ error: 'Server error updating the appointment.' });
   }
 });
 
@@ -374,7 +374,7 @@ function thisWeekWindow(today = manilaNow().dateStr) {
 async function semesterForWrite(facultyId, requested) {
   const current = await editableSemesterFor(facultyId);
   if (requested === undefined || requested === null || requested === '') return { ok: true, ...current };
-  if (current.legacy) return { ok: false, status: 409, error: 'Semester schedules are not set up yet. Ask the administrator to run the semester migration first.' };
+  if (current.legacy) return { ok: false, status: 409, error: 'Semester schedules are not set up yet. Please contact the System Administrator.' };
   if (!isEditableKey(requested, current.semesterKey)) return { ok: false, status: 400, error: 'Choose the current semester or one of the next two.' };
   return { ok: true, semesterKey: requested, legacy: false };
 }
@@ -391,7 +391,7 @@ const actorIsOwner = (req, facultyId) => req.user.role === 'FACULTY' && String(f
 router.post('/schedule/add', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
   try {
     const facultyId = req.user.role === 'FACULTY' ? req.user.userId : req.body.facultyId;
-    if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Choose an instructor.' });
+    if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Choose a faculty member.' });
     // A Dean who teaches has his own classes too (Doc 1: deans acting as faculty).
     const faculty = await User.findOne({ _id: facultyId, role: { $in: ['FACULTY', 'DEAN'] } }).select('googleSub privacyAcceptedAt');
     if (!faculty) return res.status(404).json({ error: 'Faculty member not found.' });
@@ -530,7 +530,7 @@ router.post('/schedule/batch', requireAuth(SCHEDULE_EDITORS), async (req, res) =
   try {
     const body = req.body || {};
     const facultyId = req.user.role === 'FACULTY' ? req.user.userId : body.facultyId;
-    if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Choose an instructor.' });
+    if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Choose a faculty member.' });
     const owner = await User.findOne({ _id: facultyId, role: { $in: ['FACULTY', 'DEAN'] } }).select('role googleSub privacyAcceptedAt');
     if (!owner) return res.status(404).json({ error: 'Faculty member not found.' });
     const isOwner = String(owner._id) === String(req.user.userId);
@@ -623,7 +623,7 @@ router.post('/schedule/batch', requireAuth(SCHEDULE_EDITORS), async (req, res) =
           details: { semesterKey: p.semesterKey, ...counts, alternation: p.alternation, keepSet: p.plan.keepSet, alternationChanged },
         });
         if (hasSignedIn(owner) && !isOwner) {
-          await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your class schedule was changed', message: `${counts.created} added, ${counts.updated} changed, ${counts.removed} removed for ${p.semesterKey}.`, page: 'schedule' });
+          await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your class schedule was changed', message: `${counts.created} added, ${counts.updated} changed, ${counts.removed} removed for ${semesterLabel(p.semesterKey)}.`, page: 'schedule' });
         }
       }
       out.push({ semesterKey: p.semesterKey, version: p.claimed.version, alternation: p.alternation, keepSet: p.plan.keepSet, idMap: p.plan.idMap, entries: p.plan.result, counts });
@@ -700,11 +700,11 @@ router.post('/add', requireAuth(['ADMIN']), async (req, res) => {
         details: { activatedAt: newUser.activatedAt },
       });
     }
-    res.json({ message: 'Account provisioned successfully', facultyName: newUser.name, userId: newUser._id, role: newUser.role });
+    res.json({ message: 'Account created.', facultyName: newUser.name, userId: newUser._id, role: newUser.role });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ error: 'An account with that email or ID already exists.' });
     console.error('Provisioning error:', error.message);
-    res.status(500).json({ error: 'Error provisioning account' });
+    res.status(500).json({ error: 'Could not create the account.' });
   }
 });
 
@@ -730,7 +730,7 @@ function parseBulkRows(req, res, next) {
   bulkRowsUpload.none()(req, res, (error) => {
     if (!error) return next();
     if (error instanceof multer.MulterError) {
-      return res.status(413).json({ error: 'Edited rows exceed the request limit or contain unsupported file data.' });
+      return res.status(413).json({ error: 'The edited rows are too large to send. Try again with fewer rows.' });
     }
     return next(error);
   });
@@ -917,7 +917,7 @@ async function handleBulkRevalidate(req, res) {
       })),
     });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not validate the edited rows.' });
+    res.status(400).json({ error: error.message || 'Could not check the edited rows.' });
   }
 }
 
@@ -955,14 +955,14 @@ async function handleBulkConfirm(req, res) {
         } catch (historyError) {
           console.error('Provisioned account history failed:', historyError.message);
           return res.status(500).json({
-            error: `Account row ${result.rowNumber} was created, but its history could not be recorded. Check User Management before retrying.`,
+            error: `The account in row ${result.rowNumber} was created, but its history could not be saved. Check the Faculty or Students list before you try again.`,
             created,
           });
         }
         created += 1;
       } catch (error) {
         if (error && error.code !== 11000 && error.name !== 'ValidationError') throw error;
-        let reason = 'Database validation failed.';
+        let reason = 'Some details in this row are not valid.';
         if (error && error.code === 11000) reason = 'An account with that email or ID already exists.';
         rejected.push({ rowNumber: result.rowNumber, submitted: result.submitted, reason });
       }
@@ -1109,7 +1109,7 @@ router.post('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) =
     const [classes, official, added] = [tab.classes, tab.official, tab.added].map(live);
     const candidate = { ...v, type: 'added' };
     const hit = (list) => list.some(b => entriesConflict(b, candidate));
-    if (hit(classes)) return res.status(400).json({ error: 'That time overlaps your teaching schedule. Added hours go in your vacant time.' });
+    if (hit(classes)) return res.status(400).json({ error: 'That time overlaps one of your classes. Added hours go in your vacant time.' });
     if (hit(official)) return res.status(400).json({ error: 'That time is already part of your weekly consultation hours.' });
     if (hit(added)) return res.status(400).json({ error: 'You already added hours that overlap this time.' });
 
@@ -1153,7 +1153,7 @@ router.delete('/added-hours/:id', requireAuth(['FACULTY', 'DEAN']), async (req, 
     // would be left stranded.
     const sameDay = (a) => (block.repeat === false ? a.date === block.date : dayOfWeekOf(a.date) === block.dayOfWeek);
     if (open.some(a => sameDay(a) && overlaps(s, e, timeToMinutes(a.time), timeToMinutes(a.time) + (Number(a.duration) || 60)))) {
-      return res.status(400).json({ error: 'Students have upcoming requests in these hours. Decline or cancel them first.' });
+      return res.status(400).json({ error: 'Students have upcoming requests in these hours. Reject or cancel them first.' });
     }
     await block.deleteOne();
     await touchSemester(block.facultyId, block.semesterKey);
@@ -1228,7 +1228,7 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
         const { classes } = await entriesOn(faculty._id, date);
         if (!classes.length) return res.status(400).json({ error: 'This faculty member is part-time and is only on campus on their class days. Please choose one of those days.', code: 'PART_TIME_DAY' });
       }
-      return res.status(400).json({ error: 'That time slot is not available. Please choose one from the faculty\'s consultation hours.' });
+      return res.status(400).json({ error: 'That time slot is not available. Please choose one from the faculty member\'s consultation hours.' });
     }
     const duration = slot.duration;
 
@@ -1241,7 +1241,7 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
       : { facultyId, date, time, duration, reason });
     if (conflict) {
       const f = await User.findById(facultyId).select('name');
-      return res.status(409).json({ error: conflictMessage(conflict, f?.name || 'this professor'), code: conflict.code });
+      return res.status(409).json({ error: conflictMessage(conflict, f?.name || 'this faculty member'), code: conflict.code });
     }
 
     // Weekly limit per student with this person (the Dean: 5 a week; faculty: none). Counted by consultation date, Mon-Sun.
@@ -1284,12 +1284,12 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     await appendAppointmentHistory(newAppointment, 'APPOINTMENT_REQUESTED', appendActor(req));
     await notify(facultyId, {
       type: 'APPOINTMENT_REQUEST',
-      title: 'New consultation request',
+      title: 'New consultation appointment request',
       message: `${studentName} (${studentSection}) requested ${fmtDate(date)} at ${fmtTime(time)}. Purpose: ${String(reason).slice(0, 100)}`,
       appointmentId: newAppointment._id,
     });
 
-    res.json({ message: 'Appointment requested successfully!', appointment: newAppointment });
+    res.json({ message: 'Consultation appointment requested.', appointment: newAppointment });
 
   } catch (error) {
     console.error('Student Booking Error:', error);
@@ -1397,7 +1397,7 @@ router.patch('/users/:id/id', requireAuth(['ADMIN']), async (req, res) => {
     await user.save();
 
     res.json({
-      message: `${isStudent ? 'School' : 'Faculty'} ID saved for ${user.name}.`,
+      message: `${isStudent ? 'School' : 'Employee'} ID saved for ${user.name}.`,
       user: { _id: user._id, schoolId: user.schoolId, facultyId: user.facultyId, noIdYet: user.noIdYet }
     });
   } catch (error) {
@@ -1421,12 +1421,12 @@ router.patch('/users/:id/email', requireAuth(['ADMIN']), async (req, res) => {
     if (!user) return res.status(404).json({ error: 'User not found' });
     const taken = await User.findOne({ email: newEmail, _id: { $ne: user._id } }).select('name role');
     if (taken) {
-      return res.status(409).json({ error: `That email already belongs to another account (${taken.name}). If it is an empty duplicate created by signing in, remove it first.` });
+      return res.status(409).json({ error: `That email already belongs to another account (${taken.name}). If it is an empty duplicate created by logging in, remove it first.` });
     }
     user.email = newEmail;
     user.googleSub = undefined; // the Google identity is re-linked on their next sign-in
     await user.save();
-    res.json({ message: `${user.name} can now sign in with ${newEmail}.`, user: { _id: user._id, email: user.email } });
+    res.json({ message: `${user.name} can now log in with ${newEmail}.`, user: { _id: user._id, email: user.email } });
   } catch (error) {
     res.status(400).json({ error: error.message || 'Could not change the email.' });
   }
@@ -1451,7 +1451,7 @@ router.patch('/users/:id/status', requireAuth(['ADMIN']), async (req, res) => {
 
     if (req.body.disabled) {
       if (user.accountStatus !== 'ACTIVE' && user.accountStatus !== 'RESTRICTED') {
-        return res.status(400).json({ error: 'Only active or restricted accounts can be disabled.' });
+        return res.status(400).json({ error: 'Only active accounts can be disabled.' });
       }
       const previousStatus = user.accountStatus;
       user.accountStatus = 'RESTRICTED';
@@ -1782,10 +1782,10 @@ router.post('/appointment/:id/appeal', requireAuth(['STUDENT', 'FACULTY', 'DEAN'
 
     const when = `${fmtDate(apt.date)} at ${fmtTime(apt.time)}`;
     if (role === 'STUDENT') {
-      await notify(apt.facultyId, { type: 'APPEAL', title: 'Student reason', message: `${apt.studentName} added a reason for the missed or cancelled consultation on ${when}. Reason: ${reason}`, appointmentId: apt._id });
+      await notify(apt.facultyId, { type: 'APPEAL', title: 'The student added a reason', message: `${apt.studentName} added a reason for the missed or cancelled consultation appointment on ${when}. Reason: ${reason}`, appointmentId: apt._id });
     } else {
       const me = await User.findById(req.user.userId).select('name');
-      await notify(await resolveStudentId(apt), { type: 'APPOINTMENT_UPDATE', title: 'Reason from your instructor', message: `${me ? me.name : 'Your instructor'} added a reason for the missed or cancelled consultation on ${when}. Reason: ${reason}`, appointmentId: apt._id });
+      await notify(await resolveStudentId(apt), { type: 'APPOINTMENT_UPDATE', title: 'The faculty member added a reason', message: `${me ? me.name : 'The faculty member'} added a reason for the missed or cancelled consultation appointment on ${when}. Reason: ${reason}`, appointmentId: apt._id });
     }
     res.json({ message: 'Reason submitted.', appointment: apt });
   } catch (error) {
@@ -1897,7 +1897,7 @@ router.post('/consultation-hours', requireAuth(['FACULTY', 'DEAN']), async (req,
     const teachingSchedule = tab.classes;
     for (const block of typed) {
       if (teachingSchedule.some(cls => entriesConflict(cls, block))) {
-        return res.status(400).json({ error: `Consultation block on ${DAY_LABELS[block.dayOfWeek]} overlaps your teaching schedule.` });
+        return res.status(400).json({ error: `Your consultation hours on ${DAY_LABELS[block.dayOfWeek]} overlap one of your classes.` });
       }
     }
 
@@ -1943,7 +1943,7 @@ const validateNote = async (facultyId, { date, startTime, endTime, text }) => {
     timeToMinutes(startTime) < timeToMinutes(b.endTime) &&
     timeToMinutes(b.startTime) < timeToMinutes(endTime)
   );
-  return conflict ? 'This time overlaps a class or consultation hours block.' : null;
+  return conflict ? 'This time overlaps a class or consultation hours.' : null;
 };
 
 // List all notes for a faculty member
@@ -2022,7 +2022,7 @@ router.get('/faculty/:id/public-schedule', requireAuth(ALL_ROLES), async (req, r
       startTime: c.startTime,
       endTime: c.endTime,
       weekSet: c.weekSet || 'ALL',
-      label: 'Consultation Hours (Book Here)'
+      label: 'Consultation Hours (Open for Requests)'
     }));
 
     res.json([...publicClasses, ...publicConsult]);
@@ -2042,7 +2042,7 @@ router.patch('/appointment/:id/complete', requireAuth(['FACULTY', 'DEAN']), asyn
     if (!apt) return res.status(404).json({ error: 'Appointment not found.' });
     // The case presented is the student's Purpose of Meeting and is not editable: the body value is ignored.
     const caseValue = String(apt.reason ?? '').trim();
-    if (!caseValue) return res.status(400).json({ error: 'This appointment has no purpose of meeting to record.' });
+    if (!caseValue) return res.status(400).json({ error: 'This consultation appointment has no Purpose to record.' });
     // A consultation marked as missed by the faculty member or the system can still be completed if it did take place, but
     // only for CORRECTION_HOURS after the miss was marked. One the student reported stays missed (canCorrectMiss).
     const wasMissed = apt.status === 'MISSED (STUDENT)' || apt.status === 'MISSED (FACULTY)';
@@ -2056,7 +2056,7 @@ router.patch('/appointment/:id/complete', requireAuth(['FACULTY', 'DEAN']), asyn
       return res.status(400).json({ error: `A missed consultation can only be corrected within ${CORRECTION_HOURS} hours of being marked missed.` });
     }
     if (apt.completedAt) {
-      return res.status(400).json({ error: 'This consultation has already been signed off and cannot be edited.' });
+      return res.status(400).json({ error: 'This consultation is already completed.' });
     }
     // An upcoming consultation cannot be saved to the log before it starts.
     if (!hasStarted(apt)) {
@@ -2074,14 +2074,14 @@ router.patch('/appointment/:id/complete', requireAuth(['FACULTY', 'DEAN']), asyn
 
     await notify(await resolveStudentId(apt), {
       type: 'CONSULTATION_LOGGED',
-      title: 'Consultation completed',
+      title: 'Consultation appointment completed',
       message: wasMissed
-        ? `Your consultation on ${fmtDate(apt.date)} was logged and signed off by your instructor. It is no longer counted as ${apt.status === 'MISSED (STUDENT)' ? 'Missed by Student' : 'Missed by Faculty'}.`
-        : `Your consultation on ${fmtDate(apt.date)} was logged and signed off by your instructor.`,
+        ? `Your consultation appointment on ${fmtDate(apt.date)} was completed by the faculty member. It is no longer counted as ${apt.status === 'MISSED (STUDENT)' ? 'Missed by Student' : 'Missed by Faculty'}.`
+        : `Your consultation appointment on ${fmtDate(apt.date)} was completed by the faculty member.`,
       appointmentId: apt._id,
     });
 
-    res.json({ message: 'Consultation logged and signed off.', appointment: done });
+    res.json({ message: 'Consultation completed.', appointment: done });
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
@@ -2139,8 +2139,8 @@ router.patch('/appointment/:id/cancel', requireAuth(['FACULTY', 'DEAN']), async 
     const faculty = await User.findById(req.user.userId).select('name');
     await notify(await resolveStudentId(apt), {
       type: 'APPOINTMENT_UPDATE',
-      title: 'Consultation cancelled by instructor',
-      message: `${faculty ? faculty.name : 'Your instructor'} cancelled your consultation on ${fmtDate(apt.date)} at ${fmtTime(apt.time)}.${reason ? ` Reason: ${reason}` : ''}`,
+      title: 'Consultation appointment cancelled by the faculty member',
+      message: `${faculty ? faculty.name : 'The faculty member'} cancelled your consultation appointment on ${fmtDate(apt.date)} at ${fmtTime(apt.time)}.${reason ? ` Reason: ${reason}` : ''}`,
       appointmentId: apt._id,
     });
     res.json({ message: 'Consultation cancelled.', appointment: cancelled });
@@ -2178,10 +2178,12 @@ router.post('/appointments/bulk-cancel', requireAuth(['STUDENT', 'FACULTY', 'DEA
 
       const when = `${fmtDate(apt.date)} at ${fmtTime(apt.time)}`;
       if (role === 'STUDENT') {
-        await notify(apt.facultyId, { type: 'APPOINTMENT_UPDATE', title: 'Consultation cancelled by student', message: `${apt.studentName} cancelled the consultation on ${when}. Reason: ${reason}`, appointmentId: apt._id });
+        await notify(apt.facultyId, { type: 'APPOINTMENT_UPDATE', title: 'Consultation appointment cancelled by the student', message: `${apt.studentName} cancelled the consultation appointment on ${when}. Reason: ${reason}`, appointmentId: apt._id });
       } else {
-        const verb = d.newStatus === 'REJECTED' ? 'declined' : 'cancelled';
-        await notify(await resolveStudentId(apt), { type: 'APPOINTMENT_UPDATE', title: `Consultation ${verb}`, message: `${me ? me.name : 'Your instructor'} ${verb} your consultation on ${when}. Reason: ${reason}`, appointmentId: apt._id });
+        const who = me ? me.name : 'The faculty member';
+        await notify(await resolveStudentId(apt), d.newStatus === 'REJECTED'
+          ? { type: 'APPOINTMENT_UPDATE', title: 'Request rejected', message: `${who} rejected your consultation appointment request for ${when}. Reason: ${reason}`, appointmentId: apt._id }
+          : { type: 'APPOINTMENT_UPDATE', title: 'Consultation appointment cancelled by the faculty member', message: `${who} cancelled your consultation appointment on ${when}. Reason: ${reason}`, appointmentId: apt._id });
       }
     }
     res.json({ message: `${cancelled.length} cancelled${skipped.length ? `, ${skipped.length} could not be cancelled` : ''}.`, cancelled, skipped });
@@ -2215,8 +2217,8 @@ router.patch('/appointment/:id/no-show', requireAuth(['FACULTY', 'DEAN']), async
 
     await notify(await resolveStudentId(apt), {
       type: 'APPOINTMENT_UPDATE',
-      title: 'Consultation marked Missed by Student',
-      message: `You did not attend your consultation on ${fmtDate(apt.date)} at ${fmtTime(apt.time)}. Reason from your instructor: ${reason} If something prevented you, you can add your own reason in CCIS Sync.`,
+      title: 'Consultation appointment marked Missed by Student',
+      message: `The faculty member marked your consultation appointment on ${fmtDate(apt.date)} at ${fmtTime(apt.time)} as Missed by Student. If something prevented you from attending, you can add your own reason in CCIS Sync. Reason from the faculty member: ${reason}`,
       appointmentId: apt._id,
     });
     res.json({ message: 'Marked as Missed by Student.', appointment: marked });
@@ -2243,8 +2245,8 @@ router.patch('/appointment/:id/faculty-missed', requireAuth(['STUDENT']), async 
 
     await notify(apt.facultyId, {
       type: 'APPOINTMENT_UPDATE',
-      title: 'Consultation marked Missed by Faculty',
-      message: `${apt.studentName} reported that the consultation on ${fmtDate(apt.date)} at ${fmtTime(apt.time)} did not take place. Reason from the student: ${d.reason}`,
+      title: 'Consultation appointment marked Missed by Faculty',
+      message: `${apt.studentName} reported that the consultation appointment on ${fmtDate(apt.date)} at ${fmtTime(apt.time)} did not take place. Reason from the student: ${d.reason}`,
       appointmentId: apt._id,
     });
     res.json({ message: 'Reported as Missed by Faculty.', appointment: marked });

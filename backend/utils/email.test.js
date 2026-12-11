@@ -75,14 +75,14 @@ test('a send goes out with the sender name, recipient, subject, html and a plain
 
 // The events in the handoff, with the titles the app really uses. Every one is the same email shape.
 const SCENARIOS = [
-  ['request created (to faculty)', 'APPOINTMENT_REQUEST', 'New consultation request'],
-  ['approved (to student)', 'APPOINTMENT_UPDATE', 'Consultation approved'],
-  ['declined (to student)', 'APPOINTMENT_UPDATE', 'Consultation declined'],
-  ['expired (to student)', 'APPOINTMENT_UPDATE', 'Consultation request expired'],
-  ['30-minute reminder (to student)', 'CONSULTATION_UPCOMING', 'Your consultation starts in 30 minutes'],
-  ['30-minute reminder (to faculty)', 'CONSULTATION_UPCOMING', 'Upcoming consultation in 30 minutes'],
-  ['bulk cancel (to faculty)', 'APPOINTMENT_UPDATE', 'Consultation cancelled by student'],
-  ['bulk cancel (to student)', 'APPOINTMENT_UPDATE', 'Consultation cancelled'],
+  ['request created (to faculty)', 'APPOINTMENT_REQUEST', 'New consultation appointment request'],
+  ['approved (to student)', 'APPOINTMENT_UPDATE', 'Request approved'],
+  ['rejected (to student)', 'APPOINTMENT_UPDATE', 'Request rejected'],
+  ['expired (to student)', 'APPOINTMENT_UPDATE', 'Request expired'],
+  ['30-minute reminder (to student)', 'CONSULTATION_UPCOMING', 'Your consultation appointment starts in 30 minutes'],
+  ['30-minute reminder (to faculty)', 'CONSULTATION_UPCOMING', 'Consultation appointment in 30 minutes'],
+  ['bulk cancel (to faculty)', 'APPOINTMENT_UPDATE', 'Consultation appointment cancelled by the student'],
+  ['bulk cancel (to student)', 'APPOINTMENT_UPDATE', 'Consultation appointment cancelled by the faculty member'],
   ['Dean broadcast', 'DEAN_BROADCAST', "Dean's Office: Enrollment reminder"],
 ];
 for (const [name, type, title] of SCENARIOS) {
