@@ -5,6 +5,7 @@ import {
   Badge, Text, Button as ChakraButton, Flex, Input, useColorModeValue
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
+import { refreshList } from '../utils/refreshList';
 import ProfileGate from './ProfileGate';
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import { useDeepLink } from '../utils/useDeepLink';
@@ -91,14 +92,10 @@ export default function DeanDashboard() {
 
   const fetchData = () => {
     // Phase 1 Analytics: Pull live board data
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`)
-      .then((res) => res.json())
-      .then((data) => setFacultyRoster(data));
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`), setFacultyRoster);
     // Reports & Analytics / Consultation Records: dean is allowed on this
     // route (STAFF = FACULTY/ADMIN/DEAN on the backend), same data Admin uses.
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/all`)
-      .then((res) => res.json())
-      .then((data) => setAppointments(Array.isArray(data) ? data : []));
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/all`), setAppointments);
   };
 
   useEffect(() => {

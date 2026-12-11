@@ -14,6 +14,7 @@ import { IdTray, isIdComplete } from './IdTray';
 import { normalizePersonName } from '../utils/personName';
 import { ConnectionBanner, OfflineState, FilterPanelSkeleton, TableSkeleton, CardListSkeleton, useOnlineStatus, useSlowLoading } from './LoadingStates';
 import { authFetch } from './authFetch';
+import { refreshList } from '../utils/refreshList';
 import ConsultationFormsDialog from './ConsultationFormsDialog';
 import { dayHeading, groupByDay, manilaDay } from '../utils/logDays';
 import ScheduleEditor from './ScheduleEditor';
@@ -170,7 +171,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     const id = setInterval(() => {
       if (document.hidden) return;
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`).then(res => res.json()).then(data => setFacultyList(data));
+      refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`), setFacultyList);
     }, 10000);
     return () => clearInterval(id);
   }, []);

@@ -12,6 +12,7 @@ import {
   Modal, ModalOverlay, ModalContent, ModalHeader, ModalCloseButton, ModalBody, ModalFooter, useDisclosure
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
+import { refreshList } from '../utils/refreshList';
 import { BOOKING_LEAD_HOURS, facultyStatusColor, facultyStatusLabel, facultyStatusOf, facultyStatusUntil, noticeWhenText } from './appointmentStatus';
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import { useDeepLink } from '../utils/useDeepLink';
@@ -125,14 +126,8 @@ export default function StudentDashboard() {
   const readOnlyFieldBg = useColorModeValue('gray.50', 'whiteAlpha.100'); // hooks must run on every render, never inside conditional JSX
 
   const fetchData = () => {
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`)
-      .then(res => res.json())
-      .then(data => setFaculty(data));
-    if (userId) {
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/student/${userId}`)
-        .then(res => res.json())
-        .then(data => setMyRequests(data));
-    }
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`), setFaculty);
+    if (userId) refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/student/${userId}`), setMyRequests);
   };
 
   const formatTime = (timeStr: string) => {
