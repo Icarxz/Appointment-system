@@ -106,7 +106,7 @@ function HistoryPanel({ children }: { children: ReactNode }) {
 }
 
 export default function AdminHistoryPage() {
-  const [activeTab, setActiveTab] = useState<'activity' | 'terms'>('activity');
+  const [activeTab, setActiveTab] = useState<'activity' | 'terms' | 'mine'>('activity');
   const [activity, setActivity] = useState<ActivityResponse | null>(null);
   const [terms, setTerms] = useState<Term[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
@@ -338,6 +338,7 @@ export default function AdminHistoryPage() {
       <HStack mb={4} spacing={2} flexWrap="wrap">
         <Button size="sm" colorScheme="blue" variant={activeTab === 'activity' ? 'solid' : 'outline'} onClick={() => setActiveTab('activity')}>System Activity</Button>
         <Button size="sm" colorScheme="blue" variant={activeTab === 'terms' ? 'solid' : 'outline'} onClick={() => setActiveTab('terms')}>Term calendar</Button>
+        <Button size="sm" colorScheme="blue" variant={activeTab === 'mine' ? 'solid' : 'outline'} onClick={() => setActiveTab('mine')}>My account</Button>
       </HStack>
       {error && <Text role="alert" color="red.500" mb={3}>{error}</Text>}
 
@@ -503,6 +504,8 @@ export default function AdminHistoryPage() {
           {!termsLoading && terms.length === 0 && <Text color={cardMuted}>No Admin-defined terms yet. Default semesters are shown above.</Text>}
         </VStack>
       )}
+      {/* The Admin's own account history (Phase 4): the same Account tab every user has. */}
+      {activeTab === 'mine' && <HistoryPage embedded />}
       <ConfirmAction config={confirmConfig} onClose={() => setConfirmConfig(null)} />
       <AppointmentDetailsDrawer aptId={detailsId} onClose={() => setDetailsId(null)} />
       <FacultyScheduleModal faculty={calendarRow?.subjects[0] || null} isOpen={!!calendarRow} onClose={() => setCalendarRow(null)}

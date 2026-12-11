@@ -1392,7 +1392,7 @@ const saveConsultLogChanges = async (apt: any) => {
           </Box>
         )}
 
-        {activePage === "history" && !embedded && <HistoryPage showScheduleAccount />}
+        {activePage === "history" && !embedded && <HistoryPage />}
 
         {activePage === "analytics" && (
           <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>

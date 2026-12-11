@@ -9,6 +9,8 @@ const { loadDatedSchedule } = require('../utils/scheduleResolver');
 const { weekPattern } = require('../utils/tabReads');
 const ScheduleImport = require('../models/ScheduleImport');
 const StatusHistory = require('../models/StatusHistory');
+const FacultyStatusEntry = require('../models/FacultyStatusEntry');
+const { statusTimeline } = require('../utils/statusTimeline');
 const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForStaff } = require('../utils/personalHistory');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
@@ -204,7 +206,7 @@ async function loadPersonalHistory(userId) {
       keep(rows.added, ['dayOfWeek', 'startTime', 'endTime', 'repeat', 'date']), // Doc 3: one-time hours stay in the history
     ];
   })();
-  const [user, appointments, events, [classes, consultationHours, addedHours], imports, statuses] = await Promise.all([
+  const [user, appointments, events, [classes, consultationHours, addedHours], imports, statuses, statusEntries] = await Promise.all([
     User.findById(userId).select('activatedAt').lean(),
     Appointment.find(personalAppointmentFilter(userId))
       .select('studentId facultyId studentName studentSection date time duration reason status casePresented interventionTaken remarks completedAt appeal createdAt updatedAt')
@@ -215,6 +217,7 @@ async function loadPersonalHistory(userId) {
     semesterRows,
     ScheduleImport.find({ facultyId: userId }).select('status effectivityDate semesterKey term academicYear createdAt activatedAt classes consultationHours').sort({ createdAt: -1 }).lean(),
     StatusHistory.find({ facultyId: userId }).select('status note timestamp').sort({ timestamp: -1 }).lean(),
+    FacultyStatusEntry.find({ facultyId: userId }).select('type reason reasonOther makeUpInfo startAt endAt isNotice createdAt').lean(),
   ]);
   if (!user) return null;
   const personalAppointments = appointments.map(appointment => ({
@@ -228,6 +231,8 @@ async function loadPersonalHistory(userId) {
     appointments: personalAppointments,
     events: events.map(presentEvent),
     statuses,
+    // Status & Notices tab (Phase 4): every status and notice with how it stands now (utils/statusTimeline.js)
+    statusLog: statusTimeline({ entries: statusEntries, events, legacy: statuses, now: new Date() }),
     schedule: { classes, consultationHours, addedHours, imports },
   };
 }
