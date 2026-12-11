@@ -11,6 +11,7 @@ import {
   FormLabel, Flex, VStack, Textarea, Tabs, TabList, TabPanels, Tab, TabPanel
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
+import { refreshList } from '../utils/refreshList';
 import ProfileGate from './ProfileGate';
 import { hasStarted, canCorrectMissNow } from './appointmentStatus';
 import type { AvailableWindow, RequestRow } from './appointmentStatus';
@@ -427,35 +428,13 @@ const saveConsultLogChanges = async (apt: any) => {
 
   // ── API Functions ────────────────────────────────────────────────────────
   const fetchData = () => {
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (userId && Array.isArray(data)) setMyCurrent(data.find((f: any) => f._id === userId) || null);
-      });
-      
-    if (userId) {
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/me/${userId}`)
-        .then(res => res.json())
-        .then(data => setMyAppointments(data));
-        
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}?date=${shownMonday}`)
-        .then(res => res.json())
-        .then(data => setMySchedule(data));
-
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}?date=${shownMonday}`)
-        .then(res => res.json())
-        .then(data => setMyConsultHours(data));
-
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notices/mine`)
-        .then(res => res.json())
-        .then(data => setMyNotices(Array.isArray(data) ? data : []))
-        .catch(() => setMyNotices([]));
-
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notes/${userId}`)
-        .then(res => res.json())
-        .then(data => setPersonalEvents(Array.isArray(data) ? data : []))
-        .catch(() => setPersonalEvents([]));
-    }
+    if (!userId) return;
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`), (rows: any[]) => setMyCurrent(rows.find((f) => f._id === userId) || null));
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/me/${userId}`), setMyAppointments);
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}?date=${shownMonday}`), setMySchedule);
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}?date=${shownMonday}`), setMyConsultHours);
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notices/mine`), setMyNotices);
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notes/${userId}`), setPersonalEvents);
   };
 
   useEffect(() => {

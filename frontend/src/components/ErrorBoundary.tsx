@@ -19,7 +19,7 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
     return (
       <div role="alert" style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: '24px', background: '#eef2f7', fontFamily: "'Segoe UI', system-ui, sans-serif", color: '#0f2240' }}>
         <div style={{ maxWidth: '420px', textAlign: 'center', background: '#fff', padding: '32px 24px', borderRadius: '12px', border: '1px solid #dde3ec' }}>
-          <h1 style={{ fontSize: '20px', margin: '0 0 8px' }}>Something went wrong</h1>
+          <h1 style={{ fontSize: '20px', margin: '0 0 8px', color: '#0f2240' }}>Something went wrong</h1>
           <p style={{ margin: '0 0 20px', fontSize: '14px', color: '#6b7fa0', lineHeight: 1.5 }}>
             This page hit an unexpected problem. Your consultation appointments and data are safe. Reload the page to try again.
           </p>

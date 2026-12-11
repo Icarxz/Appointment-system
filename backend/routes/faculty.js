@@ -185,8 +185,11 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
     }
     if (req.user.role === 'STUDENT') {
       const me = await User.findById(req.user.userId).select('name');
-      if (!me || me.name !== targetApt.studentName || status !== 'CANCELLED BY STUDENT') {
-        return res.status(403).json({ error: 'Forbidden' });
+      // By account, not by name: two students can share a name, and the Admin can correct one. Older appointments have no
+      // studentId, so the name is the fallback (the same rule as utils/bulkCancel.js).
+      const mine = targetApt.studentId ? String(targetApt.studentId) === String(req.user.userId) : Boolean(me) && me.name === targetApt.studentName;
+      if (!mine || status !== 'CANCELLED BY STUDENT') {
+        return res.status(403).json({ error: 'You can only cancel your own consultation appointments.' });
       }
       // Students can only cancel a request that is still open (pending or approved)
       if (!['PENDING', 'APPROVED'].includes(targetApt.status)) {
@@ -196,6 +199,9 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
       if (hoursUntil(targetApt.date, targetApt.time) < CANCEL_CUTOFF_HOURS) {
         return res.status(400).json({ error: 'Requests and appointments can only be cancelled up to 1 hour before the scheduled time.' });
       }
+    } else if (status !== 'APPROVED' && status !== 'REJECTED') {
+      // Every other status has its own route (complete, cancel, missed), with its own checks.
+      return res.status(400).json({ error: 'A request can only be approved or rejected here.' });
     }
     // A request can be answered until its start time; after that the system rejects it automatically.
     if ((status === 'APPROVED' || status === 'REJECTED') && hoursUntil(targetApt.date, targetApt.time) <= 0) {
