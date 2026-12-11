@@ -301,20 +301,20 @@ export default function AdminHistoryPage() {
     <Box flex="1" minH={0} overflowY="auto" p={{ base: 3, md: 6 }}>
       <HStack mb={4} spacing={2} flexWrap="wrap">
         <Button size="sm" colorScheme="blue" variant={activeTab === 'activity' ? 'solid' : 'outline'} onClick={() => setActiveTab('activity')}>System Activity</Button>
-        <Button size="sm" colorScheme="blue" variant={activeTab === 'terms' ? 'solid' : 'outline'} onClick={() => setActiveTab('terms')}>Term calendar</Button>
+        <Button size="sm" colorScheme="blue" variant={activeTab === 'terms' ? 'solid' : 'outline'} onClick={() => setActiveTab('terms')}>Term Calendar</Button>
       </HStack>
       {error && <Text role="alert" color="red.500" mb={3}>{error}</Text>}
 
       {activeTab === 'activity' && (
         <VStack align="stretch" spacing={4}>
           <Box id="printable-report" className="print-only">
-            <Heading size="md">System activity</Heading>
-            <Text fontSize="sm" mb={1}>{range.label}{group ? ` · ${GROUPS.find((item) => item.value === group)?.label}` : ''}{actor.trim() ? ` · actor: ${actor.trim()}` : ''}{subject.trim() ? ` · subject: ${subject.trim()}` : ''}{textSearch.trim() ? ` · "${textSearch.trim()}"` : ''}</Text>
+            <Heading size="md" color="inherit">System activity</Heading>
+            <Text fontSize="sm" mb={1}>{range.label}{group ? ` · ${GROUPS.find((item) => item.value === group)?.label}` : ''}{actor.trim() ? ` · done by: ${actor.trim()}` : ''}{subject.trim() ? ` · about: ${subject.trim()}` : ''}{textSearch.trim() ? ` · "${textSearch.trim()}"` : ''}</Text>
             <Text fontSize="xs" mb={3}>Printed {manilaTimestamp(new Date().toISOString())}</Text>
             {printRows.truncated && <Text fontSize="sm" mb={2}>Only the first {printRows.items.length} rows are printed. Download the CSV for the full list.</Text>}
             {printRows.items.length ? (
               <Table size="sm">
-                <Thead><Tr><Th>Time</Th><Th>Actor</Th><Th>Action</Th><Th>Subject</Th></Tr></Thead>
+                <Thead><Tr><Th>Time</Th><Th>Done by</Th><Th>Action</Th><Th>About</Th></Tr></Thead>
                 <Tbody>
                   {printRows.items.map((row, index) => (
                     <Tr key={`${row.time}-${row.eventType}-${index}`}>
@@ -332,9 +332,9 @@ export default function AdminHistoryPage() {
             <HistoryToolbar period={period} onChange={(next) => changeActivityFilter(() => setPeriod(next))} calendar={calendar}
               calendarFailed={calendarFailed} dateBasis="Activity is filtered by the day it happened." />
             <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} spacing={3} mt={4}>
-              <FormControl><FormLabel fontSize="sm">Actor</FormLabel><Input placeholder="Name, email or System" value={actor} onChange={(event) => changeActivityFilter(() => setActor(event.target.value))} /></FormControl>
-              <FormControl><FormLabel fontSize="sm">Subject user</FormLabel><Input placeholder="Name, email or ID" value={subject} onChange={(event) => changeActivityFilter(() => setSubject(event.target.value))} /></FormControl>
-              <FormControl><FormLabel fontSize="sm">Text search</FormLabel><Input placeholder="Search activity" value={textSearch} onChange={(event) => changeActivityFilter(() => setTextSearch(event.target.value))} /></FormControl>
+              <FormControl><FormLabel fontSize="sm">Done by</FormLabel><Input placeholder="Name, email or System" value={actor} onChange={(event) => changeActivityFilter(() => setActor(event.target.value))} /></FormControl>
+              <FormControl><FormLabel fontSize="sm">About</FormLabel><Input placeholder="Name, email or ID" value={subject} onChange={(event) => changeActivityFilter(() => setSubject(event.target.value))} /></FormControl>
+              <FormControl><FormLabel fontSize="sm">Search</FormLabel><Input placeholder="Search activity" value={textSearch} onChange={(event) => changeActivityFilter(() => setTextSearch(event.target.value))} /></FormControl>
             </SimpleGrid>
             <Flex mt={4} align="center" justify="space-between" gap={3} flexWrap="wrap">
               <HStack spacing={2} flexWrap="wrap" aria-label="Filter by activity group">
@@ -353,7 +353,7 @@ export default function AdminHistoryPage() {
               <TableContainer>
                 <Table size="sm" variant="simple">
                   <Thead><Tr>
-                    <Th>Time</Th><Th>Actor</Th><Th>Action</Th><Th>Subject</Th>
+                    <Th>Time</Th><Th>Done by</Th><Th>Action</Th><Th>About</Th>
                   </Tr></Thead>
                   <Tbody>
                     {activity.rows.map((row, index) => (
@@ -386,8 +386,8 @@ export default function AdminHistoryPage() {
       {activeTab === 'terms' && (
         <VStack align="stretch" spacing={4}>
           <HistoryPanel>
-            <Heading size="sm" mb={1}>{editingTermId ? 'Edit term' : 'Add an Admin-defined term'}</Heading>
-            <Text fontSize="sm" color={cardMuted} mb={4}>Default semesters are always available. Admin-defined terms can cover dates outside or within the default calendar.</Text>
+            <Heading size="sm" mb={1} color="inherit">{editingTermId ? 'Edit term' : 'Add a term'}</Heading>
+            <Text fontSize="sm" color={cardMuted} mb={4}>The default semesters are always available. A term you add can cover dates inside or outside them.</Text>
             <SimpleGrid columns={{ base: 1, sm: 2, lg: 4 }} spacing={3}>
               <FormControl><FormLabel fontSize="sm">Academic year</FormLabel><Input placeholder="2025-2026" value={draft.academicYear} onChange={(event) => setDraft((value) => ({ ...value, academicYear: event.target.value }))} /></FormControl>
               <FormControl><FormLabel fontSize="sm">Term name</FormLabel><Input placeholder="Summer" value={draft.name} onChange={(event) => setDraft((value) => ({ ...value, name: event.target.value }))} /></FormControl>
@@ -403,7 +403,7 @@ export default function AdminHistoryPage() {
 
           {termsLoading ? <Flex justify="center" py={8}><Spinner /></Flex> : termGroups.map((grouped) => (
             <HistoryPanel key={grouped.academicYear}>
-              <Heading size="sm" mb={3}>{grouped.academicYear}</Heading>
+              <Heading size="sm" mb={3} color="inherit">{grouped.academicYear}</Heading>
               <VStack align="stretch" spacing={2}>
                 {grouped.defaults.map((term) => (
                   <Flex key={term.name} justify="space-between" gap={3} flexWrap="wrap" borderBottomWidth="1px" borderColor={tableBorder} py={2}>
@@ -413,7 +413,7 @@ export default function AdminHistoryPage() {
                 ))}
                 {grouped.defined.map((term) => (
                   <Flex key={term._id} justify="space-between" align="center" gap={3} flexWrap="wrap" borderBottomWidth="1px" borderColor={tableBorder} py={2}>
-                    <Box><Text fontWeight="semibold">{term.name} <Badge colorScheme="purple">Admin-defined</Badge></Text>
+                    <Box><Text fontWeight="semibold">{term.name} <Badge colorScheme="purple">Added by Admin</Badge></Text>
                       <Text fontSize="sm" color={cardMuted}>{term.startDate} to {term.endDate}</Text></Box>
                     <HStack spacing={2}>
                       <Button size="xs" variant="outline" onClick={() => startEdit(term)}>Edit</Button>
@@ -429,7 +429,7 @@ export default function AdminHistoryPage() {
               </VStack>
             </HistoryPanel>
           ))}
-          {!termsLoading && terms.length === 0 && <Text color={cardMuted}>No Admin-defined terms yet. Default semesters are shown above.</Text>}
+          {!termsLoading && terms.length === 0 && <Text color={cardMuted}>No added terms yet. The default semesters are shown above.</Text>}
         </VStack>
       )}
       <ConfirmAction config={confirmConfig} onClose={() => setConfirmConfig(null)} />
