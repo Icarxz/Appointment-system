@@ -82,6 +82,12 @@ const appendActor = (req) => ({ actorId: req.user.userId, actorRole: req.user.ro
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
 const STAFF = ['ADMIN', 'DEAN'];
 const isStaff = (req) => STAFF.includes(req.user.role);
+// Students see when a faculty member has class, never which subject or in which room (Privacy Policy, section 3).
+const classForRole = (row, role) => {
+  if (role !== 'STUDENT') return row;
+  const { subject, room, ...rest } = row;
+  return rest;
+};
 // The logged-in user must BE the faculty/user named by the URL param (staff bypass optional)
 const ownerOnly = (getId) => (req, res, next) =>
   String(getId(req)) === String(req.user.userId) ? next() : res.status(403).json({ error: 'Forbidden' });
@@ -289,9 +295,8 @@ router.get('/my-schedule/:facultyId', requireAuth(ALL_ROLES), async (req, res) =
     const date = readDate(req);
     if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
     // Doc 4: the classes of the schedule tab in use in the week of ?date= (default today).
-    // Students never receive classroom locations
     const rows = (await weekPatternOn(req.params.facultyId, date)).classes
-      .map(c => (req.user.role === 'STUDENT' ? (({ room, ...rest }) => rest)(c) : c))
+      .map(c => classForRole(c, req.user.role))
       .sort(byDayTime);
     res.json(rows);
   } catch (error) {
@@ -495,8 +500,7 @@ router.get('/semester-schedule/:facultyId', requireAuth(ALL_ROLES), async (req, 
     const meta = semesterKey ? await FacultySemester.findOne({ facultyId, semesterKey }).select('alternation keepSet version carriedFrom reviewNotifiedAt reviewedAt').lean() : null;
     const today = manilaNow().dateStr;
     if (String(req.user.userId) === String(facultyId)) await notifyEndedAddedHours(facultyId); // Doc 3 Q7, checked lazily too
-    const student = req.user.role === 'STUDENT';
-    const strip = (list) => list.map(({ facultyId: _f, __v, ...r }) => (student ? (({ room, ...rest }) => rest)(r) : r)).sort(byDayTime);
+    const strip = (list) => list.map(({ facultyId: _f, __v, ...r }) => classForRole(r, req.user.role)).sort(byDayTime);
     res.json({
       semesterKey, legacy: !semesterKey, semester: semesterKey ? semesterInfo(semesterKey, terms) : null, week,
       currentKey: editor.currentKey, nextKey: editor.nextKey,
@@ -1995,7 +1999,7 @@ router.delete('/notes/:id', requireAuth(['FACULTY', 'DEAN']), async (req, res) =
   }
 });
 
-router.get('/faculty/:id/public-schedule', async (req, res) => {
+router.get('/faculty/:id/public-schedule', requireAuth(ALL_ROLES), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid faculty id.' });
     const date = readDate(req);
