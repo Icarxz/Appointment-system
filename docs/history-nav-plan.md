@@ -1,6 +1,8 @@
 # History Nav Rework: Plan and Handoff
 
-> **Progress (Dec 8, 2026):** Phase 0 is done on branch `history-p0-bugfixes` (not merged). Bugs 1-4 are fixed. Bugs 3 and 4 were checked in the code and are real. The Admin feed fix was run against a throwaway local MongoDB, not clicked through in a browser. Phases 1-4 have not started; the open questions in section 6 are still unanswered.
+> **Progress (Dec 8, 2026):** Phase 0 is done on branch `history-p0-bugfixes` (not merged). Bugs 1-4 are fixed. Bugs 3 and 4 were checked in the code and are real. The Admin feed fix was run against a throwaway local MongoDB, not clicked through in a browser. 
+>
+> **Progress (Dec 9, 2026):** The owner accepted the recommendations in section 6: CSV and PDF both; "requests" is the PENDING status filter; Admin per-user view waits until after the defense; date basis as in 3.2; option A (one PDF, one page per week), with the week range only; empty weeks skipped by default. Phase 1 is on branch `history-p1-period-export` and Phase 1b on `history-p1b-weekly-forms`, each stacked on the one before. Both are implemented and unit-tested but not clicked through in the app. Still to check in a real browser: that printing shows no date/URL header or footer (bug 8; a zero page margin on the forms, in `index.css`). Phases 2-4 not started.
 
 Repo: `Appointment-system-main` (React \+ TS \+ Chakra frontend, Express \+ Mongoose backend) Status: planning only, no code changed yet. Audit done by reading the uploaded zip (not by running the app), so items marked **VERIFY** need a quick check in the running app.
 

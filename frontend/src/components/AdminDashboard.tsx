@@ -14,7 +14,7 @@ import { IdTray, isIdComplete } from './IdTray';
 import { normalizePersonName } from '../utils/personName';
 import { ConnectionBanner, OfflineState, FilterPanelSkeleton, TableSkeleton, CardListSkeleton, useOnlineStatus, useSlowLoading } from './LoadingStates';
 import { authFetch } from './authFetch';
-import ConsultationPrintForm, { printConsultationForm } from './ConsultationPrintForm';
+import ConsultationFormsDialog from './ConsultationFormsDialog';
 import { dayHeading, groupByDay, manilaDay } from '../utils/logDays';
 import ScheduleEditor from './ScheduleEditor';
 import AdminEditAccountModal from './AdminEditAccountModal';
@@ -216,6 +216,7 @@ export default function AdminDashboard() {
     return () => { cancelled = true; };
   }, [recordsFaculty, consultationRecords.length]);
   const printReady = !!recordsFaculty && printLog?.facultyId === recordsFaculty;
+  const [formsOpen, setFormsOpen] = useState(false);
   const recordGroups = React.useMemo(
     () => groupByDay(filteredRecords as any[], (r: any) => manilaDay(r.completedAt), (r: any) => r.completedAt || "", recordsSort),
     [filteredRecords, recordsSort],
@@ -1087,9 +1088,9 @@ export default function AdminDashboard() {
           <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
             <Flex mb={4} align="center" justify="space-between" gap={3} flexWrap="wrap" className="no-print">
               <Text color={mutedText} fontSize="sm">
-                Saved consultations of faculty. {recordsFaculty ? 'The printout is that faculty member\'s Students\' Consultation Form.' : 'Choose a faculty to print their Students\' Consultation Form.'}
+                Saved consultations of faculty. {recordsFaculty ? 'The printout is that faculty member\'s weekly Students\' Consultation Forms.' : 'Choose a faculty to print their Students\' Consultation Forms.'}
               </Text>
-              <ChakraButton colorScheme="blue" size="sm" onClick={printConsultationForm} isDisabled={!printReady}
+              <ChakraButton colorScheme="blue" size="sm" onClick={() => setFormsOpen(true)} isDisabled={!printReady}
                 title={recordsFaculty ? undefined : 'Choose a faculty first'}>Print / Save as PDF</ChakraButton>
             </Flex>
 
@@ -1151,8 +1152,10 @@ export default function AdminDashboard() {
               </Tbody>
             </Table></ScrollTable>
 
+            {/* The whole saved log of that faculty member, so the forms match the faculty's own print. */}
             {printReady && printLog && (
-              <ConsultationPrintForm facultyName={facultyList.find(f => f._id === recordsFaculty)?.name || filteredRecords.find(r => r.facultyId?._id === recordsFaculty)?.facultyId?.name || ''} entries={printLog.rows} />
+              <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} entries={printLog.rows}
+                facultyName={facultyList.find(f => f._id === recordsFaculty)?.name || filteredRecords.find(r => r.facultyId?._id === recordsFaculty)?.facultyId?.name || ''} />
             )}
           </Box>
         )}
