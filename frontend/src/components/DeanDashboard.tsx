@@ -361,7 +361,7 @@ export default function DeanDashboard() {
         )}
 
         {activePage === 'profile' && <ProfilePage />}
-        {activePage === 'history' && <HistoryPage showScheduleAccount />}
+        {activePage === 'history' && <HistoryPage />}
 
       </Box>
       )}

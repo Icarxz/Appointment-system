@@ -6,7 +6,7 @@ const { semesterKeyForDate, semesterLabel } = require('../utils/semesters');
 const { planCarryOver } = require('../utils/semesterMaintenance');
 const { manilaNow } = require('../utils/manilaTime');
 const { notify } = require('../utils/notify');
-const { appendHistoryEvent } = require('../utils/historyEvents');
+const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
 
 // Doc 1 section 5. Daily at 00:10 Manila (and once at startup, to catch up after downtime): when a semester has started
 // and a faculty member has no record for it yet, the record is created (same Set A / Set B setting as their latest
@@ -32,7 +32,7 @@ async function carryOverSchedules() {
       throw e;
     }
     try {
-      await appendHistoryEvent({ userId: step.facultyId, eventType: 'SCHEDULE_CARRIED_OVER', actorRole: 'SYSTEM', details: { from: step.fromKey, to: todayKey } });
+      await appendScheduleEvent({ userId: step.facultyId, eventType: 'SCHEDULE_CARRIED_OVER', actorRole: 'SYSTEM', details: { from: step.fromKey, to: todayKey } });
       await notify([step.facultyId], {
         type: 'SCHEDULE_CHANGED', title: 'Please review your schedule for the new semester',
         message: `The ${semesterLabel(todayKey)} has started. Your schedule from the ${semesterLabel(step.fromKey)} is still in use. Please review it and change anything that is different this semester.`,

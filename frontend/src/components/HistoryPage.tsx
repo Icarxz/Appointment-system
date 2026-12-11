@@ -4,6 +4,7 @@ import ExportBar from './ExportBar';
 import HistoryToolbar from './HistoryToolbar';
 import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { useEffect, useMemo, useState } from 'react';
+import type { ComponentProps } from 'react';
 import {
   Badge, Box, Button, Flex, Heading, HStack, Select, Spinner, Table, Tbody, Td, Text, Th, Thead, Tr, VStack,
   useColorModeValue,
@@ -11,6 +12,8 @@ import {
 import { authFetch } from './authFetch';
 import { newPeriod, periodRange } from '../utils/periods.ts';
 import { fetchAllPages } from '../utils/fetchAllPages.ts';
+import { historyTabs, statusWindow } from '../utils/historyTabs.ts';
+import type { HistoryTab } from '../utils/historyTabs.ts';
 
 interface Consultation {
   _id: string;
@@ -41,11 +44,29 @@ interface HistoryEvent {
   // Wording and grouping come from the backend (utils/eventDescription.js, utils/eventGroups.js).
   description: string;
   group: 'ACCOUNT' | 'SCHEDULE' | 'APPOINTMENT' | null;
+  hasSnapshot: boolean; // the schedule right after this change was recorded (utils/scheduleSnapshot.js)
+}
+
+interface ImportBlock { dayOfWeek: number; startTime: string; endTime: string; subject?: string; room?: string }
+type CalendarView = Omit<ComponentProps<typeof FacultyScheduleModal>, 'faculty' | 'isOpen' | 'onClose'>;
+
+// One status or notice (backend utils/statusTimeline.js)
+interface StatusRow {
+  id: string;
+  kind: 'STATUS' | 'NOTICE' | 'OLD';
+  label: string;
+  startAt: string;
+  endAt: string | null;
+  endedAt: string | null;
+  state: 'UPCOMING' | 'NOW' | 'ENDED' | 'ENDED_EARLY' | 'CANCELLED';
+  reason: string;
+  makeUpInfo: string;
 }
 
 interface PersonalHistory {
   activatedAt: string | null;
   events: HistoryEvent[];
+  statusLog?: StatusRow[];
   schedule: {
     imports: Array<{
       _id: string;
@@ -54,6 +75,8 @@ interface PersonalHistory {
       term: string;
       academicYear: string;
       createdAt: string;
+      classes?: ImportBlock[];
+      consultationHours?: ImportBlock[];
     }>;
   };
 }
@@ -72,10 +95,21 @@ const FRIENDLY_ERROR = 'Could not load history. Please try again.';
 const ROLE_LABELS: Record<string, string> = { STUDENT: 'Student', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admin' };
 const PRINT_PAGE_LIMIT = 20; // 20 pages of 100 = 2000 consultations in one printout
 // Which date of a record the period filters (docs/history-nav-plan.md section 3.2), said on screen.
-const DATE_BASIS = {
+const DATE_BASIS: Record<HistoryTab, string> = {
   consultations: 'Consultations are filtered by their scheduled date.',
   schedule: 'Changes are filtered by the day they were made; imports by their effective date.',
+  status: 'Statuses and notices are filtered by the day they start.',
+  account: 'Account events are filtered by the day they happened. The role timeline always shows the whole account.',
 };
+const TAB_LABELS: Record<HistoryTab, string> = { consultations: 'Consultations', schedule: 'Schedule', status: 'Status and notices', account: 'Account' };
+const STATE_BADGES: Record<StatusRow['state'], { label: string; color: string }> = {
+  UPCOMING: { label: 'Upcoming', color: 'purple' },
+  NOW: { label: 'Now', color: 'green' },
+  ENDED: { label: 'Ended', color: 'gray' },
+  ENDED_EARLY: { label: 'Ended early', color: 'gray' },
+  CANCELLED: { label: 'Cancelled', color: 'red' },
+};
+const KIND_LABELS: Record<StatusRow['kind'], string> = { STATUS: 'Status', NOTICE: 'Notice', OLD: 'Older record' };
 const manilaDay = (value: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(value));
 const inRange = (day: string, from: string, to: string) => !!day && (!from || day >= from) && (!to || day <= to);
 
@@ -99,13 +133,46 @@ const appointmentPerson = (appointment: Consultation) => appointment.historyRole
   ? (typeof appointment.facultyId === 'object' ? appointment.facultyId?.name : appointment.facultyId)
   : (typeof appointment.studentId === 'object' ? appointment.studentId?.name : appointment.studentName);
 
+// A history line that opens the calendar (mouse, Enter or Space). The hint is screen-only.
+function ClickRow({ children, label, onOpen }: { children: React.ReactNode; label: string; onOpen: () => void }) {
+  const hover = useColorModeValue('gray.50', 'whiteAlpha.100');
+  return (
+    <Flex role="button" tabIndex={0} aria-label={label} onClick={onOpen} cursor="pointer" justify="space-between" align="center" gap={3}
+      py={1} px={2} mx={-2} borderRadius="md" fontSize="sm" _hover={{ bg: hover }} _focusVisible={{ outline: '2px solid', outlineColor: 'blue.400' }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
+      <Text>{children}</Text>
+      <Text className="no-print" fontSize="xs" color="blue.500" flexShrink={0}>View calendar</Text>
+    </Flex>
+  );
+}
+
 function HistoryCard({ children }: { children: React.ReactNode }) {
   const bg = useColorModeValue('white', 'gray.800');
   const border = useColorModeValue('gray.200', 'whiteAlpha.300');
   return <Box borderWidth="1px" borderColor={border} borderRadius="lg" p={{ base: 3, md: 4 }} bg={bg}>{children}</Box>;
 }
 
-export default function HistoryPage({ showScheduleAccount = false }: { showScheduleAccount?: boolean }) {
+/** Whose history: the signed-in person (default), or one user opened by the Admin from System activity (Phase 3). */
+export interface HistorySubject { _id: string; name: string; role: string }
+
+interface Props {
+  /** Admin only: show this user's history instead of your own. Consultation hours are left out (Doc 3). */
+  subject?: HistorySubject;
+  /** With subject: the "Back to System activity" button. */
+  onBack?: () => void;
+  /** Inside another page (the Admin's own account history): no page heading, padding or scrolling of its own. */
+  embedded?: boolean;
+}
+
+// The tabs follow the role (utils/historyTabs.ts): the signed-in person's, or the subject's when the Admin opens one.
+export default function HistoryPage({ subject, onBack, embedded = false }: Props) {
+  const tabs = historyTabs(subject ? subject.role : localStorage.getItem('userRole') || '');
+  const hasTab = (tab: HistoryTab) => tabs.includes(tab);
+  const showScheduleHours = !subject; // Doc 3: consultation hours are the faculty member's own
+  const historyBase = subject ? `${API}/api/history/users/${subject._id}` : `${API}/api/history/me`;
+  const historyPath = subject ? `/api/history/users/${subject._id}` : '/api/history/me';
+  const consultationsPath = subject ? `/api/history/users/${subject._id}/consultations` : '/api/history/consultations';
+  const personName = subject ? subject.name : localStorage.getItem('userName') || '';
   const { calendar, failed: calendarFailed } = useTermCalendar();
   const [period, setPeriod] = useState(() => newPeriod('all'));
   const [consultations, setConsultations] = useState<ConsultationResponse | null>(null);
@@ -115,9 +182,10 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [printRows, setPrintRows] = useState<{ items: Consultation[]; truncated: boolean }>({ items: [], truncated: false });
-  const [activeTab, setActiveTab] = useState<'consultations' | 'schedule'>('consultations');
+  const [activeTab, setActiveTab] = useState<HistoryTab>(tabs[0]);
   const muted = useColorModeValue('gray.600', 'gray.300');
   const heading = useColorModeValue('gray.800', 'gray.100');
+  const rule = useColorModeValue('gray.100', 'whiteAlpha.200');
   const range = periodRange(period, calendar);
   const { from, to } = range;
   const waitingForSemesters = period.kind === 'semester' && !calendar.length;
@@ -131,8 +199,9 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
     return params;
   };
 
+  const loadsConsultations = hasTab('consultations');
   useEffect(() => {
-    if (waitingForSemesters) return;
+    if (waitingForSemesters || !loadsConsultations) return;
     let active = true;
     setLoading(true);
     setError('');
@@ -140,7 +209,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
     if (status) params.set('status', status);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
-    authFetch(`${API}/api/history/consultations?${params}`)
+    authFetch(`${API}${consultationsPath}?${params}`)
       .then(async (response) => {
         if (!response.ok) throw new Error();
         return response.json() as Promise<ConsultationResponse>;
@@ -152,12 +221,12 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
       .catch(() => { if (active) setError(FRIENDLY_ERROR); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [status, from, to, page, waitingForSemesters]);
+  }, [status, from, to, page, waitingForSemesters, consultationsPath, loadsConsultations]);
 
+  // Every role has the Account tab, so the personal history is always loaded.
   useEffect(() => {
-    if (!showScheduleAccount) return;
     let active = true;
-    authFetch(`${API}/api/history/me`)
+    authFetch(historyBase)
       .then(async (response) => {
         if (!response.ok) throw new Error();
         return response.json() as Promise<PersonalHistory>;
@@ -165,21 +234,23 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
       .then((data) => { if (active) setPersonalHistory(data); })
       .catch(() => { if (active) setError(FRIENDLY_ERROR); });
     return () => { active = false; };
-  }, [showScheduleAccount]);
+  }, [historyBase]);
 
   const statusCounts = consultations?.statusCounts || {};
-  const currentRole = localStorage.getItem('userRole') || '';
+  const currentRole = subject ? subject.role : localStorage.getItem('userRole') || '';
   // Click a consultation to see its details; faculty and Dean can also open their schedule as a read-only calendar.
   const [detailsId, setDetailsId] = useState<string | null>(null);
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const ownId = localStorage.getItem('userId') || '';
+  // The calendar dialog: this week (and earlier weeks as they stood), one change, or one import's contents.
+  const [calendarView, setCalendarView] = useState<CalendarView | null>(null);
+  const ownId = subject ? subject._id : localStorage.getItem('userId') || ''; // whose schedule the calendar shows
   const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY'])].sort();
-  // Status changes are in the Schedule group too; they are left out here and get their own tab later.
+  // Statuses and notices are in the Schedule group too; they have their own tab (statusLog), so they are left out here.
   const allEvents = personalHistory?.events || [];
   const datedEvents = allEvents.filter((event) => inRange(manilaDay(event.occurredAt), from, to));
   const scheduleEvents = datedEvents.filter((event) =>
-    event.group === 'SCHEDULE' && !event.eventType.startsWith('FACULTY_STATUS_'),
+    event.group === 'SCHEDULE' && !event.eventType.startsWith('FACULTY_STATUS_') && !event.eventType.startsWith('NOTICE_'),
   );
+  const statusRows = (personalHistory?.statusLog || []).filter((row) => inRange(manilaDay(row.startAt), from, to));
   const accountEvents = datedEvents.filter((event) => event.group === 'ACCOUNT');
   const imports = (personalHistory?.schedule.imports || []).filter((item) => inRange(item.effectivityDate, from, to));
   // The role timeline is the whole story of the account, so it ignores the period.
@@ -204,7 +275,7 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   const loadPrintRows = async () => {
     try {
       const result = await fetchAllPages<Consultation>(async (n) => {
-        const response = await authFetch(`${API}/api/history/consultations?${filterParams({ page: String(n), limit: '100' })}`);
+        const response = await authFetch(`${API}${consultationsPath}?${filterParams({ page: String(n), limit: '100' })}`);
         if (!response.ok) throw new Error();
         const data = await response.json() as ConsultationResponse;
         return { items: data.appointments, pages: data.pages };
@@ -221,18 +292,37 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
   const printHeading = (title: string, withStatus: boolean) => (
     <Box className="print-only" mb={3}>
       <Heading size="md">{title}</Heading>
-      <Text fontSize="sm">{localStorage.getItem('userName') || ''} · {range.label}{withStatus && status ? ` · ${status}` : ''}</Text>
+      <Text fontSize="sm">{personName} · {range.label}{withStatus && status ? ` · ${status}` : ''}</Text>
       <Text fontSize="xs">Printed {new Date().toLocaleString(undefined, { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })}</Text>
     </Box>
   );
 
+  const tabSummary: Record<HistoryTab, string> = {
+    consultations: '',
+    schedule: `${imports.length} imports · ${scheduleEvents.length} schedule changes`,
+    status: `${statusRows.length} statuses and notices`,
+    account: `${accountEvents.length} account events`,
+  };
+  const printTitle = (text: string) => (subject ? text : `My ${text.charAt(0).toLowerCase()}${text.slice(1)}`);
+
   return (
-    <Box flex="1" minH={0} overflowY="auto" p={{ base: 3, md: 6 }}>
-      <Heading size="lg" color={heading} mb={4}>History</Heading>
-      {showScheduleAccount && (
-        <HStack mb={4} spacing={2} flexWrap="wrap">
-          <Button size="sm" variant={activeTab === 'consultations' ? 'solid' : 'outline'} colorScheme="blue" onClick={() => setActiveTab('consultations')}>Consultations</Button>
-          <Button size="sm" variant={activeTab === 'schedule' ? 'solid' : 'outline'} colorScheme="blue" onClick={() => setActiveTab('schedule')}>My schedule and account</Button>
+    <Box {...(embedded ? {} : { flex: '1', minH: 0, overflowY: 'auto' as const, p: { base: 3, md: 6 } })}>
+      {embedded ? null : subject ? (
+        <Box mb={4}>
+          {onBack && <Button size="sm" variant="ghost" ml={-3} mb={1} className="no-print" onClick={onBack}>Back to System activity</Button>}
+          <Flex align="center" gap={3} flexWrap="wrap">
+            <Heading size="lg" color={heading}>{subject.name}</Heading>
+            <Badge colorScheme="blue">{ROLE_LABELS[subject.role] || subject.role}</Badge>
+          </Flex>
+          <Text fontSize="sm" color={muted} mt={1}>Their history as recorded, read-only.{hasTab('schedule') ? ' Consultation hours are shown to the faculty member only.' : ''}</Text>
+        </Box>
+      ) : <Heading size="lg" color={heading} mb={4}>History</Heading>}
+      {tabs.length > 1 && (
+        <HStack mb={4} spacing={2} flexWrap="wrap" role="group" aria-label="History records">
+          {tabs.map((tab) => (
+            <Button key={tab} size="sm" variant={activeTab === tab ? 'solid' : 'outline'} colorScheme="blue" aria-pressed={activeTab === tab}
+              onClick={() => setActiveTab(tab)}>{TAB_LABELS[tab]}</Button>
+          ))}
         </HStack>
       )}
       {error && <Text role="alert" color="red.500" mb={3}>{error}</Text>}
@@ -255,11 +345,11 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
                 <Text fontSize="sm" color={muted} pb={1}>{consultations?.total || 0} consultations</Text>
               </HStack>
             ) : (
-              <Text fontSize="sm" color={muted}>{imports.length} imports · {scheduleEvents.length} schedule changes · {accountEvents.length} account events</Text>
+              <Text fontSize="sm" color={muted}>{tabSummary[activeTab]}</Text>
             )}
             {activeTab === 'consultations'
-              ? <ExportBar csvPath={`/api/history/consultations/export.csv?${filterParams()}`} fileBase="consultation-history" beforePrint={loadPrintRows} />
-              : <ExportBar csvPath={`/api/history/me/export.csv?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}`} fileBase="my-history" />}
+              ? <ExportBar csvPath={`${consultationsPath}/export.csv?${filterParams()}`} fileBase={subject ? 'user-consultation-history' : 'consultation-history'} beforePrint={loadPrintRows} />
+              : <ExportBar csvPath={`${historyPath}/export.csv?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}`} fileBase={subject ? 'user-history' : 'my-history'} />}
           </Flex>
         </HistoryCard>
       </Box>
@@ -345,14 +435,15 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
         </VStack>
       )}
 
-      {activeTab === 'schedule' && showScheduleAccount && (
+      {activeTab === 'schedule' && hasTab('schedule') && (
         <VStack align="stretch" spacing={4} id="printable-report">
-          {printHeading('My schedule and account history', false)}
+          {printHeading(printTitle('Schedule history'), false)}
           <Box className="no-print">
             <HistoryCard>
-              <Heading size="sm" color={heading} mb={2}>My schedule</Heading>
-              <Text fontSize="sm" color={muted} mb={3}>Your classes and consultation hours as a weekly calendar. This view cannot be edited.</Text>
-              <Button size="sm" colorScheme="blue" variant="outline" onClick={() => setCalendarOpen(true)} isDisabled={!ownId}>View calendar</Button>
+              <Heading size="sm" color={heading} mb={2}>{subject ? 'Schedule' : 'My schedule'}</Heading>
+              <Text fontSize="sm" color={muted} mb={3}>{subject ? 'Their classes as a weekly calendar, each past week as it stood.' : 'Your classes and consultation hours as a weekly calendar, each past week as it stood.'} This view cannot be edited.</Text>
+              <Button size="sm" colorScheme="blue" variant="outline" isDisabled={!ownId}
+                onClick={() => setCalendarView({ history: {}, title: subject ? `${subject.name}: schedule` : 'My schedule' })}>View calendar</Button>
             </HistoryCard>
           </Box>
           <HistoryCard>
@@ -360,9 +451,20 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
             {!imports.length
               ? <Text color={muted}>{from || to ? 'No schedule imports take effect in this period.' : 'No schedule imports yet.'}</Text>
               : imports.map((item) => (
-                <Text key={item._id} fontSize="sm" py={1}>
+                <ClickRow key={item._id} label={`View what the import effective ${item.effectivityDate} contained`}
+                  onOpen={() => setCalendarView({
+                    title: `Schedule import, effective ${item.effectivityDate}`,
+                    initialWeek: item.effectivityDate,
+                    initialWeekLabel: 'Effective week',
+                    fixed: {
+                      classes: item.classes || [],
+                      official: item.consultationHours || [],
+                      added: [],
+                      note: `What this import contained (${item.status.toLowerCase()}, effective ${item.effectivityDate}): its classes${showScheduleHours ? ' and consultation hours' : ''}, every week. It is the import itself, not the whole schedule in use that week.`,
+                    },
+                  })}>
                   {item.status} · effective {item.effectivityDate} · {item.term || 'Term not specified'} {item.academicYear} · added {displayTimestamp(item.createdAt)}
-                </Text>
+                </ClickRow>
               ))}
           </HistoryCard>
           <HistoryCard>
@@ -370,9 +472,52 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
             {!scheduleEvents.length
               ? <Text color={muted}>{from || to ? 'No schedule changes in this period.' : 'No manual schedule changes recorded.'}</Text>
               : scheduleEvents.map((event) => (
-                <Text key={event._id} fontSize="sm" py={1}>{event.description} · {displayTimestamp(event.occurredAt)}</Text>
+                // The schedule right after this change, from the week it was made (approximate for changes made before snapshots).
+                <ClickRow key={event._id} label={`View the schedule after: ${event.description}`}
+                  onOpen={() => setCalendarView({
+                    title: `Schedule after this change: ${event.description}`,
+                    initialWeek: manilaDay(event.occurredAt),
+                    initialWeekLabel: 'Week of the change',
+                    history: { asOf: event.occurredAt },
+                  })}>
+                  {event.description} · {displayTimestamp(event.occurredAt)}
+                </ClickRow>
               ))}
           </HistoryCard>
+        </VStack>
+      )}
+
+      {activeTab === 'status' && hasTab('status') && (
+        <VStack align="stretch" spacing={4} id="printable-report">
+          {printHeading(printTitle('Status and notices history'), false)}
+          <HistoryCard>
+            <Heading size="sm" color={heading} mb={1}>Statuses and notices</Heading>
+            <Text fontSize="sm" color={muted} mb={3}>Statuses set in My Status and notices posted ahead (meetings and leave), newest first.</Text>
+            {!statusRows.length
+              ? <Text color={muted}>{from || to ? 'No statuses or notices start in this period.' : 'No statuses or notices recorded.'}</Text>
+              : (
+                <VStack as="ul" listStyleType="none" align="stretch" spacing={0} m={0}>
+                  {statusRows.map((row) => (
+                    <Box as="li" key={row.id} py={2} borderTopWidth="1px" borderColor={rule} _first={{ borderTopWidth: 0 }}>
+                      <Flex justify="space-between" align="start" gap={2} flexWrap="wrap">
+                        <Text fontWeight="semibold" fontSize="sm">{row.label} <Text as="span" fontWeight="normal" color={muted}>· {KIND_LABELS[row.kind]}</Text></Text>
+                        <Badge colorScheme={STATE_BADGES[row.state].color}>{STATE_BADGES[row.state].label}</Badge>
+                      </Flex>
+                      <Text fontSize="sm">{statusWindow(row.startAt, row.endAt)}</Text>
+                      {row.endedAt && <Text fontSize="sm" color={muted}>{row.state === 'CANCELLED' ? 'Cancelled' : 'Ended'} {displayTimestamp(row.endedAt)}</Text>}
+                      {row.reason && <Text fontSize="sm" color={muted}>{row.kind === 'OLD' ? 'Note' : 'Reason'}: {row.reason}</Text>}
+                      {row.makeUpInfo && <Text fontSize="sm" color={muted}>Make-up: {row.makeUpInfo}</Text>}
+                    </Box>
+                  ))}
+                </VStack>
+              )}
+          </HistoryCard>
+        </VStack>
+      )}
+
+      {activeTab === 'account' && (
+        <VStack align="stretch" spacing={4} id="printable-report">
+          {printHeading(printTitle('Account history'), false)}
           <HistoryCard>
             <Heading size="sm" color={heading} mb={3}>Account and role history</Heading>
             <Text fontWeight="semibold" mb={2}>Role timeline</Text>
@@ -389,7 +534,8 @@ export default function HistoryPage({ showScheduleAccount = false }: { showSched
         </VStack>
       )}
       <AppointmentDetailsDrawer aptId={detailsId} onClose={() => setDetailsId(null)} />
-      <FacultyScheduleModal faculty={calendarOpen && ownId ? { _id: ownId, name: localStorage.getItem('userName') || 'My schedule' } : null} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
+      <FacultyScheduleModal {...(calendarView || {})} faculty={calendarView && ownId ? { _id: ownId, name: personName || 'My schedule' } : null}
+        isOpen={!!calendarView && !!ownId} onClose={() => setCalendarView(null)} />
     </Box>
   );
 }

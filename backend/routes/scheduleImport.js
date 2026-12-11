@@ -30,6 +30,7 @@ const { fromOcrDraft, validateDraft, importAccess, toScheduleRecord } = require(
 const { checkPdf, MAX_PDF_BYTES } = require('../utils/pdfUpload');
 const { runOcr, OcrError } = require('../utils/ocrRunner');
 const { appendHistoryEvent } = require('../utils/historyEvents');
+const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
 
 const router = express.Router();
 const ALLOWED = ['FACULTY', 'DEAN', 'ADMIN'];
@@ -190,7 +191,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
       await touchSemester(facultyId, semesterKey);
       await ScheduleImport.updateMany(activeImportsFilter(facultyId, store), { $set: { status: 'SUPERSEDED' } });
       const done = await ScheduleImport.create({ ...record, status: 'ACTIVE', previousSnapshot: { classes: toRows(applied.snapshot.classes), hours: toRows(applied.snapshot.hours) }, activatedAt: new Date() });
-      await appendHistoryEvent({
+      await appendScheduleEvent({
         userId: facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorId: req.user.userId, actorRole: req.user.role,
         details: { importId: done._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, term: record.term, academicYear: record.academicYear, classBlocks: done.classes.length, consultationBlocks: done.consultationHours.length, confirmedBy: req.user.userId, confirmedByRole: req.user.role },
       });
@@ -270,7 +271,7 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
       }
       await touchSemester(facultyId, rollbackKey);
       await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ROLLED_BACK' } });
-      await appendHistoryEvent({
+      await appendScheduleEvent({
         userId: facultyId, eventType: 'SCHEDULE_IMPORT_ROLLED_BACK', actorId: req.user.userId, actorRole: req.user.role,
         details: { importId: imp._id, effectivityDate: imp.effectivityDate },
       });

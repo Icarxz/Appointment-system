@@ -57,7 +57,16 @@ test('a type belongs to one group only', () => {
 
 test('personal events carry the backend sentence and group, so the screen needs no second copy of the wording', () => {
   const event = { _id: 'e1', eventType: 'SCHEDULE_BATCH_SAVED', occurredAt: '2026-11-02T00:00:00.000Z', details: {} };
-  assert.deepEqual(presentEvent(event), { ...event, description: 'Schedule changes saved.', group: 'SCHEDULE' });
+  assert.deepEqual(presentEvent(event), { ...event, description: 'Schedule changes saved.', group: 'SCHEDULE', hasSnapshot: false });
+});
+
+test('a schedule snapshot is not sent with the list (it can be large); hasSnapshot says one exists', () => {
+  const event = { _id: 'e2', eventType: 'SCHEDULE_TAB_ADDED', occurredAt: '2026-11-02T00:00:00.000Z', details: { scheduleName: 'Exam week', snapshot: { v: 1, classes: [] } } };
+  const shown = presentEvent(event);
+  assert.deepEqual(shown.details, { scheduleName: 'Exam week' });
+  assert.equal(shown.hasSnapshot, true);
+  assert.equal(shown.description, 'Schedule added.');
+  assert.ok(event.details.snapshot, 'the stored event is not changed');
 });
 
 test('role changes read with friendly role names', () => {

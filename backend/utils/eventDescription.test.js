@@ -1,6 +1,27 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { describeEvent } = require('./eventDescription');
+const { describeEvent, eventDetailLines } = require('./eventDescription');
+
+test('account detail lines: named facts only, field names but never values', () => {
+  assert.deepEqual(eventDetailLines({ eventType: 'ACCOUNT_PROVISIONED', details: { source: 'BULK_IMPORT', role: 'STUDENT', email: 'private@example.test' } }),
+    ['Created by: Bulk import', 'Role: Student']);
+  assert.deepEqual(eventDetailLines({ eventType: 'ACCOUNT_PROVISIONED', details: { source: 'GOOGLE_SIGN_IN', role: 'FACULTY' } }),
+    ['Created by: Google log in', 'Role: Faculty']);
+  assert.deepEqual(eventDetailLines({ eventType: 'PROFILE_UPDATED', details: { fields: ['schoolId', 'avatar', 'someNewField'] } }),
+    ['Changed: school ID, profile picture, some new field']);
+  assert.deepEqual(eventDetailLines({ eventType: 'ACCOUNT_ONBOARDED', details: { profileFields: ['gender', 'privacyAcceptedAt'] } }),
+    ['Filled in: gender, privacy notice accepted']);
+  assert.deepEqual(eventDetailLines({ eventType: 'ACCOUNT_ENABLED', details: { fromStatus: 'RESTRICTED', toStatus: 'ACTIVE' } }),
+    ['Account status: Restricted to Active']);
+  assert.deepEqual(eventDetailLines({ eventType: 'ROLE_CHANGED', details: { fromRole: 'STUDENT', toRole: 'FACULTY', previousRoleDetails: { schoolId: '2020-1' } } }),
+    ['Role: Student to Faculty']);
+  assert.deepEqual(eventDetailLines({ eventType: 'POSITION_CHANGED', details: { fromPosition: '', toPosition: 'Program Head' } }),
+    ['Position: none to Program Head']);
+  assert.deepEqual(eventDetailLines({ eventType: 'SIGN_IN_BLOCKED', details: { accountStatus: 'ARCHIVED' } }), ['Account status: Archived']);
+  assert.deepEqual(eventDetailLines({ eventType: 'ACCOUNT_ACTIVATED', details: { activatedAt: '2026-01-01T00:00:00.000Z' } }), []);
+  assert.deepEqual(eventDetailLines({ eventType: 'PROFILE_UPDATED' }), []);
+  assert.deepEqual(eventDetailLines({ eventType: 'NOTICE_POSTED', details: { reason: 'private text' } }), []);
+});
 
 test('describes account changes without exposing event details', () => {
   assert.equal(describeEvent({ eventType: 'ACCOUNT_PROVISIONED', details: { email: 'private@example.test' } }), 'Account created.');
