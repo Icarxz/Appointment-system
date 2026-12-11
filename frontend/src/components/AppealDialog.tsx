@@ -30,7 +30,7 @@ export default function AppealDialog({ apt, role, describe, onClose, onDone }: P
       });
       const data = await res.json();
       if (!res.ok) throw responseError(res, data.error || 'Could not submit your reason. Please try again.');
-      toast({ title: 'Reason submitted', description: role === 'STUDENT' ? 'Your professor can see it.' : 'The Dean can see it.', status: 'success' });
+      toast({ title: 'Reason submitted', description: role === 'STUDENT' ? 'The faculty member can see it.' : 'The Dean can see it.', status: 'success' });
       onDone();
     } catch (e: any) {
       toast({ title: 'Could not submit reason', description: friendlyError(e, 'Could not submit your reason. Please try again.'), status: 'error', position: 'top' });

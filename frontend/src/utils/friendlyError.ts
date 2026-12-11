@@ -17,7 +17,7 @@ export function friendlyError(error: unknown, fallback: string): string {
     ? details.status
     : typeof details?.response?.status === 'number' ? details.response.status : undefined;
 
-  if (status === 401) return 'Your session expired. Please sign in again.';
+  if (status === 401) return 'Your session expired. Please log in again.';
   if (status === 403) return "You don't have permission to do that.";
   if (status === 404) return 'That item could not be found. It may have been removed.';
   if (status === 429) return 'Too many attempts. Please wait a minute and try again.';

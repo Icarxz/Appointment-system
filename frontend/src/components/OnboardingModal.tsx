@@ -90,7 +90,7 @@ export default function OnboardingModal({ isOpen, role, email, name: googleName,
         <ModalBody pb={6}>
           <VStack spacing={4} align="stretch">
             <Text fontSize="sm" color="gray.600">
-              Signed in as <b>{googleName ? `${googleName} (${email})` : email}</b>. Your name comes from your school account. We just need a few details Google doesn't provide.
+              Logged in as <b>{googleName ? `${googleName} (${email})` : email}</b>. Your name comes from your school account. We just need a few details Google doesn't provide.
             </Text>
             <FormControl>
               <FormLabel>Gender <Text as="span" fontWeight="normal" opacity={0.6}>(optional)</Text></FormLabel>
@@ -153,7 +153,7 @@ export default function OnboardingModal({ isOpen, role, email, name: googleName,
             <Button colorScheme="blue" onClick={submit} isLoading={saving}>Save and continue</Button>
             {onSkip && (
               <Button variant="ghost" size="sm" onClick={onSkip}>
-                Not now: browse read-only (booking stays locked)
+                Not now: look around only (requesting stays locked)
               </Button>
             )}
           </VStack>
