@@ -221,7 +221,7 @@ export default function DeanDashboard() {
         {activePage === 'records' && (
           <Box id="print-area" bg={C.surface} p={6} borderRadius="lg" borderWidth="1px" borderColor={C.border} shadow="sm">
             <Flex mb={4} align="center" justify="space-between" gap={3} flexWrap="wrap" className="no-print">
-              <Text color={C.textMid} fontSize="sm">Saved consultations of faculty.</Text>
+              <Text color={C.textMid} fontSize="sm">Completed consultations saved by faculty members.</Text>
               <ChakraButton colorScheme="blue" size="sm" onClick={() => window.print()}>Print / Save as PDF</ChakraButton>
             </Flex>
 
@@ -230,8 +230,8 @@ export default function DeanDashboard() {
               canClear={!!(recordsFaculty || recordsCase || recordsSearch || recordsSort !== 'desc')}
               onClear={() => { setRecordsFaculty(''); setRecordsCase(''); setRecordsSearch(''); setRecordsSort('desc'); }}
             >
-              <FilterField label="Faculty">
-                <SearchableSelect placeholder="All faculty" value={recordsFaculty} onChange={setRecordsFaculty} maxW="100%" options={[...new Map(consultationRecords.filter(r => r.facultyId?._id).map(r => [r.facultyId._id, { value: r.facultyId._id, label: r.facultyId.name || 'Unknown' }])).values()]} />
+              <FilterField label="Faculty Member">
+                <SearchableSelect placeholder="All faculty members" value={recordsFaculty} onChange={setRecordsFaculty} maxW="100%" options={[...new Map(consultationRecords.filter(r => r.facultyId?._id).map(r => [r.facultyId._id, { value: r.facultyId._id, label: r.facultyId.name || 'Unknown' }])).values()]} />
               </FilterField>
               <FilterField label="Case presented">
                 <SearchableSelect placeholder="All cases" value={recordsCase} onChange={setRecordsCase} maxW="100%" options={[...new Set(consultationRecords.map(r => r.casePresented).filter(Boolean))].sort().map(value => ({ value, label: value }))} />
@@ -268,7 +268,7 @@ export default function DeanDashboard() {
                       Date Signed Off {recordsSort === 'desc' ? '↓' : '↑'}
                     </Th>
                     <Th color={C.textMid}>Student</Th>
-                    <Th color={C.textMid}>Faculty</Th>
+                    <Th color={C.textMid}>Faculty Member</Th>
                     <Th color={C.textMid}>Case Presented</Th>
                     <Th color={C.textMid}>Intervention Taken</Th>
                   </Tr>
@@ -300,7 +300,7 @@ export default function DeanDashboard() {
             </Flex>
 
             <FilterPanel
-              shown={filteredRoster.length} total={facultyRoster.length} noun="faculty"
+              shown={filteredRoster.length} total={facultyRoster.length} noun="faculty members"
               canClear={!!(rosterGender || rosterPosition || rosterProgram || rosterStatus || rosterSearch)}
               onClear={() => { setRosterGender(''); setRosterPosition(''); setRosterProgram(''); setRosterStatus(''); setRosterSearch(''); }}
             >
@@ -332,7 +332,7 @@ export default function DeanDashboard() {
                 <Thead><Tr><Th color={C.textMid}>Name</Th><Th color={C.textMid}>Position</Th><Th color={C.textMid}>Gender</Th><Th color={C.textMid}>Status</Th><Th color={C.textMid}>Location</Th></Tr></Thead>
                 <Tbody>
                   {filteredRoster.length === 0 && (
-                    <Tr><Td colSpan={5}><Text color={C.textMid} py={6} textAlign="center">No faculty match these filters.</Text></Td></Tr>
+                    <Tr><Td colSpan={5}><Text color={C.textMid} py={6} textAlign="center">No faculty members match these filters.</Text></Td></Tr>
                   )}
                   {filteredRoster.map((prof) => (
                     <Tr key={prof._id} _hover={{ bg: hoverBg }}>

@@ -51,21 +51,18 @@ test('every sentence on the landing page uses the glossary words only', () => {
   assert.deepEqual(bad, []);
 });
 
-// Files whose wording pass is done. Add a file here when its PR changes it (next: faculty and Dean, then Admin, then emails).
+// Files whose wording pass is done. Add a file here when its PR changes it (next: Admin, then emails).
 const DONE = [
+  'FacultyDashboard.tsx', 'DeanDashboard.tsx', 'DeanConsultationSettings.tsx', 'FacultyAnalytics.tsx', 'AnalyticsReport.tsx',
+  'AnalyticsCharts.tsx', 'AnalyticsTables.tsx', 'ScheduleEditor.tsx', 'WeeklyCalendar.tsx', 'FacultyScheduleModal.tsx', 'HistoryPage.tsx',
+  'ProfilePage.tsx', 'DashboardShell.tsx', 'ConsultationFormsDialog.tsx', 'ConsultationPrintForm.tsx', 'SchedulePdfImporter.tsx',
   'LandingPage.tsx', 'GoogleSignInButton.tsx', 'VerifyEmail.tsx', 'ErrorBoundary.tsx', 'OnboardingModal.tsx',
   'StudentDashboard.tsx', 'BookingConfirmModal.tsx', 'GroupSessionModal.tsx', 'WeeklyBookingCalendar.tsx', 'RequestList.tsx',
   'AppealControls.tsx', 'AppealDialog.tsx', 'BulkCancelModal.tsx', 'CancelReasonPicker.tsx', 'appointmentStatus.ts',
 ].map((f) => `../components/${f}`).concat('./friendlyError.ts');
 
-// Text in those files that belongs to a later PR: the faculty member's own cancel reason.
-const LATER = new Set([
-  'Slot Unavailable / Fully Booked',
-  'If the slot was accidentally double-booked or clashed with a fixed consultation limit',
-]);
-
 test('no banned word is shown by the files already done', () => {
-  const bad = DONE.flatMap((file) => visibleText(file).filter((s) => !LATER.has(s))
+  const bad = DONE.flatMap((file) => visibleText(file)
     .flatMap((s) => findBanned(s).map((f) => `${file}: "${f.word}" in "${s}" (use ${f.use})`)));
   assert.deepEqual(bad, []);
   assert.deepEqual(findBanned(read('../../index.html')), []);
