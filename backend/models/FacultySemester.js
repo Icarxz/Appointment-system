@@ -7,8 +7,8 @@ const mongoose = require('mongoose');
 //                 every week; the other set's entries stay saved on standby until Set A / Set B is on again (Doc 3 Q6).
 //                 null when nothing is tagged A or B.
 //   version       goes up on every change to this semester's schedule; the batch save refuses a stale editor with it.
-//   carriedFrom   set when the daily job copied the previous semester because nothing was prepared (jobs/semesterCarryOver.js).
-//   reviewNotifiedAt / reviewedAt   the "please review your carried-over schedule" notice was sent / the faculty saved since.
+//   carriedFrom   set when the daily job made this record because nothing was prepared: the semester whose schedule stays in use (jobs/semesterCarryOver.js).
+//   reviewNotifiedAt / reviewedAt   the "please review your schedule" notice was sent / the faculty saved since.
 const FacultySemesterSchema = new mongoose.Schema({
   facultyId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   semesterKey: { type: String, required: true, match: /^\d{4}-\d{4}-S[12]$/ },
