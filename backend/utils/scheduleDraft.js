@@ -56,7 +56,7 @@ const subjectWithSection = (subject, section) => {
 // Draft JSON -> editable rows. Weekend consultation entries are left out with a warning (they are never allowed).
 function fromOcrDraft(draft, { keepWeekendConsultations = false } = {}) {
   // The OCR reports an unrecognised layout as { status: 'FAILED', error } with no rows: say so before complaining about the shape
-  if (draft && typeof draft === 'object' && draft.status === 'FAILED') return { error: `This PDF could not be read as a Faculty Individual Load form (${clean(draft.error, 160) || 'layout not recognised'}). Upload the scanned one-page form.` };
+  if (draft && typeof draft === 'object' && draft.status === 'FAILED') return { error: 'This PDF could not be read as a Faculty Individual Load form. Upload the scanned one-page form.' };
   if (!draft || typeof draft !== 'object' || !Array.isArray(draft.classes) || !Array.isArray(draft.consultationHours)) {
     return { error: 'This is not a schedule draft (it needs "classes" and "consultationHours" lists).' };
   }

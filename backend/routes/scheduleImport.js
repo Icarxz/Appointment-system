@@ -54,6 +54,7 @@ router.post('/preview', requireAuth(ALLOWED), previewLimiter, express.raw({ type
     if (!check.ok) return res.status(400).json({ error: check.error });
 
     const draft = await runOcr(req.body);
+    if (draft.status === 'FAILED') console.error('[ocr] PDF not read:', draft.error); // the reader's reason, for the log only
     const rows = fromOcrDraft(draft);
     if (rows.error) return res.status(422).json({ error: rows.error });
     res.json({ ...rows, fileHash: check.hash });
