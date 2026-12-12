@@ -239,7 +239,7 @@ export default function DeanDashboard() {
               </FilterField>
               <FilterField label="Search">
                 <Input
-                  placeholder="Student, faculty or reason..."
+                  placeholder="Student, faculty or Purpose..."
                   aria-label="Search consultation records"
                   value={recordsSearch}
                   onChange={(e) => setRecordsSearch(e.target.value)}

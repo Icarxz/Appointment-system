@@ -37,11 +37,12 @@ function visibleText(rel) {
 test('the check catches each banned word and passes the agreed words', () => {
   for (const bad of ['Appoint a consultation', 'Set an appointment', 'Book now', 'Prof. Cruz', 'approves or declines',
     '2 seats left', 'live status', 'state the purpose of your meeting', 'Sign in', 'Sign-in failed', 'Login Successful',
-    'talk to a consultant', 'Schedule your consultation today', 'office hours', 'Tick the box', 'By ticking the box']) {
+    'talk to a consultant', 'Schedule your consultation today', 'office hours', 'Tick the box', 'By ticking the box',
+    '12 requests, top reasons.', 'Student, faculty or reason...']) {
     assert.ok(findBanned(bad).length > 0, `not caught: ${bad}`);
   }
   for (const good of ['Request a consultation appointment', 'consultation appointments', 'approves or rejects', '2 spots left',
-    'Log in', 'Logged in', 'write your Purpose', 'their consultation hours', "the faculty member's answer", 'Check the box', 'Tickets']) {
+    'Log in', 'Logged in', 'write your Purpose', 'their consultation hours', "the faculty member's answer", 'Check the box', 'Tickets', 'Select a reason', 'Reasons students gave']) {
     assert.deepEqual(findBanned(good), [], `wrongly caught: ${good}`);
   }
   assert.ok(BANNED.length > 0);
