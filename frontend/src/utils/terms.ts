@@ -41,6 +41,7 @@ export const TERMS = {
 export const BANNED: { pattern: RegExp; use: string; except?: RegExp }[] = [
   { pattern: /\bappoint(s|ed|ing)?\b/i, use: 'request (a consultation appointment)' },
   { pattern: /\bset an appointment\b/i, use: 'request a consultation appointment' },
+  { pattern: /\btick(s|ed|ing)?\b/i, use: 'check (a box)' }, // owner, Dec 12, 2026
   { pattern: /\bschedule (your|a) consultation\b/i, use: 'request a consultation appointment' },
   { pattern: /\bbook(s|ed|ing)?\b/i, use: 'request' },
   { pattern: /\b(professor|prof\.?|teacher|instructor)s?\b/i, use: 'faculty member' },

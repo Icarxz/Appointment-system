@@ -176,9 +176,9 @@ function getEventPos(event: ScheduleEvent): { top: number; height: number } {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // The Dean's own consultation pages are these same pages, shown inside the Dean's portal: pass `embeddedPage` and the
-// component draws only that page (no menu, no welcome header). The Dean cannot import a schedule PDF yet (needs the adviser), so
-// `canImportSchedule` is false for the Dean. The Dean's hours must total exactly 4 hours a week, like full-time faculty
-// (Doc 3 Q1, utils/consultationHoursRule.js on the server).
+// component draws only that page (no menu, no welcome header). The Dean can import a schedule PDF, but only for the Dean's own
+// account (owner decision, Dec 12, 2026; importAccess in utils/scheduleDraft.js refuses any other). The Dean's hours must total
+// exactly 4 hours a week, like full-time faculty (Doc 3 Q1, utils/consultationHoursRule.js on the server).
 const EmbeddedFrame = ({ children }: { children?: React.ReactNode } & Record<string, unknown>) => <>{children}</>;
 
 interface FacultyDashboardProps { embeddedPage?: Page; role?: 'FACULTY' | 'DEAN'; canImportSchedule?: boolean }
@@ -867,7 +867,7 @@ const saveConsultLogChanges = async (apt: any) => {
     );
   };
 
-  // Master Schedule has two tabs: the weekly view and Edit Schedule (class grid + Import Schedule PDF). Not for the Dean.
+  // Master Schedule has two tabs: the weekly view and Edit Schedule (class grid + Import Schedule PDF). The Dean has both, for the Dean's own schedule.
   const scheduleTabBar = canImportSchedule ? (
     <HStack spacing={2} px={{ base: 3, md: 6 }} pt={3} pb={2} borderBottom={`1px solid ${C.border}`} background={C.surface} flexShrink={0} className="no-print">
       {([['view', 'Weekly view'], ['edit', 'Edit Schedule']] as const).map(([key, label]) => (
