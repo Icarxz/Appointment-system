@@ -15,6 +15,7 @@ const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, fi
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
 const { parseDateRange } = require('../utils/dateRange');
+const { purposeKey, purposeOptions } = require('../utils/purposes');
 const { ACTIVITY_GROUPS, presentEvent } = require('../utils/eventGroups');
 const { activityPipeline, activityRow } = require('../utils/activityFeed');
 const { formatManilaDateTime, manilaNow } = require('../utils/manilaTime');
@@ -50,6 +51,7 @@ function consultationFilters(query) {
     academicYear,
     term,
     status: query.status === undefined ? '' : String(query.status).trim().toUpperCase(),
+    purpose: query.purpose === undefined ? '' : purposeKey(query.purpose),
   };
 }
 
@@ -63,8 +65,10 @@ async function loadConsultations(userId, query) {
       ...(filters.dates.to ? { $lte: filters.dates.to } : {}),
     };
   }
-  const [terms, appointments] = await Promise.all([
+  const [terms, reasons, appointments] = await Promise.all([
     Term.find().select('academicYear name startDate endDate').lean(),
+    // The Purpose choices come from the whole history, so the chosen one stays in the list when the period changes.
+    Appointment.distinct('reason', personalAppointmentFilter(userId)),
     Appointment.find(appointmentFilter)
       .select('studentId facultyId studentName studentSection date time requestedTime duration reason status cancelReason missReason missedAt missedBy casePresented interventionTaken remarks completedAt createdAt updatedAt')
       .populate('facultyId', 'name role')
@@ -85,7 +89,7 @@ async function loadConsultations(userId, query) {
       ? { academicYear: appointment.academicYear, name: appointment.term }
       : null,
     { academicYear: filters.academicYear, term: filters.term },
-  ));
+  )).filter((appointment) => !filters.purpose || purposeKey(appointment.reason) === filters.purpose);
   const statusCounts = termFiltered.reduce((counts, appointment) => {
     counts[appointment.status] = (counts[appointment.status] || 0) + 1;
     return counts;
@@ -94,7 +98,7 @@ async function loadConsultations(userId, query) {
     ? termFiltered.filter((appointment) => appointment.status === filters.status)
     : termFiltered;
   const academicYears = [...new Set(termFiltered.map((appointment) => appointment.academicYear).filter(Boolean))].sort().reverse();
-  return { records, statusCounts, academicYears };
+  return { records, statusCounts, academicYears, purposes: purposeOptions(reasons) };
 }
 
 async function resolveUserIds(value) {
@@ -342,6 +346,7 @@ async function sendConsultations(req, res) {
       pages: Math.ceil(result.records.length / pagination.limit),
       statusCounts: result.statusCounts,
       academicYears: result.academicYears,
+      purposes: result.purposes,
     });
   } catch (error) {
     console.error('Consultation history load failed:', error.message);

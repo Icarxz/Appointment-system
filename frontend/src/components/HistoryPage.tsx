@@ -2,6 +2,7 @@ import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import FacultyScheduleModal from './FacultyScheduleModal';
 import ExportBar from './ExportBar';
 import HistoryToolbar from './HistoryToolbar';
+import SearchableSelect from './SearchableSelect';
 import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { useEffect, useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
@@ -88,6 +89,7 @@ interface ConsultationResponse {
   total: number;
   pages: number;
   statusCounts: Record<string, number>;
+  purposes: string[]; // every Purpose in this person's history, for the filter
 }
 
 const API = import.meta.env.VITE_API_URL;
@@ -178,6 +180,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   const [consultations, setConsultations] = useState<ConsultationResponse | null>(null);
   const [personalHistory, setPersonalHistory] = useState<PersonalHistory | null>(null);
   const [status, setStatus] = useState('');
+  const [purpose, setPurpose] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -194,6 +197,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   const filterParams = (extra: Record<string, string> = {}) => {
     const params = new URLSearchParams(extra);
     if (status) params.set('status', status);
+    if (purpose) params.set('purpose', purpose);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     return params;
@@ -207,6 +211,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
     setError('');
     const params = new URLSearchParams({ page: String(page), limit: '20' });
     if (status) params.set('status', status);
+    if (purpose) params.set('purpose', purpose);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     authFetch(`${API}${consultationsPath}?${params}`)
@@ -221,7 +226,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
       .catch(() => { if (active) setError(FRIENDLY_ERROR); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [status, from, to, page, waitingForSemesters, consultationsPath, loadsConsultations]);
+  }, [status, purpose, from, to, page, waitingForSemesters, consultationsPath, loadsConsultations]);
 
   // Every role has the Account tab, so the personal history is always loaded.
   useEffect(() => {
@@ -289,10 +294,10 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   };
 
   const changePeriod = (next: typeof period) => { setPeriod(next); setPage(1); };
-  const printHeading = (title: string, withStatus: boolean) => (
+  const printHeading = (title: string, withFilters: boolean) => (
     <Box className="print-only" mb={3}>
-      <Heading size="md">{title}</Heading>
-      <Text fontSize="sm">{personName} · {range.label}{withStatus && status ? ` · ${status}` : ''}</Text>
+      <Heading size="md" color="black">{title}</Heading>
+      <Text fontSize="sm">{personName} · {range.label}{withFilters && status ? ` · ${status}` : ''}{withFilters && purpose ? ` · Purpose: ${purpose}` : ''}</Text>
       <Text fontSize="xs">Printed {new Date().toLocaleString(undefined, { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })}</Text>
     </Box>
   );
@@ -341,6 +346,11 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                     <option value="">All statuses</option>
                     {statusOptions.map((value) => <option key={value} value={value}>{value === 'PENDING' ? 'PENDING (requests)' : value}</option>)}
                   </Select>
+                </Box>
+                <Box w="260px" maxW="100%">
+                  <Text fontSize="sm" mb={1}>Purpose</Text>
+                  <SearchableSelect size="sm" value={purpose} onChange={(value) => { setPurpose(value); setPage(1); }} placeholder="All Purposes"
+                    ariaLabel={`Purpose: ${purpose || 'All Purposes'}`} options={(consultations?.purposes || []).map((value) => ({ value, label: value }))} />
                 </Box>
                 <Text fontSize="sm" color={muted} pb={1}>{consultations?.total || 0} consultations</Text>
               </HStack>
