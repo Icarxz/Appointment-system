@@ -1,12 +1,12 @@
 // What a System activity row opens (docs/history-nav-plan.md 3.4, Phase 3): an appointment's details,
-// the faculty member's calendar right after a schedule change, or the facts of an account event shown in place.
+// the faculty member's calendar right after a schedule change, or the facts of an account or term event shown in place.
 // The row fields come from GET /api/history/activity (backend utils/activityFeed.js activityRow).
 
 export interface ActivitySubject { _id: string; name: string; role: string }
 
 export interface ActionableRow {
   eventType: string;
-  group: 'ACCOUNT' | 'SCHEDULE' | 'APPOINTMENT' | null;
+  group: 'ACCOUNT' | 'LOGIN' | 'SCHEDULE' | 'APPOINTMENT' | 'TERM' | null;
   appointmentId: string | null;
   subjects: ActivitySubject[];
   detailLines: string[];
@@ -21,6 +21,6 @@ export function rowAction(row: ActionableRow): RowAction {
   const owner = row.subjects[0];
   if (row.group === 'SCHEDULE' && owner && ['FACULTY', 'DEAN'].includes(owner.role)
     && !row.eventType.startsWith('NOTICE_') && !row.eventType.startsWith('FACULTY_STATUS_')) return 'calendar';
-  if (row.group === 'ACCOUNT' && row.detailLines.length) return 'facts';
+  if ((row.group === 'ACCOUNT' || row.group === 'TERM') && row.detailLines.length) return 'facts';
   return null;
 }

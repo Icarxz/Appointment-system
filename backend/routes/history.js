@@ -11,7 +11,7 @@ const ScheduleImport = require('../models/ScheduleImport');
 const StatusHistory = require('../models/StatusHistory');
 const FacultyStatusEntry = require('../models/FacultyStatusEntry');
 const { statusTimeline } = require('../utils/statusTimeline');
-const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForStaff } = require('../utils/personalHistory');
+const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForSelf, historyForStaff } = require('../utils/personalHistory');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
 const { ACTIVITY_GROUPS, presentEvent } = require('../utils/eventGroups');
@@ -128,8 +128,9 @@ async function activityFilter(query) {
   if (Object.keys(dates.manilaRange).length) filter.occurredAt = dates.manilaRange;
 
   const group = query.group === undefined ? '' : String(query.group).trim().toUpperCase();
-  if (group && !ACTIVITY_GROUPS[group]) return { error: 'Group must be ACCOUNT, SCHEDULE or APPOINTMENT.' };
-  if (group) filter.eventType = { $in: ACTIVITY_GROUPS[group] };
+  if (group && !ACTIVITY_GROUPS[group]) return { error: `Group must be one of ${Object.keys(ACTIVITY_GROUPS).join(', ')}.` };
+  // Log ins would crowd out everything else, so they are listed only when asked for.
+  filter.eventType = group ? { $in: ACTIVITY_GROUPS[group] } : { $nin: ACTIVITY_GROUPS.LOGIN };
 
   const and = [];
   const actor = query.actor === undefined ? '' : String(query.actor).trim();
@@ -167,6 +168,8 @@ async function activityFilter(query) {
       { 'details.type': regex },
       { 'details.source': regex },
       { 'details.fields': regex },
+      { 'details.changes.from': regex },
+      { 'details.changes.to': regex },
     ];
     const textUserIds = await resolveUserIds(text);
     if (textUserIds.length) {
@@ -253,7 +256,7 @@ async function sendHistory(req, res) {
     if (own) {
       const history = await loadPersonalHistory(userId);
       if (!history) return res.status(404).json({ error: 'User not found.' });
-      return res.json(history);
+      return res.json(historyForSelf(history));
     }
     const [user, history] = await Promise.all([User.findById(userId).select('name email role').lean(), loadPersonalHistory(userId)]);
     if (!user || !history) return res.status(404).json({ error: 'User not found.' });
@@ -271,7 +274,7 @@ async function sendHistoryCsv(req, res) {
     if (dates.error) return res.status(400).json({ error: dates.error });
     const history = await loadPersonalHistory(userId);
     if (!history) return res.status(404).json({ error: 'User not found.' });
-    const shown = own ? history : historyForStaff(history);
+    const shown = own ? historyForSelf(history) : historyForStaff(history);
     res.setHeader('Content-Disposition', `attachment; filename="${own ? 'my-history' : 'user-history'}.csv"`);
     res.type('text/csv; charset=utf-8').send(personalHistoryCsv(filterPersonalHistory(shown, dates), { own }));
   } catch (error) {
@@ -373,8 +376,8 @@ router.get('/activity/export.csv', requireAuth(['ADMIN']), async (req, res) => {
     if (result.error) return res.status(400).json({ error: result.error });
     const csv = buildCsv([{
       title: 'Activity history',
-      header: ['Time', 'Done by', 'Role', 'About', 'Event type', 'Action'],
-      rows: result.rows.map((row) => [formatManilaDateTime(row.time), row.actorName, row.actorRole, row.subjectName, row.eventType, row.description]),
+      header: ['Time', 'Done by', 'Role', 'About', 'Event type', 'Action', 'Details'],
+      rows: result.rows.map((row) => [formatManilaDateTime(row.time), row.actorName, row.actorRole, row.subjectName, row.eventType, row.description, row.detailLines.join('; ')]),
     }]);
     res.setHeader('Content-Disposition', 'attachment; filename="activity-history.csv"');
     res.type('text/csv; charset=utf-8').send(csv);

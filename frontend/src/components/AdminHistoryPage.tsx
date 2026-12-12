@@ -38,7 +38,7 @@ interface ActivityRow {
   subjects: HistorySubject[];
   eventType: string;
   description: string;
-  group: 'ACCOUNT' | 'SCHEDULE' | 'APPOINTMENT' | null;
+  group: 'ACCOUNT' | 'LOGIN' | 'SCHEDULE' | 'APPOINTMENT' | 'TERM' | null;
   appointmentId: string | null;
   hasSnapshot: boolean;
   detailLines: string[];
@@ -63,8 +63,10 @@ const API = import.meta.env.VITE_API_URL;
 const GROUPS = [
   { value: '', label: 'All activity' },
   { value: 'ACCOUNT', label: 'Account' },
+  { value: 'LOGIN', label: 'Log ins' },
   { value: 'SCHEDULE', label: 'Schedule' },
   { value: 'APPOINTMENT', label: 'Appointment' },
+  { value: 'TERM', label: 'Term calendar' },
 ] as const;
 const emptyDraft: TermDraft = { academicYear: '', name: '', startDate: '', endDate: '' };
 const PRINT_PAGE_LIMIT = 10; // 10 pages of 200 = 2000 activity rows in one printout
@@ -357,7 +359,7 @@ export default function AdminHistoryPage() {
                     <Tr key={`${row.time}-${row.eventType}-${index}`}>
                       <Td whiteSpace="nowrap">{manilaTimestamp(row.time)}</Td>
                       <Td>{row.actorName} ({roleLabel(row.actorRole)})</Td>
-                      <Td whiteSpace="normal">{row.description}</Td>
+                      <Td whiteSpace="normal">{row.description}{row.detailLines.length > 0 && <Text fontSize="xs">{row.detailLines.join('; ')}</Text>}</Td>
                       <Td>{row.subjectName}</Td>
                     </Tr>
                   ))}
@@ -382,7 +384,7 @@ export default function AdminHistoryPage() {
               </HStack>
               <ExportBar csvPath={`/api/history/activity/export.csv?${buildFilters()}`} fileBase="activity-history" beforePrint={loadPrintRows} />
             </Flex>
-            <Text fontSize="sm" color={cardMuted} mt={3}>{activity?.total || 0} activity records</Text>
+            <Text fontSize="sm" color={cardMuted} mt={3}>{activity?.total || 0} activity records{group ? '' : '. To see log ins and log outs, choose Log ins.'}</Text>
           </HistoryPanel>
 
           <HistoryPanel>

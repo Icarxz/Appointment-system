@@ -1,5 +1,7 @@
 const ROLE_LABELS = { STUDENT: 'Student', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admin' };
 
+const termName = (details) => [details.term, details.academicYear].filter(Boolean).join(' ') || 'unnamed';
+
 function describeEvent(event = {}) {
   const details = event.details || {};
   const from = (value) => String(value || 'unspecified');
@@ -27,6 +29,18 @@ function describeEvent(event = {}) {
     }
     case 'PROFILE_UPDATED':
       return 'Account profile updated.';
+    case 'EMAIL_CHANGED':
+      return 'Email changed.';
+    case 'LOG_IN':
+      return 'Logged in.';
+    case 'LOG_OUT':
+      return 'Logged out.';
+    case 'TERM_ADDED':
+      return `Term added: ${termName(details)}.`;
+    case 'TERM_UPDATED':
+      return `Term changed: ${termName(details)}.`;
+    case 'TERM_DELETED':
+      return `Term deleted: ${termName(details)}.`;
     case 'SCHEDULE_IMPORT_STAGED':
       return 'Schedule import confirmed and scheduled.';
     case 'SCHEDULE_IMPORT_ACTIVATED':
@@ -105,8 +119,9 @@ function describeEvent(event = {}) {
   }
 }
 
-// The facts behind an account event, one short line each, for the Admin drill-down. Only named facts are
-// read (never the whole details object), and changed fields are listed by name, never with their values.
+// The facts behind an account or term event, one short line each, for the Admin drill-down. Only named facts are
+// read (never the whole details object). details.changes (utils/accountChanges.js) holds the old and new value of
+// the identity facts and term dates; any other changed field is listed by name, never with its value.
 const SOURCE_LABELS = { GOOGLE_SIGN_IN: 'Google log in', ADMIN: 'Admin', BULK_IMPORT: 'Bulk import' };
 const FIELD_LABELS = {
   schoolId: 'school ID', facultyId: 'faculty ID', avatar: 'profile picture', programPosition: 'program or position',
@@ -114,6 +129,17 @@ const FIELD_LABELS = {
 };
 const fieldLabel = (field) => FIELD_LABELS[field] || String(field).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
 const titleCase = (value) => { const text = String(value || '').toLowerCase(); return text.charAt(0).toUpperCase() + text.slice(1); };
+
+const CHANGE_LABELS = {
+  email: 'Email', name: 'Name', schoolId: 'School ID', facultyId: 'Faculty ID', program: 'Program', programPosition: 'Program, year and section',
+  term: 'Term name', academicYear: 'Academic year', startDate: 'Start date', endDate: 'End date',
+};
+const longDate = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const changeLine = ({ field, from, to }) => {
+  const show = (value) => (!value ? 'none' : field === 'startDate' || field === 'endDate' ? longDate(value) : value);
+  return `${CHANGE_LABELS[field] || fieldLabel(field)}: ${show(from)} to ${show(to)}`;
+};
+const SHOWN_AS_CHANGES = ['name', 'idValue', 'program', 'year', 'section']; // request fields the change lines already cover
 
 function eventDetailLines(event = {}) {
   const details = event.details || {};
@@ -126,7 +152,19 @@ function eventDetailLines(event = {}) {
       if (details.role) lines.push(`Role: ${role(details.role)}`);
       break;
     case 'PROFILE_UPDATED':
-      if (fields(details.fields)) lines.push(`Changed: ${fields(details.fields)}`);
+      if (Array.isArray(details.changes)) {
+        lines.push(...details.changes.map(changeLine));
+        const others = fields((details.fields || []).filter((field) => !SHOWN_AS_CHANGES.includes(field)));
+        if (others) lines.push(`Also changed: ${others}`);
+      } else if (fields(details.fields)) lines.push(`Changed: ${fields(details.fields)}`);
+      break;
+    case 'EMAIL_CHANGED':
+    case 'TERM_UPDATED':
+      lines.push(...(Array.isArray(details.changes) ? details.changes : []).map(changeLine));
+      break;
+    case 'TERM_ADDED':
+    case 'TERM_DELETED':
+      if (details.startDate && details.endDate) lines.push(`Dates: ${longDate(details.startDate)} to ${longDate(details.endDate)}`);
       break;
     case 'ACCOUNT_ONBOARDED':
       if (fields(details.profileFields)) lines.push(`Filled in: ${fields(details.profileFields)}`);

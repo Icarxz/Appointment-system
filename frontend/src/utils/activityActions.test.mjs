@@ -26,3 +26,8 @@ test('an account event shows its facts in place, only when it has some', () => {
   assert.equal(rowAction(row({ eventType: 'PROFILE_UPDATED', group: 'ACCOUNT', detailLines: ['Changed: school ID'] })), 'facts');
   assert.equal(rowAction(row({ eventType: 'ACCOUNT_ACTIVATED', group: 'ACCOUNT' })), null);
 });
+
+test('a term change shows its facts in place; a log in opens nothing', () => {
+  assert.equal(rowAction(row({ eventType: 'TERM_UPDATED', group: 'TERM', subjects: [], detailLines: ['End date: Jul 3, 2026 to Jul 10, 2026'] })), 'facts');
+  assert.equal(rowAction(row({ eventType: 'LOG_IN', group: 'LOGIN' })), null);
+});

@@ -10,6 +10,7 @@ import NavIcon from './NavIcon';
 import type { IconName } from './NavIcon';
 import NotificationBell from './NotificationBell';
 import LogoutConfirm from './LogoutConfirm';
+import { recordLogOut } from '../utils/recordLogOut';
 import { SIDEBAR_WIDTH, useNavPalette } from '../utils/uiTokens';
 
 export interface NavItem {
@@ -191,6 +192,7 @@ export default function DashboardShell({ portalLabel, userName, nav, onOpenProfi
 
       {extras}
       <LogoutConfirm isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} onConfirm={() => {
+        recordLogOut(import.meta.env.VITE_API_URL);
         window.dispatchEvent(new Event('ccis-logout'));
         localStorage.clear();
         navigate('/');

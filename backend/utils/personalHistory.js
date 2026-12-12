@@ -1,11 +1,13 @@
 const { buildCsv } = require('./csvExport');
 const { formatManilaDateTime, manilaNow } = require('./manilaTime');
+const { ACTIVITY_GROUPS } = require('./eventGroups');
 
 const personalAppointmentFilter = (userId) => ({
   $or: [{ studentId: userId }, { facultyId: userId }],
 });
 
-const personalHistoryFilter = (userId) => ({ userId });
+// Log ins and log outs are for the Admin's System Activity page only, never part of a personal history.
+const personalHistoryFilter = (userId) => ({ userId, eventType: { $nin: ACTIVITY_GROUPS.LOGIN } });
 
 function personalHistoryCsv(history, { own = true } = {}) {
   const events = (history.events || []).map(event => [
@@ -76,6 +78,18 @@ function filterPersonalHistory(history, { from = '', to = '' } = {}) {
   };
 }
 
+// A person's own history: they see that something changed. The old and new values (details.changes,
+// utils/accountChanges.js) are for the Admin only.
+function historyForSelf(history) {
+  return {
+    ...history,
+    events: (history.events || []).map((event) => {
+      const { changes, ...details } = event.details || {};
+      return changes ? { ...event, details } : event;
+    }),
+  };
+}
+
 // Someone's history as the Admin sees it (Phase 3 per-user view): consultation hours are shown to the
 // faculty member themselves only (Doc 3), so they are left out, also from each import and from the
 // details of the hours events (the event itself stays, so the change is still on record). Classes stay.
@@ -94,4 +108,4 @@ function historyForStaff(history) {
   };
 }
 
-module.exports = { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForStaff };
+module.exports = { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForSelf, historyForStaff };

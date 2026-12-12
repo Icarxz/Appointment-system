@@ -48,6 +48,7 @@ const { isEmploymentType } = require('../utils/employment');
 const { bulkCancelDecision, MAX_BULK } = require('../utils/bulkCancel');
 const { transition, CHANGED_MESSAGE } = require('../utils/statusTransition');
 const { appendHistoryEvent, appendAppointmentHistory } = require('../utils/historyEvents');
+const { trackedValues, profileUpdate } = require('../utils/accountChanges');
 const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
 const { activationAtForApproval } = require('../utils/activation');
 const { canMarkMissed, missOpensAt, canCorrectMiss, hasStarted, CORRECTION_HOURS, MISS_GRACE_MINUTES } = require('../utils/appointmentTime');
@@ -79,6 +80,11 @@ const { checkWeeklyLimit, limitMessage, weekBounds, COUNTED_STATUSES } = require
 const { BOOKING_LEAD_HOURS, CANCEL_CUTOFF_HOURS } = require('../utils/appointmentTime'); // 1 hour to book, 1 hour to cancel
 const hoursUntil = (date, time) => (manilaDate(date, time).getTime() - Date.now()) / 36e5;
 const appendActor = (req) => ({ actorId: req.user.userId, actorRole: req.user.role });
+// The Admin changed an account's details: record what changed, with the old and new values of the identity facts.
+const recordProfileUpdate = async (req, user, previousValues, sentFields) => {
+  const details = profileUpdate(previousValues, user, sentFields);
+  if (details) await appendHistoryEvent({ userId: user._id, eventType: 'PROFILE_UPDATED', ...appendActor(req), details });
+};
 
 // ---- Access control helpers ------------------------------------------------
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
@@ -1000,7 +1006,7 @@ router.patch('/program/:id', requireAuth(STAFF), async (req, res) => {
     const { program } = req.body || {};
     const clear = program === '' || program === null;
     if (!clear && !isProgram(program)) return res.status(400).json({ error: 'Program must be BS INFO, BS COMSCI or BLIS.' });
-    const target = await User.findOne({ _id: req.params.id, role: 'FACULTY' }).select('programPosition').lean();
+    const target = await User.findOne({ _id: req.params.id, role: 'FACULTY' }).select('role name schoolId facultyId program programPosition').lean();
     if (!target) return res.status(404).json({ error: 'Faculty account not found.' });
     if (programOfPosition(target.programPosition)) return res.status(400).json({ error: "A Program Head's program comes from the position and cannot be changed here." });
     const faculty = await User.findOneAndUpdate(
@@ -1009,6 +1015,7 @@ router.patch('/program/:id', requireAuth(STAFF), async (req, res) => {
       { new: true, runValidators: true }
     ).select('name program');
     if (!faculty) return res.status(404).json({ error: 'Faculty account not found.' });
+    await recordProfileUpdate(req, { ...target, program: faculty.program }, trackedValues(target), ['program']);
     res.json({ message: 'Program updated.', program: faculty.program || '' });
   } catch (error) {
     res.status(500).json({ error: 'Server error while updating the program.' });
@@ -1403,9 +1410,11 @@ router.patch('/users/:id/id', requireAuth(['ADMIN']), async (req, res) => {
     const taken = await User.findOne({ [isStudent ? 'schoolId' : 'facultyId']: idValue, _id: { $ne: user._id } });
     if (taken) return res.status(400).json({ error: 'Another account already uses this ID.' });
 
+    const previousValues = trackedValues(user);
     if (isStudent) user.schoolId = idValue; else user.facultyId = idValue;
     user.noIdYet = false;
     await user.save();
+    await recordProfileUpdate(req, user, previousValues, ['idValue']);
 
     res.json({
       message: `${isStudent ? 'School' : 'Employee'} ID saved for ${user.name}.`,
@@ -1434,9 +1443,16 @@ router.patch('/users/:id/email', requireAuth(['ADMIN']), async (req, res) => {
     if (taken) {
       return res.status(409).json({ error: `That email already belongs to another account (${taken.name}). If it is an empty duplicate created by logging in, remove it first.` });
     }
+    const previousEmail = user.email;
     user.email = newEmail;
     user.googleSub = undefined; // the Google identity is re-linked on their next sign-in
     await user.save();
+    if (previousEmail !== newEmail) {
+      await appendHistoryEvent({
+        userId: user._id, eventType: 'EMAIL_CHANGED', ...appendActor(req),
+        details: { changes: [{ field: 'email', from: previousEmail, to: newEmail }] },
+      });
+    }
     res.json({ message: `${user.name} can now log in with ${newEmail}.`, user: { _id: user._id, email: user.email } });
   } catch (error) {
     sendError(res, error, 'Could not change the email.');
@@ -1509,6 +1525,7 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
       programPosition: user.programPosition || '',
       employmentType: user.employmentType || '',
     };
+    const previousValues = trackedValues(user);
     const wasStudent = user.role === 'STUDENT';
     let isStudent = wasStudent;
     const { name, gender, idValue, program, year, section, employmentType, role: newRole, programPosition: newPosition } = req.body || {};
@@ -1582,12 +1599,7 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
 
     await user.save({ validateModifiedOnly: true });
     const changedProfileFields = Object.keys(req.body || {}).filter(field => field !== 'role' && field !== 'programPosition');
-    if (changedProfileFields.length) {
-      await appendHistoryEvent({
-        userId: user._id, eventType: 'PROFILE_UPDATED', ...appendActor(req),
-        details: { fields: changedProfileFields },
-      });
-    }
+    await recordProfileUpdate(req, user, previousValues, changedProfileFields);
     const currentPosition = user.programPosition || '';
     if (user.role !== 'STUDENT' && previousPosition !== currentPosition) {
       await appendHistoryEvent({
@@ -1621,8 +1633,10 @@ router.patch('/users/:id/name', requireAuth(['ADMIN']), async (req, res) => {
     }
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
+    const previousValues = trackedValues(user);
     user.name = name;
     await user.save();
+    await recordProfileUpdate(req, user, previousValues, ['name']);
     res.json({ message: `Name updated to ${name}.`, user: { _id: user._id, name: user.name } });
   } catch (error) {
     sendError(res, error, 'Could not change the name.');

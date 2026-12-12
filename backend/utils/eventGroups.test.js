@@ -76,3 +76,9 @@ test('role changes read with friendly role names', () => {
   );
   assert.equal(describeEvent({ eventType: 'ROLE_CHANGED', details: {} }), 'Role changed from unspecified to unspecified.');
 });
+
+test('log ins and term changes have their own groups', () => {
+  assert.deepEqual(ACTIVITY_GROUPS.LOGIN, ['LOG_IN', 'LOG_OUT']);
+  assert.equal(eventGroup('TERM_UPDATED'), 'TERM');
+  assert.equal(eventGroup('EMAIL_CHANGED'), 'ACCOUNT');
+});

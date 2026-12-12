@@ -92,3 +92,15 @@ test('other rows keep one subject; system and missing people read plainly', () =
   assert.equal(activityRow({ ...base, actorRole: 'ADMIN', people: ['gone'] }, names).actorName, 'Unknown');
   assert.equal(activityRow({ ...base, actorRole: 'ADMIN', people: ['gone'] }, names).subjectName, 'Unknown');
 });
+
+test('a term change is about the term calendar, not about the Admin who made it, and shows its facts', () => {
+  const names = new Map([['a1', { name: 'Admin One', role: 'ADMIN' }]]);
+  const row = activityRow({
+    occurredAt: 't', actorId: { _id: 'a1', name: 'Admin One' }, actorRole: 'ADMIN', people: ['a1'], eventType: 'TERM_DELETED',
+    details: { term: 'Summer', academicYear: '2025-2026', startDate: '2026-05-04', endDate: '2026-07-10' },
+  }, names);
+  assert.equal(row.group, 'TERM');
+  assert.equal(row.subjectName, 'Term calendar');
+  assert.deepEqual(row.subjects, []);
+  assert.deepEqual(row.detailLines, ['Dates: May 4, 2026 to Jul 10, 2026']);
+});
