@@ -72,7 +72,7 @@ const { endFromChoice } = require('../utils/statusDuration');
 // Booking / cancellation time limits (appointment date + time are Manila time)
 const { findConflict, conflictMessage } = require('../utils/duplicateRequest');
 const { GROUP_CAP, canJoin, joinOffers, starterOf, seatsTaken } = require('../utils/groupRequest');
-const { minutesUntil } = require('../utils/appointmentTime');
+const { requestsOpen } = require('../utils/appointmentTime');
 const { consultableFilter } = require('../utils/consultable');
 const { hoursTotalError } = require('../utils/consultationHoursRule');
 const { checkWeeklyLimit, limitMessage, weekBounds, COUNTED_STATUSES } = require('../utils/weeklyLimit');
@@ -1186,7 +1186,7 @@ router.get('/group-offers', requireAuth(['STUDENT']), async (req, res) => {
     const approved = await Appointment.find({ facultyId, date, status: { $in: ['PENDING', 'APPROVED'] } }).select('facultyId date time duration reason status groupId createdAt').lean();
     if (!isValidDateString(date)) return res.json({ offers: [] });
     const offers = joinOffers(approved.filter(a => a.status === 'APPROVED' || a.groupId), { facultyId, date, time, reason: String(reason || '') })
-      .filter(o => minutesUntil(date, o.time) > 0);
+      .filter(o => requestsOpen(date, o.time));
     // Doc 4: never offer a session that now runs into a class of the schedule tab in use on that date.
     res.json({ offers: offersClearOfClasses(offers, await entriesOn(facultyId, date), date) });
   } catch (error) {
@@ -1224,8 +1224,10 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
       const check = joinStarter && String(joinStarter.facultyId) === String(facultyId)
         ? canJoin(members, { facultyId, date: joinStarter.date, time: joinStarter.time, reason: joinStarter.reason })
         : { ok: false, code: 'NO_GROUP' };
-      if (!check.ok || minutesUntil(joinStarter.date, joinStarter.time) <= 0) {
-        const msg = check.code === 'FULL' ? 'This group consultation is already full.' : 'That group consultation is no longer open to join.';
+      if (!check.ok || !requestsOpen(joinStarter.date, joinStarter.time)) {
+        const msg = check.code === 'FULL' ? 'This group consultation is already full.'
+          : check.ok ? `Requests close ${BOOKING_LEAD_HOURS} hour before the start time, so this group session can no longer be joined.`
+          : 'That group consultation is no longer open to join.';
         return res.status(409).json({ error: msg, code: check.code || 'CLOSED' });
       }
     }

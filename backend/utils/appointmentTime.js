@@ -9,6 +9,8 @@ const CORRECTION_HOURS = 24;   // after a miss is marked, the faculty member may
 
 const startMoment = (date, time) => new Date(`${date}T${time}:00+08:00`);
 const minutesUntil = (date, time, nowMs = Date.now()) => (startMoment(date, time).getTime() - nowMs) / 60000;
+// A time can still be requested, or a group session still joined (owner decision, Dec 12, 2026).
+const requestsOpen = (date, time, nowMs = Date.now()) => minutesUntil(date, time, nowMs) >= BOOKING_LEAD_HOURS * 60;
 
 // A request nobody answered by its start time: the system rejects it.
 const isPendingExpired = (apt, nowMs = Date.now()) => apt.status === 'PENDING' && minutesUntil(apt.date, apt.time, nowMs) <= 0;
@@ -60,4 +62,4 @@ function expiryReason(apt, approvedSameDay = []) {
   return taken ? EXPIRY_REASON_TAKEN : EXPIRY_REASON_NO_RESPONSE;
 }
 
-module.exports = { EXPIRY_REASON_TAKEN, EXPIRY_REASON_NO_RESPONSE, expiryReason, BOOKING_LEAD_HOURS, CANCEL_CUTOFF_HOURS, REMINDER_MINUTES, MISS_GRACE_MINUTES, CORRECTION_HOURS, OUTCOME_PROMPT_HOURS, endMoment, isOutcomePromptDue, isMissed, canCorrectMiss, canMarkMissed, missOpensAt, startMoment, minutesUntil, isPendingExpired, inReminderWindow, canCancel, hasStarted };
+module.exports = { requestsOpen, EXPIRY_REASON_TAKEN, EXPIRY_REASON_NO_RESPONSE, expiryReason, BOOKING_LEAD_HOURS, CANCEL_CUTOFF_HOURS, REMINDER_MINUTES, MISS_GRACE_MINUTES, CORRECTION_HOURS, OUTCOME_PROMPT_HOURS, endMoment, isOutcomePromptDue, isMissed, canCorrectMiss, canMarkMissed, missOpensAt, startMoment, minutesUntil, isPendingExpired, inReminderWindow, canCancel, hasStarted };
