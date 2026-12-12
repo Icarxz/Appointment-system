@@ -41,6 +41,8 @@ export const TERMS = {
 export const BANNED: { pattern: RegExp; use: string; except?: RegExp }[] = [
   { pattern: /\bappoint(s|ed|ing)?\b/i, use: 'request (a consultation appointment)' },
   { pattern: /\bset an appointment\b/i, use: 'request a consultation appointment' },
+  // Why a student asks is the Purpose; a Reason is why something was cancelled, rejected or missed (owner, Dec 12, 2026).
+  { pattern: /\b(top reasons|faculty or reason)\b/i, use: 'Purpose' },
   { pattern: /\btick(s|ed|ing)?\b/i, use: 'check (a box)' }, // owner, Dec 12, 2026
   { pattern: /\bschedule (your|a) consultation\b/i, use: 'request a consultation appointment' },
   { pattern: /\bbook(s|ed|ing)?\b/i, use: 'request' },

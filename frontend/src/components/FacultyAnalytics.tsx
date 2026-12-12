@@ -109,7 +109,7 @@ export default function FacultyAnalytics() {
         </ChartCard>
       </SimpleGrid>
 
-      <ChartCard title="Why students request consultations" hint={`${s.purposes.total} requests, top reasons.`}>
+      <ChartCard title="Why students request consultations" hint={`${s.purposes.total} requests, top Purposes.`}>
         <HBarChart color="#0891b2" items={s.purposes.items.map(p => ({ label: p.label, value: p.count, note: `${p.percent}%` }))} emptyText="No requests yet." />
       </ChartCard>
 

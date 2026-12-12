@@ -229,7 +229,7 @@ export default function AnalyticsReport() {
   const demand = (
     <VStack align="stretch" spacing={6}>
       <SimpleGrid columns={{ base: 1, lg: 2 }} spacing={4}>
-        <ChartCard title="Why students request consultations" hint={`${data.purposes.total} requests, top reasons.`}>
+        <ChartCard title="Why students request consultations" hint={`${data.purposes.total} requests, top Purposes.`}>
           <HBarChart color="#0891b2" items={data.purposes.items.map(p => ({ label: p.label, value: p.count, note: `${p.percent}%` }))} emptyText="No requests yet." />
         </ChartCard>
         <ChartCard title="Busiest days and hours" hint="Requests by weekday and hour, over the actual consultation-hour window.">

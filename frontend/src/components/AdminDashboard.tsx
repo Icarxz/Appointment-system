@@ -1117,7 +1117,7 @@ export default function AdminDashboard() {
               </FilterField>
               <FilterField label="Search">
                 <Input
-                  placeholder="Student, faculty or reason..."
+                  placeholder="Student, faculty or Purpose..."
                   value={recordsSearch}
                   onChange={(e) => setRecordsSearch(e.target.value)}
                   color={textColor} borderColor={borderColor} bg={cardBg}
