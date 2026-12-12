@@ -42,6 +42,7 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
   const redBorder = useColorModeValue('#ef4444', '#f87171');
   const faintBg = useColorModeValue('#f1f5f9', '#162033');
   const lineColor = useColorModeValue('#e2e8f0', '#1e3048');
+  const faintText = useColorModeValue('#475569', '#a3b8d4');
   const reqBg = useColorModeValue('#fef3c7', '#78350f');
   const reqBorder = useColorModeValue('#f59e0b', '#fbbf24');
   const reqText = useColorModeValue('#92400e', '#fde68a');
@@ -142,7 +143,8 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
                         return <Box key={i} minH="44px" borderRadius="md" bg={redBg} borderWidth="1px" borderColor={redBorder} display="flex" alignItems="center" justifyContent="center" fontSize="11px" color={text} title="Full: already approved for another student">Full</Box>;
                       }
                       const why = part.state === 'PAST' ? 'This time has already started' : part.state === 'SOON' ? `Requests close ${leadHours} hour before the start time` : 'Not available';
-                      return <Box key={i} minH="44px" borderRadius="md" bg={faintBg} title={why} />;
+                      const label = part.state === 'PAST' ? 'Past' : part.state === 'SOON' ? 'Too soon' : '';
+                      return <Box key={i} minH="44px" borderRadius="md" bg={faintBg} title={why} display="flex" alignItems="center" justifyContent="center" textAlign="center" fontSize={compact ? '10px' : '11px'} lineHeight="1.25" color={faintText}>{label}</Box>;
                     })}
                   </Box>
                 );
@@ -151,7 +153,7 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
           ))}
         </Grid>
       </Box>
-      <Text fontSize="xs" color={muted} mt={3}>Several students can request the same hour; the faculty member approves one. Requests close {leadHours} hour before the start time.</Text>
+      <Text fontSize="xs" color={muted} mt={3}>Several students can request the same hour; the faculty member approves one. Requests close {leadHours} hour before the start time, also for joining a group session.</Text>
     </Box>
   );
 }

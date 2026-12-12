@@ -5,9 +5,9 @@
 //   CONSULT  green      a bookable consultation hour (official or added)
 //   VACANT   dashed     a bookable free hour (no label, by design)
 //   CLASS    grey       the professor teaches (not clickable)
-//   BOOKED   red        already approved for someone else (not clickable)
-//   PAST     faint grey the hour has already started
-//   SOON     faint grey inside the lead time (requests close 1 hour before the start)
+//   BOOKED   red        already approved for someone else (clickable only while others can still join the session)
+//   PAST     faint grey the hour has already started (also when it was booked)
+//   SOON     faint grey inside the lead time (requests close 1 hour before the start, also for joining a group session)
 //   NONE     faint grey nothing to book (leave day, or outside the 4-week window)
 
 // lastOfDay: a part-time faculty member's last open slot of that day (Doc 3 Q5: the student is warned before requesting it).
@@ -63,13 +63,14 @@ export function buildWeekGrid({ slots, busy, weekStart, nowMs, leadHours }: {
       } else {
         const hit = busy.filter(b => b.date === date && toMin(b.start) < (hour + 1) * 60 && hour * 60 < toMin(b.end));
         const startMs = new Date(`${date}T${String(hour).padStart(2, '0')}:00:00+08:00`).getTime();
+        const closed = (ms: number) => ms - nowMs < leadHours * 36e5;
+        const viewable = hit.find(b => b.type === 'BOOKED' && b.session && !closed(new Date(`${date}T${b.start}:00+08:00`).getTime()));
+        const hadSpots = hit.some(b => b.type === 'BOOKED' && b.session && b.session.seatsLeft > 0);
         let state: PartState;
         if (hit.some(b => b.type === 'CLASS')) state = 'CLASS';
-        else if (hit.some(b => b.type === 'BOOKED')) state = 'BOOKED';
-        else if (startMs < nowMs) state = 'PAST';
-        else if (startMs - nowMs < leadHours * 36e5) state = 'SOON';
-        else state = 'NONE';
-        const viewable = hit.find(b => b.type === 'BOOKED' && b.session);
+        else if (startMs <= nowMs) state = 'PAST';
+        else if (hit.some(b => b.type === 'BOOKED') && (viewable || !hadSpots || !closed(startMs))) state = 'BOOKED';
+        else state = closed(startMs) ? 'SOON' : 'NONE';
         parts = [state === 'BOOKED' && viewable ? { state, session: viewable.session, sessionStart: viewable.start } : { state }];
       }
       cells[cellKey(date, hour)] = { date, hour, parts };
