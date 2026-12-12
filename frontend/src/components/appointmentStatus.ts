@@ -1,4 +1,5 @@
 // One place for how appointment statuses are named and coloured on every dashboard.
+import type { GroupOptions } from '../utils/groupMates';
 const LABELS: Record<string, string> = {
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
@@ -130,6 +131,10 @@ export interface RequestRow {
   missedBy?: 'FACULTY' | 'STUDENT' | 'SYSTEM';
   /** Only on a pending request that has not started yet. */
   availableWindow?: AvailableWindow;
+  /** Only on a pending request that can be approved together with others (same date, time and Purpose). */
+  groupOptions?: GroupOptions;
+  /** Set when this request belongs to a group session (up to 3 students). */
+  groupId?: string;
   /** Set when the professor approved a different start than the student asked for. */
   requestedTime?: string;
   studentName?: string;

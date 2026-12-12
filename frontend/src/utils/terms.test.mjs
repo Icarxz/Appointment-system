@@ -63,7 +63,7 @@ const DONE = [
   'AnalyticsCharts.tsx', 'AnalyticsTables.tsx', 'ScheduleEditor.tsx', 'WeeklyCalendar.tsx', 'FacultyScheduleModal.tsx', 'HistoryPage.tsx',
   'ProfilePage.tsx', 'DashboardShell.tsx', 'ConsultationFormsDialog.tsx', 'ConsultationPrintForm.tsx', 'SchedulePdfImporter.tsx',
   'LandingPage.tsx', 'GoogleSignInButton.tsx', 'VerifyEmail.tsx', 'ErrorBoundary.tsx', 'OnboardingModal.tsx',
-  'StudentDashboard.tsx', 'BookingConfirmModal.tsx', 'GroupSessionModal.tsx', 'WeeklyBookingCalendar.tsx', 'RequestList.tsx',
+  'StudentDashboard.tsx', 'BookingConfirmModal.tsx', 'GroupSessionModal.tsx', 'ApproveTogetherModal.tsx', 'WeeklyBookingCalendar.tsx', 'RequestList.tsx',
   'AppealControls.tsx', 'AppealDialog.tsx', 'BulkCancelModal.tsx', 'CancelReasonPicker.tsx', 'appointmentStatus.ts',
 ].map((f) => `../components/${f}`).concat('./friendlyError.ts');
 

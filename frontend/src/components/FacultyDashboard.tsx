@@ -26,6 +26,8 @@ import ProfilePage from './ProfilePage';
 import PageTitle from './PageTitle';
 import type { IconName } from './NavIcon';
 import RequestList from './RequestList';
+import ApproveTogetherModal from './ApproveTogetherModal';
+import { matchLine } from '../utils/groupMates';
 import ConfirmAction from './ConfirmAction';
 import ConsultationFormsDialog from './ConsultationFormsDialog';
 import type { ConfirmConfig } from './ConfirmAction';
@@ -697,6 +699,33 @@ const saveConsultLogChanges = async (apt: any) => {
     }
   };
 
+  // Several matching requests approved as one group session (the server checks the spots again).
+  const [togetherFor, setTogetherFor] = useState<RequestRow | null>(null);
+  const [togetherBusy, setTogetherBusy] = useState(false);
+  const approveTogether = async (apt: RequestRow, ids: string[]) => {
+    setTogetherBusy(true);
+    try {
+      const body: { ids: string[]; time?: string; duration?: number } = { ids };
+      if (!apt.groupOptions?.groupIds.length && apt.availableWindow) { body.time = startChoice(apt); body.duration = lengthChoice(apt); }
+      const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/approve-together`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw responseError(response, data.error || 'Could not approve the requests. Please try again.');
+      const n = data.approved.length;
+      toast({
+        title: n === 1 ? 'Request approved' : `${n} requests approved together`,
+        description: data.skipped.length ? `Not approved because the request just changed: ${data.skipped.join(', ')}.` : n === 1 ? 'The student has been notified.' : 'The students have been notified.',
+        status: data.skipped.length ? 'warning' : 'success', duration: 7000, isClosable: true,
+      });
+      setTogetherFor(null);
+      fetchData();
+    } catch (error: any) {
+      toast({ title: 'Could not approve the requests', description: friendlyError(error, 'Could not approve the requests. Please try again.'), status: 'error', duration: 7000, isClosable: true, position: 'top' });
+      fetchData(); // the list may have changed
+    } finally { setTogetherBusy(false); }
+  };
+
   // Cancel an approved consultation (asks for a reason the student will see)
   const [cancelTarget, setCancelTarget] = useState<any | null>(null);
   // 'cancel' = cancel an approved consultation; 'reject' = decline a pending request
@@ -836,13 +865,31 @@ const saveConsultLogChanges = async (apt: any) => {
   // ─────────────────────────────────────────────────────────────────────────
   // The Approve / Reject bar the request list shows under a request that is waiting for an answer: the free time left,
   // a start and a length to choose from, then Approve or Reject. Other rows get no bar.
+  const timePickers = (apt: RequestRow) => {
+    const w = apt.availableWindow;
+    if (!w || w.minutes <= 0) return null;
+    return (
+      <HStack spacing={2} flexWrap="wrap">
+        <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Start time" placeholder="Start time" value={startChoice(apt)}
+          onChange={(v) => setApproveStart({ ...approveStart, [apt._id]: v })}
+          options={startOptions(w).map(t => ({ value: t, label: formatTime(t) }))} />
+        <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Consultation length" placeholder="Length" value={String(lengthChoice(apt))}
+          onChange={(v) => setApproveDuration({ ...approveDuration, [apt._id]: Number(v) })}
+          options={lengthOptions(apt).map(m => ({ value: String(m), label: lengthText(m) }))} />
+      </HStack>
+    );
+  };
   const answerBar = (apt: RequestRow) => {
     if (apt.status !== 'PENDING') return null;
     if (hasStarted(apt.date, apt.time)) return <Text fontSize="xs" color={mutedText}>This request expired because the requested time has started.</Text>;
     const w = apt.availableWindow;
-    const inGroup = !!(apt as any).groupId;
+    const inGroup = !!apt.groupId;
+    const match = apt.groupOptions;
+    // A new group also needs free time; a session that is already approved has its own.
+    const canGroup = match && (match.groupIds.length > 0 || (w && w.minutes > 0));
     return (
       <HStack spacing={3} flexWrap="wrap">
+        {canGroup && <Text fontSize="xs" color={mutedText} flexBasis="100%">{matchLine(match)}</Text>}
         {w && w.minutes > 0 && <Text fontSize="xs" color={mutedText}>Free time: {w.label}</Text>}
         {inGroup && <Text fontSize="xs" color={mutedText}>Joins the approved consultation at {formatTime(apt.time)}.</Text>}
         <HStack spacing={2} flexWrap="wrap">
@@ -852,14 +899,12 @@ const saveConsultLogChanges = async (apt: any) => {
           )}
           {w && w.minutes > 0 && (
             <>
-              <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Start time" placeholder="Start time" value={startChoice(apt)}
-                onChange={(v) => setApproveStart({ ...approveStart, [apt._id]: v })}
-                options={startOptions(w).map(t => ({ value: t, label: formatTime(t) }))} />
-              <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Consultation length" placeholder="Length" value={String(lengthChoice(apt))}
-                onChange={(v) => setApproveDuration({ ...approveDuration, [apt._id]: Number(v) })}
-                options={lengthOptions(apt).map(m => ({ value: String(m), label: lengthText(m) }))} />
+              {timePickers(apt)}
               <ChakraButton size="xs" colorScheme="green" onClick={() => updateAppointmentStatus(apt, 'APPROVED')}>Approve</ChakraButton>
             </>
+          )}
+          {canGroup && (
+            <ChakraButton size="xs" colorScheme="green" variant="outline" onClick={() => setTogetherFor(apt)}>{match.groupIds.length ? 'Add to group session' : 'Approve together'}</ChakraButton>
           )}
           <ChakraButton size="xs" colorScheme="red" onClick={() => { setCancelReason(''); setCancelMode('reject'); setCancelTarget(apt); }}>Reject</ChakraButton>
         </HStack>
@@ -1358,6 +1403,12 @@ const saveConsultLogChanges = async (apt: any) => {
               answerBar={answerBar}
               onChanged={fetchData}
             />
+            {togetherFor?.groupOptions && (
+              <ApproveTogetherModal apt={togetherFor} options={togetherFor.groupOptions} requests={myAppointments}
+                whenLabel={`${new Date(`${togetherFor.date}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })} · ${formatTime(togetherFor.time)}`}
+                timePickers={timePickers(togetherFor)} isSaving={togetherBusy}
+                onClose={() => setTogetherFor(null)} onApprove={(ids) => approveTogether(togetherFor, ids)} />
+            )}
           </Box>
         )}
 

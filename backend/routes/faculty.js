@@ -72,7 +72,7 @@ const { endFromChoice } = require('../utils/statusDuration');
 
 // Booking / cancellation time limits (appointment date + time are Manila time)
 const { findConflict, conflictMessage } = require('../utils/duplicateRequest');
-const { GROUP_CAP, canJoin, joinOffers, starterOf, seatsTaken } = require('../utils/groupRequest');
+const { GROUP_CAP, canJoin, joinOffers, starterOf, seatsTaken, oldestFirst, groupOptionsFor, planGroup } = require('../utils/groupRequest');
 const { requestsOpen } = require('../utils/appointmentTime');
 const { consultableFilter } = require('../utils/consultable');
 const { hoursTotalError } = require('../utils/consultationHoursRule');
@@ -172,6 +172,27 @@ router.get('/status', requireAuth(ALL_ROLES), async (req, res) => {
   }
 });
 
+// The start and length an approval gives a waiting request: inside the free time that is left on its date (consultation hours
+// + vacant hours, up to the next class or approved appointment). Returns planApproval()'s answer (utils/approvalTime.js).
+async function approvalPlan(apt, body) {
+  const { facultyId, date, time, duration } = apt;
+  const dayOfWeek = dayOfWeekOf(date); // from the date text itself, not the server's timezone
+  const [onDate, approvedAppointments] = await Promise.all([
+    entriesOn(facultyId, date), // Doc 4: the schedule tab in use on that date
+    Appointment.find({ facultyId, date, status: 'APPROVED', _id: { $ne: apt._id } }),
+  ]);
+  const { official, added } = onDate;
+  const dayClasses = onDate.classes.filter(c => Number(c.dayOfWeek) === dayOfWeek);
+
+  const window = openWindow({ date, time, official, added, classes: dayClasses, appointments: approvedAppointments, excludeId: apt._id });
+  const plan = planApproval({ window, apt: { time, duration }, body });
+  // Safety net: the plan already keeps clear of classes and approved appointments; check again before writing.
+  if (plan.ok && isOverlapping(plan.time, [...dayClasses, ...approvedAppointments], plan.duration)) {
+    return { ok: false, status: 409, error: 'This time overlaps a class or an approved consultation appointment. Choose another time.' };
+  }
+  return plan;
+}
+
 // PUT ROUTE: Approve or Reject an Appointment
 router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
   try {
@@ -237,24 +258,8 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
       if (groupStarter) { changes.time = groupStarter.time; changes.duration = groupStarter.duration; }
     }
     if (status === 'APPROVED' && !groupStarter) {
-      const facultyId = targetApt.facultyId;
-      const dayOfWeek = dayOfWeekOf(targetApt.date); // from the date text itself, not the server's timezone
-
-      const [onDate, approvedAppointments] = await Promise.all([
-        entriesOn(facultyId, targetApt.date), // Doc 4: the schedule tab in use on that date
-        Appointment.find({ facultyId, date: targetApt.date, status: 'APPROVED', _id: { $ne: targetApt._id } }),
-      ]);
-      const { official, added } = onDate;
-      const dayClasses = onDate.classes.filter(c => Number(c.dayOfWeek) === dayOfWeek);
-
-      const window = openWindow({ date: targetApt.date, time: targetApt.time, official, added, classes: dayClasses, appointments: approvedAppointments, excludeId: targetApt._id });
-      const plan = planApproval({ window, apt: { time: targetApt.time, duration: targetApt.duration }, body: req.body });
+      const plan = await approvalPlan(targetApt, req.body);
       if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
-
-      // Safety net: the plan already keeps clear of classes and approved appointments; check again before writing.
-      if (isOverlapping(plan.time, [...dayClasses, ...approvedAppointments], plan.duration)) {
-        return res.status(409).json({ error: 'This time overlaps a class or an approved consultation appointment. Choose another time.' });
-      }
       if (plan.moved) { movedFrom = targetApt.time; changes.requestedTime = targetApt.time; changes.time = plan.time; }
       changes.duration = plan.duration;
     }
@@ -300,6 +305,95 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
   } catch (error) {
     console.error('Appointment Collision Check Error:', error);
     res.status(500).json({ error: 'Server error updating the appointment.' });
+  }
+});
+
+// Approve 2 or 3 waiting requests with the same date, start time and Purpose as one group session, or add waiting ones to the
+// session already approved for that time (rules: utils/groupRequest.js planGroup).
+//   body: { ids: [request ids], time?, duration? }  time and duration only when a new group starts; a session keeps its own.
+//   returns { approved: [appointments], skipped: [names] }  skipped: requests that changed while this was running.
+const GROUP_REFUSALS = {
+  TOO_FEW: [400, 'Choose at least 2 students to approve together.'],
+  MISMATCH: [400, 'Only requests with the same date, time and Purpose can be approved together.'],
+  FULL: [409, `A group session can have up to ${GROUP_CAP} students.`],
+  CHANGED: [409, CHANGED_MESSAGE],
+};
+router.post('/appointments/approve-together', requireAuth(['FACULTY', 'DEAN']), async (req, res) => {
+  try {
+    const refuse = (code) => res.status(GROUP_REFUSALS[code][0]).json({ error: GROUP_REFUSALS[code][1] });
+    const sentIds = Array.isArray(req.body && req.body.ids) ? req.body.ids : [];
+    if (!sentIds.length || sentIds.length > 20 || sentIds.some(x => typeof x !== 'string' || !mongoose.isValidObjectId(x))) {
+      return res.status(400).json({ error: 'Choose the requests to approve.' });
+    }
+    const ids = [...new Set(sentIds)];
+    const selected = (await Appointment.find({ _id: { $in: ids } }).lean()).sort(oldestFirst);
+    if (selected.length !== ids.length) return res.status(404).json({ error: 'Appointment not found.' });
+    if (selected.some(a => String(a.facultyId) !== String(req.user.userId))) {
+      return res.status(403).json({ error: 'Only the faculty member who received this request can answer it.' });
+    }
+    if (selected.some(a => hoursUntil(a.date, a.time) <= 0)) {
+      return res.status(400).json({ error: 'The requested time has already started, so these requests can no longer be answered.' });
+    }
+    const [first] = selected;
+    const sameDay = await Appointment.find({ facultyId: first.facultyId, date: first.date, status: { $in: ['PENDING', 'APPROVED'] } }).lean();
+    const group = planGroup(selected, sameDay);
+    if (!group.ok) return refuse(group.code);
+
+    const plan = group.starter
+      ? { ok: true, time: group.starter.time, duration: group.starter.duration, moved: false }
+      : await approvalPlan(first, req.body);
+    if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+
+    // Seats first: every chosen request gets the group's id while it is still pending (a pending member holds a seat), then
+    // the seats are counted. A student joining at the same moment therefore cannot make a fourth.
+    if (group.starter) await Appointment.updateMany({ _id: group.key, groupId: { $exists: false } }, { $set: { groupId: group.key } });
+    const reserved = [];
+    for (const apt of selected) {
+      const before = apt.groupId ? { groupId: apt.groupId } : { groupId: { $exists: false } };
+      if (await Appointment.findOneAndUpdate({ _id: apt._id, status: 'PENDING', ...before }, { $set: { groupId: group.key } })) reserved.push(apt);
+    }
+    // Gives a seat taken here back, unless the request was approved after all. Someone who had asked to join keeps theirs.
+    const release = (all) => {
+      const list = all.filter(a => String(a.groupId || '') !== group.key);
+      return list.length ? Appointment.updateMany({ _id: { $in: list.map(a => a._id) }, groupId: group.key, status: { $ne: 'APPROVED' } }, { $unset: { groupId: 1 } }) : null;
+    };
+    const seats = await Appointment.countDocuments({ groupId: group.key, status: { $in: ['PENDING', 'APPROVED'] } });
+    if (seats > GROUP_CAP) {
+      await release(reserved);
+      return refuse('FULL');
+    }
+
+    const approved = [];
+    for (const apt of reserved) {
+      const saved = await transition(Appointment, apt._id, 'PENDING', {
+        status: 'APPROVED', time: plan.time, duration: plan.duration, ...(plan.moved ? { requestedTime: apt.time } : {}),
+      });
+      if (saved) approved.push(saved);
+    }
+    const done = new Set(approved.map(a => String(a._id)));
+    await release(reserved.filter(a => !done.has(String(a._id))));
+    if (!approved.length) return refuse('CHANGED');
+
+    const faculty = await User.findById(first.facultyId).select('name');
+    const students = await Appointment.countDocuments({ groupId: group.key, status: 'APPROVED' });
+    // Students are told how many share the session, never who.
+    const how = students > 1 ? `approved as a group session (${students} students with the same Purpose)` : 'approved';
+    for (const apt of approved) {
+      await appendAppointmentHistory(apt, 'APPOINTMENT_STATUS_CHANGED', {
+        ...appendActor(req), details: { fromStatus: 'PENDING', toStatus: 'APPROVED' },
+      });
+      await notify(await resolveStudentId(apt), {
+        type: 'APPOINTMENT_UPDATE',
+        title: plan.moved ? 'Request approved at a different time' : 'Request approved',
+        message: `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} for ${fmtDate(first.date)} at ${fmtTime(first.time)} was ${how}${plan.moved
+          ? ` at a different time: ${fmtTime(plan.time)} (${plan.duration} minutes). If that time does not work for you, you can cancel up to ${CANCEL_CUTOFF_HOURS} hour before.`
+          : '.'}`,
+        appointmentId: apt._id,
+      });
+    }
+    res.json({ approved, skipped: selected.filter(a => !done.has(String(a._id))).map(a => a.studentName) });
+  } catch (error) {
+    sendError(res, error, 'Could not approve the requests.');
   }
 });
 
@@ -1650,8 +1744,8 @@ router.get('/appointments/me/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN']
     const appointments = await Appointment.find({ facultyId }).populate('studentId', 'gender').sort({ createdAt: -1 });
 
     // Each request still waiting for an answer also carries `availableWindow`: how much uninterrupted bookable time
-    // (consultation + vacant hours) there is from its start, up to the next class or approved appointment.
-    // Nothing else in the response changes.
+    // (consultation + vacant hours) there is from its start, up to the next class or approved appointment, and
+    // `groupOptions` when it can be approved together with other requests (utils/groupRequest.js).
     const today = manilaNow().dateStr;
     const isOpen = (a) => a.status === 'PENDING' && a.date >= today;
     if (!appointments.some(isOpen)) return res.json(appointments);
@@ -1662,7 +1756,8 @@ router.get('/appointments/me/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN']
     res.json(appointments.map(a => {
       if (!isOpen(a)) return a;
       const { official, added, classes } = dated.forDate(a.date);
-      return { ...a.toObject(), availableWindow: openWindow({ date: a.date, time: a.time, official, added, classes, appointments: approved, excludeId: a._id }) };
+      const groupOptions = groupOptionsFor(a, appointments);
+      return { ...a.toObject(), ...(groupOptions ? { groupOptions } : {}), availableWindow: openWindow({ date: a.date, time: a.time, official, added, classes, appointments: approved, excludeId: a._id }) };
     }));
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching my appointments' });
