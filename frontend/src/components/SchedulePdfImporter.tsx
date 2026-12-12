@@ -9,6 +9,7 @@ import ScheduleDraftCalendar from './ScheduleDraftCalendar';
 import { authFetch } from './authFetch';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import { useImportSession } from '../context/ImportSessionContextCore';
+import { fileNameShowsName } from '../utils/facultyMatch';
 import {
   acceptedIssueMessage, blockingIssueMessage, IMPORT_BLOCKING_ACTION, IMPORT_WARNING_ACTION, parsedWarningDisplay,
 } from '../utils/scheduleImportMessages';
@@ -65,6 +66,16 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
 
   // Step 1a: upload the scanned PDF; the server reads it with OCR and sends back editable rows
   const uploadPdf = actions.uploadPdf;
+  // A faculty member or Dean importing a file whose name does not show their name is asked first (owner decision, Dec 12, 2026).
+  // It never blocks: an honest scan may be called scan0001.pdf. The printed name is still checked after the PDF is read.
+  const pickPdf = (file: File | undefined) => {
+    if (!file || mode !== 'faculty' || fileNameShowsName(file.name, facultyName)) { uploadPdf(file); return; }
+    setConfirmCfg({
+      title: 'Is this your schedule?',
+      body: <>The file name <b>{file.name}</b> does not show your name ({facultyName}). Import it only if it is your own schedule.</>,
+      confirmLabel: 'Yes, it is mine', cancelLabel: 'Choose another file', run: () => uploadPdf(file),
+    });
+  };
   const loadFile = actions.loadFile;
   const check = actions.check;
   const confirm = actions.confirm;
@@ -131,7 +142,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
               <Alert status="info" borderRadius="md"><AlertIcon />
                 <Text fontSize="sm">Upload the scanned Faculty Individual Load form (PDF, up to 10 MB). It is read automatically, then you correct and check it here. Nothing is saved or changed yet.</Text>
               </Alert>
-              <Input type="file" accept="application/pdf,.pdf" pt={1} isDisabled={reading} onChange={e => { uploadPdf(e.target.files?.[0]); e.target.value = ''; }} aria-label="Schedule PDF" />
+              <Input type="file" accept="application/pdf,.pdf" pt={1} isDisabled={reading} onChange={e => { pickPdf(e.target.files?.[0]); e.target.value = ''; }} aria-label="Schedule PDF" />
               {reading && <HStack><Spinner size="sm" /><Text fontSize="sm" color={muted}>Reading the PDF. This can take up to a minute.</Text></HStack>}
               {uploadError && (
                 <Alert status="error" borderRadius="md" role="alert">

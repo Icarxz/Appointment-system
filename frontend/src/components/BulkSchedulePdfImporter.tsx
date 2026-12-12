@@ -76,7 +76,7 @@ export default function BulkSchedulePdfImporter() {
       return { status: 'error', message: 'The file name does not match this faculty member. Choose the right one, or confirm if the file name has a typo.' };
     }
     if (!i.ownershipConfirmed) {
-      return { status: 'error', message: `Tick the box to confirm this document belongs to ${nameOf(selectedFacultyId)}.` };
+      return { status: 'error', message: `Check the box to confirm this document belongs to ${nameOf(selectedFacultyId)}.` };
     }
     if (i.ocr === 'failed') return { status: 'error', message: 'We could not read this PDF. Retry it or remove it.' };
     if (i.identity === 'mismatch') {
