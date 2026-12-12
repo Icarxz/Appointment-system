@@ -5,11 +5,11 @@ import type { CalendarTerm, Period, PeriodKind } from '../utils/periods.ts';
 import { manilaToday } from '../utils/weekUtils.ts';
 
 // The period control shared by every History list: pick All dates, a week, a month, a year,
-// a semester or a custom range, and step back and forth. It only produces { from, to };
+// a semester, an academic year or a custom range, and step back and forth. It only produces { from, to };
 // each list sends those to the server. dateBasis says which date of a record is filtered.
 // Start a period with newPeriod() (utils/periods.ts); load the semesters with useTermCalendar().
 
-const UNIT: Record<PeriodKind, string> = { all: '', week: 'week', month: 'month', year: 'year', semester: 'semester', custom: '' };
+const UNIT: Record<PeriodKind, string> = { all: '', week: 'week', month: 'month', year: 'year', semester: 'semester', academicYear: 'academic year', custom: '' };
 
 export default function HistoryToolbar({ period, onChange, calendar, calendarFailed = false, dateBasis }: {
   period: Period;
@@ -73,6 +73,7 @@ export default function HistoryToolbar({ period, onChange, calendar, calendarFai
       <Text fontSize="xs" color={muted} mt={2}>
         {dateBasis}
         {period.kind === 'semester' && calendarFailed && ' The semester list could not be loaded; pick Custom to set the dates yourself.'}
+        {period.kind === 'academicYear' && calendarFailed && ' The term dates could not be loaded, so this shows August 1 to July 31.'}
       </Text>
     </Box>
   );

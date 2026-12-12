@@ -60,7 +60,7 @@ export default function ConsultationFormsDialog({ isOpen, onClose, facultyName, 
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={onClose} size="xl" scrollBehavior="inside">
+      <Modal isOpen={isOpen} onClose={onClose} size="2xl" scrollBehavior="inside">
         <ModalOverlay />
         <ModalContent>
           <ModalHeader>Print consultation forms</ModalHeader>
