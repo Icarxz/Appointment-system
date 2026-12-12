@@ -14,6 +14,7 @@ const { statusTimeline } = require('../utils/statusTimeline');
 const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForSelf, historyForStaff } = require('../utils/personalHistory');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
+const { parseDateRange } = require('../utils/dateRange');
 const { ACTIVITY_GROUPS, presentEvent } = require('../utils/eventGroups');
 const { activityPipeline, activityRow } = require('../utils/activityFeed');
 const { formatManilaDateTime, manilaNow } = require('../utils/manilaTime');
@@ -33,23 +34,6 @@ function parsePagination(query, defaultLimit, maxLimit) {
     return { error: `Page must be positive and limit must be between 1 and ${maxLimit}.` };
   }
   return { page, limit, skip: (page - 1) * limit };
-}
-
-function parseDateRange(query) {
-  const from = query.from === undefined ? '' : String(query.from).trim();
-  const to = query.to === undefined ? '' : String(query.to).trim();
-  if ((from && !isValidDateString(from)) || (to && !isValidDateString(to))) {
-    return { error: 'Use valid from and to dates in YYYY-MM-DD format.' };
-  }
-  if (from && to && from > to) return { error: 'The from date must not be after the to date.' };
-  return {
-    from,
-    to,
-    manilaRange: {
-      ...(from ? { $gte: new Date(`${from}T00:00:00.000+08:00`) } : {}),
-      ...(to ? { $lte: new Date(`${to}T23:59:59.999+08:00`) } : {}),
-    },
-  };
 }
 
 function consultationFilters(query) {

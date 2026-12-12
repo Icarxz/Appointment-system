@@ -11,8 +11,9 @@ import { friendlyError, responseError } from '../utils/friendlyError';
 // solid = the dark buttons used in the page header bar.
 // beforePrint: optional, e.g. load every page of a long list into the print layout first.
 // Return false to cancel printing (show your own message).
+// csvPath null: the report is still loading (or failed), so there is nothing to download or print yet.
 export default function ExportBar({ csvPath, fileBase, solid = false, beforePrint }: {
-  csvPath: string; fileBase: string; solid?: boolean; beforePrint?: () => Promise<boolean>;
+  csvPath: string | null; fileBase: string; solid?: boolean; beforePrint?: () => Promise<boolean>;
 }) {
   const toast = useToast();
   const printReport = usePrintReport();
@@ -51,8 +52,8 @@ export default function ExportBar({ csvPath, fileBase, solid = false, beforePrin
 
   return (
     <HStack spacing={2} className="no-print">
-      <Button {...look} leftIcon={solid ? <DownloadIcon /> : undefined} onClick={download} isLoading={busy}>Download CSV</Button>
-      <Button {...look} leftIcon={solid ? <PrintIcon /> : undefined} onClick={print} isLoading={preparing}>Print / Save as PDF</Button>
+      <Button {...look} leftIcon={solid ? <DownloadIcon /> : undefined} onClick={download} isLoading={busy} isDisabled={!csvPath}>Download CSV</Button>
+      <Button {...look} leftIcon={solid ? <PrintIcon /> : undefined} onClick={print} isLoading={preparing} isDisabled={!csvPath}>Print / Save as PDF</Button>
     </HStack>
   );
 }

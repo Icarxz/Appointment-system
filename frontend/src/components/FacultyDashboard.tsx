@@ -183,9 +183,10 @@ function getEventPos(event: ScheduleEvent): { top: number; height: number } {
 // exactly 4 hours a week, like full-time faculty (Doc 3 Q1, utils/consultationHoursRule.js on the server).
 const EmbeddedFrame = ({ children }: { children?: React.ReactNode } & Record<string, unknown>) => <>{children}</>;
 
-interface FacultyDashboardProps { embeddedPage?: Page; role?: 'FACULTY' | 'DEAN'; canImportSchedule?: boolean }
+// onReportShown: the Dean's portal has its own Welcome bar, so it is told which analytics CSV goes with the screen.
+interface FacultyDashboardProps { embeddedPage?: Page; role?: 'FACULTY' | 'DEAN'; canImportSchedule?: boolean; onReportShown?: (csvPath: string | null) => void }
 
-export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canImportSchedule = true }: FacultyDashboardProps = {}) {
+export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canImportSchedule = true, onReportShown }: FacultyDashboardProps = {}) {
   const { actions: importActions } = useImportSession();
   const isDean = role === 'DEAN';
   const embedded = embeddedPage !== undefined;
@@ -198,6 +199,7 @@ export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canIm
   const credentialReviewRequired = !embedded && localStorage.getItem('credentialConfirmationRequired') === 'true';
 
   // ── UI State ─────────────────────────────────────────────────────────────────
+  const [reportCsv, setReportCsv] = useState<string | null>(null); // the CSV of the analytics period on the screen
   const facultyPages = ["status", "schedule", "requests", "log", "analytics", "profile", "hours", "history"] as const;
   const [activePage, setActivePage] = usePersistentPage<Page>(
     'faculty-dashboard-page', facultyPages, credentialReviewRequired ? 'profile' : 'schedule',
@@ -942,7 +944,7 @@ const saveConsultLogChanges = async (apt: any) => {
         key: page, ...item, active: activePage === page, onClick: () => { if (!leaveEditorOk()) return; setActivePage(page); if (page === 'schedule') fetchData(); }, // reload so edits and imports show on the Master Schedule
       }))}
     >
-        {!embedded && <WelcomeHeader name={userName || ''} actions={activePage === 'analytics' ? <ExportBar solid csvPath="/api/analytics/me.csv" fileBase="my-analytics" /> : undefined} />}
+        {!embedded && <WelcomeHeader name={userName || ''} actions={activePage === 'analytics' ? <ExportBar solid csvPath={reportCsv} fileBase="my-analytics" /> : undefined} />}
         {!embedded && <BroadcastBanner userRole="FACULTY" />}
 
         {/* ───────────────────────────────────────────────────────────────
@@ -1427,7 +1429,7 @@ const saveConsultLogChanges = async (apt: any) => {
 
         {activePage === "analytics" && (
           <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>
-            <FacultyAnalytics />
+            <FacultyAnalytics onShown={onReportShown || setReportCsv} />
           </Box>
         )}
 

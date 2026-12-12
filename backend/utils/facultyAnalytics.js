@@ -4,10 +4,11 @@
 // "use" is not reported (faculty are not required to use all their hours).
 const {
   outcomeCounts, buildHeatmap, buildAppealRows, buildAppealSummary, purposeRows, monthlySeries,
-  weeklySeries, weeklyCreatedSeries, STUDENT_APPEAL_REASONS, parseCohort, windowCounts, actorList,
+  periodCharts, appointmentsIn, STUDENT_APPEAL_REASONS, parseCohort, windowCounts, actorList,
   isCounted, isMissed, isMissedStudent, isMissedFaculty, isCancelledStudent, isCancelledFaculty, studentKey, studentName,
 } = require('./reportMetrics');
 const { collapsePurposes } = require('./analyticsHelpers');
+const { ALL_DATES } = require('./reportPeriod');
 
 const countBy = (items, keyFn) => {
   const m = new Map();
@@ -15,7 +16,9 @@ const countBy = (items, keyFn) => {
   return m;
 };
 
-function buildFacultyAnalytics({ appointments, official = [], added = [], todayIso }) {
+// period: { from, to }, by consultation date; none = all dates.
+function buildFacultyAnalytics({ appointments: all, official = [], added = [], todayIso, period = ALL_DATES }) {
+  const appointments = appointmentsIn(all, period);
   const c = outcomeCounts(appointments);
   // Share of reviewed requests that were approved: approved-or-later vs declined.
   // (Cancelled-by-student is left out: it may have been cancelled before any decision.)
@@ -50,12 +53,14 @@ function buildFacultyAnalytics({ appointments, official = [], added = [], todayI
     cohortMap.set(k, row);
   });
 
+  const { weekly, weeklyCreated, chartUnit } = periodCharts(all, period, todayIso);
   return {
+    period,
     kpis: {
-      requests: windowCounts(appointments, todayIso, isCounted),
-      completed: windowCounts(appointments, todayIso, (a) => a.status === 'COMPLETED'),
-      missed: { ...windowCounts(appointments, todayIso, (a) => isMissed(a.status)), student: c.missedStudent, faculty: c.missedFaculty },
-      approved: { ...windowCounts(appointments, todayIso, (a) => isApproved(a.status)), declined: c.declined, expired: c.expired },
+      requests: windowCounts(appointments, todayIso, isCounted, period),
+      completed: windowCounts(appointments, todayIso, (a) => a.status === 'COMPLETED', period),
+      missed: { ...windowCounts(appointments, todayIso, (a) => isMissed(a.status), period), student: c.missedStudent, faculty: c.missedFaculty },
+      approved: { ...windowCounts(appointments, todayIso, (a) => isApproved(a.status), period), declined: c.declined, expired: c.expired },
       cancelled: { student: c.cancelledStudent, faculty: c.cancelledFaculty },
       completionRate: c.completionRate,
       missedRate: c.missedRate,
@@ -83,8 +88,9 @@ function buildFacultyAnalytics({ appointments, official = [], added = [], todayI
       missedRate: c.missedRate,
       approvalRate,
     },
-    weekly: weeklySeries(appointments, todayIso),
-    weeklyCreated: weeklyCreatedSeries(appointments, todayIso),
+    chartUnit,
+    weekly,
+    weeklyCreated,
     monthly: monthlySeries(appointments, todayIso),
     heatmap: buildHeatmap(appointments, [...official, ...added]),
     appeals: {

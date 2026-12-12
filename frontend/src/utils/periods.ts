@@ -127,6 +127,14 @@ export function periodRange(period: Period, calendar: CalendarTerm[]): PeriodRan
   return { from: term.startDate, to: term.endDate, label: `${term.name} ${term.academicYear}` };
 }
 
+// Whether this is the period "now" (the one the This week / This semester link goes to). On a day between
+// two semesters that is the last semester, although today is not in it.
+export function isCurrentPeriod(period: Period, calendar: CalendarTerm[], today: string): boolean {
+  const shown = periodRange(period, calendar);
+  const current = periodRange({ ...period, anchor: today }, calendar);
+  return shown.from === current.from && shown.to === current.to;
+}
+
 export function canShift(period: Period, delta: number, calendar: CalendarTerm[]): boolean {
   if (period.kind === 'all' || period.kind === 'custom') return false;
   if (period.kind !== 'semester') return true;

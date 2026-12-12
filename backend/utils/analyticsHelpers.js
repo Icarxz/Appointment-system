@@ -100,6 +100,6 @@ function countForRole(roleRows, role) {
 
 
 module.exports = {
-  shiftIso, summarizeStatuses, collapsePurposes, weekRange, bucketWeekly,
+  shiftIso, mondayOf, summarizeStatuses, collapsePurposes, weekRange, bucketWeekly,
   sortYearRows, toLabelValues, countForRole,
 };
