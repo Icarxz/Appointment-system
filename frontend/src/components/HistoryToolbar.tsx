@@ -1,10 +1,10 @@
 import { Box, Button, ButtonGroup, Flex, FormControl, FormLabel, IconButton, Input, Text, useColorModeValue } from '@chakra-ui/react';
 import { ChevronLeftIcon, ChevronRightIcon } from '@chakra-ui/icons';
-import { PERIOD_KINDS, canShift, periodRange, shiftPeriod } from '../utils/periods.ts';
+import { PERIOD_KINDS, canShift, isCurrentPeriod, periodRange, shiftPeriod } from '../utils/periods.ts';
 import type { CalendarTerm, Period, PeriodKind } from '../utils/periods.ts';
 import { manilaToday } from '../utils/weekUtils.ts';
 
-// The period control shared by every History list: pick All dates, a week, a month, a year,
+// The period control shared by every History list and the Analytics reports: pick All dates, a week, a month, a year,
 // a semester, an academic year or a custom range, and step back and forth. It only produces { from, to };
 // each list sends those to the server. dateBasis says which date of a record is filtered.
 // Start a period with newPeriod() (utils/periods.ts); load the semesters with useTermCalendar().
@@ -22,7 +22,7 @@ export default function HistoryToolbar({ period, onChange, calendar, calendarFai
   const range = periodRange(period, calendar);
   const unit = UNIT[period.kind];
   const today = manilaToday();
-  const showsToday = !range.from || (range.from <= today && today <= range.to);
+  const showsToday = !range.from || isCurrentPeriod(period, calendar, today);
 
   const pick = (kind: PeriodKind) => {
     if (kind === period.kind) return;

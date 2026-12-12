@@ -52,6 +52,7 @@ export default function DeanDashboard() {
   const credentialReviewRequired = localStorage.getItem('credentialConfirmationRequired') === 'true';
 
   // Unified Page State
+  const [reportCsv, setReportCsv] = useState<string | null>(null); // the CSV of the analytics period on the screen
   const deanPages = ['roster', 'reports', 'records', 'requests', 'settings', 'analytics', 'profile', 'schedule', 'log', 'hours', 'status', 'history'] as const;
   const [activePage, setActivePage] = usePersistentPage<DeanPage>(
     'dean-dashboard-page', deanPages, credentialReviewRequired ? 'profile' : 'reports',
@@ -184,9 +185,9 @@ export default function DeanDashboard() {
         { key: 'profile', section: 'Account', icon: 'user', label: 'My Profile', active: activePage === 'profile', onClick: () => setActivePage('profile') },
       ]}
     >
-      <WelcomeHeader name={userName || ''} actions={activePage === 'reports' ? <ExportBar solid csvPath="/api/analytics/report.csv" fileBase="ccis-sync-report" /> : activePage === 'analytics' && accepts ? <ExportBar solid csvPath="/api/analytics/me.csv" fileBase="my-analytics" /> : undefined} />
+      <WelcomeHeader name={userName || ''} actions={activePage === 'reports' ? <ExportBar solid csvPath={reportCsv} fileBase="ccis-sync-report" /> : activePage === 'analytics' && accepts ? <ExportBar solid csvPath={reportCsv} fileBase="my-analytics" /> : undefined} />
       {CONSULTATION_PAGES.includes(activePage) && accepts ? (
-        <FacultyDashboard key={activePage} embeddedPage={activePage as any} role="DEAN" />
+        <FacultyDashboard key={activePage} embeddedPage={activePage as any} role="DEAN" onReportShown={setReportCsv} />
       ) : (
       <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>
         {activePage !== 'reports' && <PageTitle>{PAGE_TITLES[activePage]}</PageTitle>}
@@ -206,12 +207,8 @@ export default function DeanDashboard() {
 
         {activePage === 'reports' && (
           <Box id="print-area">
-            <Box sx={{ display: 'none', '@media print': { display: 'block' } }} mb={4}>
-              <Heading size="md" color={C.text}>Reports & Analytics</Heading>
-              <Text fontSize="sm" color={C.textMid}>Generated {formatDateTime(new Date())}</Text>
-            </Box>
-
-            <AnalyticsReport />
+            {/* The report prints its own title, date and period. */}
+            <AnalyticsReport onShown={setReportCsv} />
           </Box>
         )}
 

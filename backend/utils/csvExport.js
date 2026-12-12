@@ -6,6 +6,8 @@
 // Trade-off: Excel shows that apostrophe when it opens a CSV, so a name like "-Ana" appears as "'-Ana".
 // The reports hold counts and labels, not student names, so this is rare in practice.
 
+const { ALL_DATES, isAllDates, periodText } = require('./reportPeriod');
+
 const FORMULA_START = /^[=+\-@\t\r]/;
 
 function csvCell(value) {
@@ -34,10 +36,14 @@ function buildCsv(sections) {
 const pct = (n) => (n === null || n === undefined ? '' : `${n}%`);
 const cohortLabel = (c) => [c.program, c.year ? `Year ${c.year}` : '', c.section].filter(Boolean).join(' ');
 
-function commonSections({ purposes, cohorts, appeals }) {
+// The first lines of a report file say which period it covers.
+const periodRow = (report) => ['Period (by consultation date)', periodText(report.period || ALL_DATES)];
+const recentRows = ({ last4, prev4 }) => (last4 === null ? [] : [['Requests (last 4 weeks)', last4], ['Requests (the 4 weeks before)', prev4]]);
+
+function commonSections({ purposes, cohorts, appeals, cohortTitle = 'Students by program, year level and section' }) {
   return [
     { title: 'Why students come', header: ['Purpose', 'Requests', 'Percent'], rows: (purposes?.items || []).map((p) => [p.label, p.count, `${p.percent}%`]) },
-    { title: 'Students by program, year level and section', header: ['Program / year / section', 'Students'], rows: (cohorts || []).map((c) => [cohortLabel(c), c.count]) },
+    { title: cohortTitle, header: ['Program / year / section', 'Students'], rows: (cohorts || []).map((c) => [cohortLabel(c), c.count]) },
     { title: 'Reasons students gave (record only)', header: ['Program / year / section', 'Reason', 'Count'], rows: (appeals?.rows || []).map((r) => [cohortLabel(r), r.reason, r.count]) },
   ];
 }
@@ -45,9 +51,9 @@ function commonSections({ purposes, cohorts, appeals }) {
 function sharedReportCsv(report, { generatedAt, role }) {
   const k = report.kpis, o = report.outcomes;
   const sections = [
-    { title: 'CCIS Sync: Reports & Analytics', rows: [['Generated', generatedAt], ['Prepared for', role]] },
+    { title: 'CCIS Sync: Reports & Analytics', rows: [['Generated', generatedAt], ['Prepared for', role], periodRow(report)] },
     { title: 'Summary', header: ['Measure', 'Value'], rows: [
-      ['Requests (total)', k.requests.total], ['Requests (last 4 weeks)', k.requests.last4], ['Requests (the 4 weeks before)', k.requests.prev4],
+      ['Requests (total)', k.requests.total], ...recentRows(k.requests),
       ['Completed', k.completed.total], ['Missed by students', k.missed.student], ['Missed by faculty', k.missed.faculty],
       ['Cancelled by students', o.cancelledStudent], ['Cancelled by faculty', o.cancelledFaculty],
       ['Rejected by faculty', o.declined], ['Expired (not answered in time)', o.expired],
@@ -55,7 +61,8 @@ function sharedReportCsv(report, { generatedAt, role }) {
       ['Completion rate', pct(k.completionRate)], ['Missed rate', pct(k.missedRate)], ['Active faculty', k.activeFaculty],
     ] },
     { title: 'Faculty load', header: ['Faculty', 'Requests', 'Completed'], rows: (report.facultyLoad || []).map((f) => [f.name, f.requests, f.completed]) },
-    ...commonSections({ purposes: report.purposes, cohorts: report.cohortStudents, appeals: report.appeals }),
+    ...commonSections({ purposes: report.purposes, cohorts: report.cohortStudents, appeals: report.appeals,
+      ...(isAllDates(report.period || ALL_DATES) ? {} : { cohortTitle: 'Registered students today by program, year level and section (not limited to the period)' }) }),
     { title: 'Reasons summary', rows: [['Reason rate', pct(report.appeals?.summary?.appealRate)], ['Student reasons', report.appeals?.summary?.total], ['Faculty reasons', report.appeals?.summary?.faculty?.made]] },
   ];
   if (report.accountHealth) {
@@ -67,9 +74,9 @@ function sharedReportCsv(report, { generatedAt, role }) {
 function facultyReportCsv(report, { generatedAt, name }) {
   const k = report.kpis, o = report.outcomes;
   return buildCsv([
-    { title: 'CCIS Sync: My Analytics', rows: [['Generated', generatedAt], ['Faculty', name]] },
+    { title: 'CCIS Sync: My Analytics', rows: [['Generated', generatedAt], ['Faculty', name], periodRow(report)] },
     { title: 'Summary', header: ['Measure', 'Value'], rows: [
-      ['Requests (total)', k.requests.total], ['Requests (last 4 weeks)', k.requests.last4], ['Requests (the 4 weeks before)', k.requests.prev4],
+      ['Requests (total)', k.requests.total], ...recentRows(k.requests),
       ['Completed', k.completed.total], ['Approved', k.approved.total], ['Rejected', o.declined], ['Expired (not answered in time)', o.expired],
       ['Missed by students', o.studentNoShows], ['Missed by me', o.missedByFaculty],
       ['Cancelled by students', o.cancelledByStudent], ['Cancelled by me', o.cancelledByFaculty],

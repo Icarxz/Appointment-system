@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { cohortConfig, FACULTY_POSITIONS } from '../data/cohortConfig';
 import { PROGRAM_OPTIONS, facultyProgram, programOfPosition } from '../utils/programs';
 import { GENDER_OPTIONS, matchesGender, parseCohort, GenderBadge, PersonCell, FilterField, FilterPanel } from './PeopleUi';
-import { formatDate, formatDateTime } from './dateUtils';
+import { formatDate } from './dateUtils';
 import { 
   Alert, AlertIcon, Box, Heading, Text, Button as ChakraButton, VStack, Input, FormControl, FormLabel,
   useToast, Select, HStack, Flex, SimpleGrid, useColorModeValue, Table, Thead, Tbody, Tr, Th, Td, Badge,
@@ -64,6 +64,7 @@ export default function AdminDashboard() {
   const { actions: importActions } = useImportSession();
   const userName = localStorage.getItem('userName');
 
+  const [reportCsv, setReportCsv] = useState<string | null>(null); // the CSV of the analytics period on the screen
   const adminPages = ['appointments', 'home', 'provision', 'users', 'analytics', 'records', 'profile', 'history'] as const;
   const [activePage, setActivePage] = usePersistentPage('admin-dashboard-page', adminPages, 'appointments');
   const [facultyList, setFacultyList] = useState<any[]>([]);
@@ -590,7 +591,7 @@ export default function AdminDashboard() {
         { key: 'profile', section: 'Account', icon: 'user', label: 'My Profile', active: activePage === 'profile', onClick: () => leaveEditorOk() && setActivePage('profile') },
       ]}
     >
-      <WelcomeHeader name={userName || ''} actions={activePage === 'analytics' ? <ExportBar solid csvPath="/api/analytics/report.csv" fileBase="ccis-sync-report" /> : undefined} />
+      <WelcomeHeader name={userName || ''} actions={activePage === 'analytics' ? <ExportBar solid csvPath={reportCsv} fileBase="ccis-sync-report" /> : undefined} />
       <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>
         {/* The analytics page has no title (the menu already says where you are), like the faculty analytics. */}
         {activePage !== 'analytics' && <PageTitle>
@@ -1079,12 +1080,8 @@ export default function AdminDashboard() {
 
         {activePage === 'analytics' && (
           <Box id="print-area">
-            <Box sx={{ display: 'none', '@media print': { display: 'block' } }} mb={4}>
-              <Heading size="md" color={textColor}>Reports & Analytics</Heading>
-              <Text fontSize="sm" color={mutedText}>Generated {formatDateTime(new Date())}</Text>
-            </Box>
-
-            <AnalyticsReport />
+            {/* The report prints its own title, date and period. */}
+            <AnalyticsReport onShown={setReportCsv} />
           </Box>
         )}
 
