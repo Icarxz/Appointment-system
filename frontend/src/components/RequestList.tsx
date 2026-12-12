@@ -15,6 +15,7 @@ import {
   professorKey, sortPendingFirst, studentKey,
 } from '../utils/requestList';
 import type { Filters, ListItem, NextAction } from '../utils/requestList';
+import { groupMates } from '../utils/groupMates';
 import { TERMS } from '../utils/terms';
 
 // The request list of the student ("My Requests") and of the faculty member ("Appointment Requests"): filters (person,
@@ -102,6 +103,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
     if (actions.includes('CAN_REPORT_FACULTY_MISSED') && onReportFacultyMissed) menuItems.push({ key: 'facultymissed', label: 'Report Missed by Faculty', run: () => onReportFacultyMissed(apt) });
     if (actions.includes('CAN_MARK_NO_SHOW') && onNoShow) menuItems.push({ key: 'noshow', label: 'Mark Missed by Student', run: () => onNoShow(apt) });
     const bar = answerBar ? answerBar(apt) : null;
+    const mates = role === 'FACULTY' ? groupMates(apt, requests) : []; // students are never shown each other's names
     return (
       <Box key={apt._id} bg={C.surface} borderWidth="1px" borderColor={C.border} borderRadius="lg" px={4} py={3}>
         <Grid
@@ -128,6 +130,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
               <>
                 <Text fontSize="sm" color={C.text} overflowWrap="anywhere">{apt.studentName}</Text>
                 {apt.studentSection && <Text fontSize="xs" color={C.textMid}>{apt.studentSection}</Text>}
+                {mates.length > 0 && <Text fontSize="xs" color={C.textMid} overflowWrap="anywhere">In a group with {mates.join(', ')}</Text>}
               </>
             ))}
           {field(purposeLabel, <Text fontSize="sm" color={C.text} noOfLines={2} title={apt.reason}>{apt.reason}{apt.groupId && <Text as="span" ml={2} fontSize="xs" color={C.textMid}>(Group session)</Text>}</Text>, true)}
