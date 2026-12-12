@@ -348,7 +348,8 @@ export default function AdminDashboard() {
       setBulkNeedsValidation(false);
       fetchAllData();
     } catch (error: any) {
-      toast({ title: 'Import failed', description: friendlyError(error, 'Could not import the spreadsheet. Please try again.'), status: 'error' });
+      // 500 here can say that an account was already created, so its text is shown.
+      toast({ title: 'Import failed', description: friendlyError(error, 'Could not import the spreadsheet. Please try again.', [500]), status: 'error' });
     }
     setBulkBusy(false);
   };
@@ -421,8 +422,10 @@ export default function AdminDashboard() {
         setName(''); setEmail(''); setProgramPosition(''); setNewProgram('');
         setSchoolId(''); setFacultyId(''); setStudentProgram(''); setStudentYear(''); setStudentSection(''); setGender('');
         fetchAllData();
-      } else { toast({ title: data.error, status: 'error' }); }
-    } catch (error) { }
+      } else { throw responseError(response, data.error); }
+    } catch (error) {
+      toast({ title: 'Account not created', description: friendlyError(error, 'Could not create the account. Please try again.'), status: 'error' });
+    }
     setLoading(false);
   };
 

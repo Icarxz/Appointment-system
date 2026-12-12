@@ -34,6 +34,7 @@ const { isValidDateString } = require('../utils/termCalendar');
 const { semesterInfo, isSemesterKey, semesterLabel } = require('../utils/semesters');
 const { isConsultationDay, parseDay } = require('../utils/daySettings');
 const { requireAuth } = require('../middleware/auth');
+const { UserError, sendError } = require('../utils/errorReply');
 
 // Generic shape check for admin-provisioned accounts (any domain, but still a single "@").
 const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -180,8 +181,9 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
     }
 
     // Who may change this appointment, and to what
-    if ((req.user.role === 'FACULTY' || req.user.role === 'DEAN') && String(targetApt.facultyId) !== String(req.user.userId)) {
-      return res.status(403).json({ error: 'Forbidden' }); // a Dean answers only requests made to him
+    // Only the faculty member (or Dean) the request was made to answers it. The Admin does not (owner decision, Dec 11, 2026).
+    if (req.user.role !== 'STUDENT' && String(targetApt.facultyId) !== String(req.user.userId)) {
+      return res.status(403).json({ error: 'Only the faculty member who received this request can answer it.' });
     }
     if (req.user.role === 'STUDENT') {
       const me = await User.findById(req.user.userId).select('name');
@@ -789,24 +791,24 @@ router.get('/bulk/template/:kind.csv', requireAuth(['ADMIN']), (req, res) => {
 
 function workbookRows(buffer, originalName) {
   return (async () => {
-    if (!buffer || buffer.length === 0) throw new Error('The selected file is empty.');
+    if (!buffer || buffer.length === 0) throw new UserError('The selected file is empty.');
     const workbook = new ExcelJS.Workbook();
     const lowerName = String(originalName || '').toLowerCase();
-    if (lowerName.endsWith('.xlsx')) {
-      await workbook.xlsx.load(buffer);
-    } else if (lowerName.endsWith('.csv')) {
-      await workbook.csv.read(Readable.from(buffer));
-    } else {
-      throw new Error('Only .xlsx and .csv files are accepted.');
+    if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.csv')) throw new UserError('Only .xlsx and .csv files are accepted.');
+    try {
+      if (lowerName.endsWith('.xlsx')) await workbook.xlsx.load(buffer);
+      else await workbook.csv.read(Readable.from(buffer));
+    } catch {
+      throw new UserError('This file could not be opened. Save it again as .xlsx or .csv, then upload it.');
     }
     const sheet = workbook.worksheets[0];
-    if (!sheet) throw new Error('The spreadsheet is empty.');
-    if (sheet.rowCount < 2) throw new Error('The spreadsheet is empty.');
+    if (!sheet) throw new UserError('The spreadsheet is empty.');
+    if (sheet.rowCount < 2) throw new UserError('The spreadsheet is empty.');
 
     const headerRow = sheet.getRow(1);
     const headers = {};
     headerRow.eachCell((cell, colNumber) => {
-      if (cell.type === 6 || cell.formula) throw new Error('Spreadsheet headers cannot contain formulas.');
+      if (cell.type === 6 || cell.formula) throw new UserError('Spreadsheet headers cannot contain formulas.');
       const canonical = importFieldForHeader(cell.value);
       if (canonical) headers[canonical] = colNumber;
     });
@@ -839,8 +841,8 @@ function workbookRows(buffer, originalName) {
         rows.push(candidate);
       }
     });
-    if (rows.length > MAX_ROWS) throw new Error(`The spreadsheet exceeds the ${MAX_ROWS}-row limit.`);
-    if (!rows.length) throw new Error('The spreadsheet contains no account rows.');
+    if (rows.length > MAX_ROWS) throw new UserError(`The spreadsheet exceeds the ${MAX_ROWS}-row limit.`);
+    if (!rows.length) throw new UserError('The spreadsheet contains no account rows.');
     return rows;
   })();
 }
@@ -866,7 +868,7 @@ async function handleBulkPreview(req, res) {
       })),
     });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not read the spreadsheet.' });
+    sendError(res, error, 'Could not read the spreadsheet.');
   }
 }
 
@@ -876,16 +878,16 @@ function bulkRowsFromBody(body) {
     try {
       parsedRows = JSON.parse(parsedRows);
     } catch {
-      throw new Error('Edited rows could not be read. Please review the preview and try again.');
+      throw new UserError('Edited rows could not be read. Please review the preview and try again.');
     }
   }
   if (!Array.isArray(parsedRows) || parsedRows.length === 0 || parsedRows.length > MAX_ROWS) {
-    throw new Error(`Send between 1 and ${MAX_ROWS} account rows.`);
+    throw new UserError(`Send between 1 and ${MAX_ROWS} account rows.`);
   }
   const fields = ['name', 'email', 'schoolId', 'employeeId', 'program', 'year', 'section', 'gender', 'position', 'role', 'employmentType'];
   return parsedRows.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      throw new Error('Each edited row must be an account record.');
+      throw new UserError('Each edited row must be an account record.');
     }
     const source = item.submitted && typeof item.submitted === 'object' && !Array.isArray(item.submitted)
       ? item.submitted
@@ -924,7 +926,7 @@ async function handleBulkRevalidate(req, res) {
       })),
     });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not check the edited rows.' });
+    sendError(res, error, 'Could not check the edited rows.');
   }
 }
 
@@ -983,7 +985,7 @@ async function handleBulkConfirm(req, res) {
       rejectedRows: rejected,
     });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not import the spreadsheet.' });
+    sendError(res, error, 'Could not import the spreadsheet.');
   }
 }
 
@@ -1128,7 +1130,7 @@ router.post('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) =
     });
     res.json(addedHour);
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not add the hours.' });
+    sendError(res, error, 'Could not add the hours.');
   }
 });
 
@@ -1170,7 +1172,7 @@ router.delete('/added-hours/:id', requireAuth(['FACULTY', 'DEAN']), async (req, 
     });
     res.json({ message: 'Added hours removed.' });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not remove the hours.' });
+    sendError(res, error, 'Could not remove the hours.');
   }
 });
 
@@ -1378,7 +1380,7 @@ router.patch('/users/:id/verify', requireAuth(STAFF), async (req, res) => {
       user
     });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Verification failed.' });
+    sendError(res, error, 'Could not approve the account.');
   }
 });
 
@@ -1408,7 +1410,7 @@ router.patch('/users/:id/id', requireAuth(['ADMIN']), async (req, res) => {
       user: { _id: user._id, schoolId: user.schoolId, facultyId: user.facultyId, noIdYet: user.noIdYet }
     });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not save the ID.' });
+    sendError(res, error, 'Could not save the ID.');
   }
 });
 
@@ -1435,7 +1437,7 @@ router.patch('/users/:id/email', requireAuth(['ADMIN']), async (req, res) => {
     await user.save();
     res.json({ message: `${user.name} can now log in with ${newEmail}.`, user: { _id: user._id, email: user.email } });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not change the email.' });
+    sendError(res, error, 'Could not change the email.');
   }
 });
 
@@ -1482,7 +1484,7 @@ router.patch('/users/:id/status', requireAuth(['ADMIN']), async (req, res) => {
     });
     res.json({ message: `${user.name}'s account is enabled again.`, user: { _id: user._id, accountStatus: 'ACTIVE' } });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not update the account.' });
+    sendError(res, error, 'Could not update the account.');
   }
 });
 
@@ -1604,7 +1606,7 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
     });
   } catch (error) {
     if (error.code === 11000) return res.status(400).json({ error: 'Another account already uses this ID.' });
-    res.status(400).json({ error: error.message || 'Could not save the changes.' });
+    sendError(res, error, 'Could not save the changes.');
   }
 });
 
@@ -1621,7 +1623,7 @@ router.patch('/users/:id/name', requireAuth(['ADMIN']), async (req, res) => {
     await user.save();
     res.json({ message: `Name updated to ${name}.`, user: { _id: user._id, name: user.name } });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not change the name.' });
+    sendError(res, error, 'Could not change the name.');
   }
 });
 
@@ -1922,7 +1924,7 @@ router.post('/consultation-hours', requireAuth(['FACULTY', 'DEAN']), async (req,
     });
     res.json({ message: 'Consultation hours saved.', hours: created });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendError(res, error, 'Could not save the consultation hours.');
   }
 });
 
@@ -1974,7 +1976,7 @@ router.post('/notes/:facultyId', requireAuth(['FACULTY', 'DEAN']), ownerOnly(r =
     const note = await CalendarNote.create({ facultyId, date, startTime, endTime, text: String(text).trim() });
     res.json({ message: 'Note added.', note });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendError(res, error, 'Could not save the note.');
   }
 });
 
@@ -1992,7 +1994,7 @@ router.put('/notes/:id', requireAuth(['FACULTY', 'DEAN']), async (req, res) => {
     await note.save();
     res.json({ message: 'Note updated.', note });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendError(res, error, 'Could not save the note.');
   }
 });
 
@@ -2090,7 +2092,7 @@ router.patch('/appointment/:id/complete', requireAuth(['FACULTY', 'DEAN']), asyn
 
     res.json({ message: 'Consultation completed.', appointment: done });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendError(res, error, 'Could not complete the consultation.');
   }
 });
 
@@ -2116,7 +2118,7 @@ router.patch('/appointment/:id/consultation-log', requireAuth(['FACULTY', 'DEAN'
 
     res.json({ message: 'Consultation log updated.', appointment: apt });
   } catch (error) {
-    res.status(400).json({ error: error.message || 'Could not update consultation log.' });
+    sendError(res, error, 'Could not update the consultation log.');
   }
 });
 

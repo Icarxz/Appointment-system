@@ -5,6 +5,7 @@ const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
 const RosterEntry = require('../models/RosterEntry');
 const { requireAuth } = require('../middleware/auth');
+const { sendError } = require('../utils/errorReply');
 const { decideSignIn, parseList, isProfileComplete, requiresCredentialConfirmation, audienceMismatch, loginNeedsAccount } = require('../utils/signInPolicy');
 const { validateId } = require('../utils/idValidator');
 const { normalizePersonName } = require('../utils/personName');
@@ -350,8 +351,7 @@ router.patch('/profile', requireAuth(['STUDENT', 'FACULTY', 'DEAN']), async (req
     });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ error: 'That ID is already registered to another account.' });
-    console.error('Profile update error:', error.message);
-    res.status(400).json({ error: error.message || 'Could not save your profile.' });
+    sendError(res, error, 'Could not save your profile.');
   }
 });
 
@@ -405,8 +405,7 @@ router.post('/profile/confirm-credentials', requireAuth(['STUDENT', 'FACULTY', '
     });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ error: 'That ID is already registered to another account.' });
-    console.error('Credential confirmation error:', error.message);
-    res.status(400).json({ error: error.message || 'Could not confirm your account details.' });
+    sendError(res, error, 'Could not confirm your account details.');
   }
 });
 

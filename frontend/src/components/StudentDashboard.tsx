@@ -389,10 +389,10 @@ export default function StudentDashboard() {
         fetchData();
       } else {
         const data = await response.json().catch(() => ({}));
-        toast({ title: 'Could not cancel', description: data.error || 'Please try again.', status: 'error' });
+        toast({ title: 'Could not cancel', description: friendlyError(responseError(response, data.error), 'Please try again.'), status: 'error' });
       }
     } catch (error) {
-      toast({ title: 'Could not cancel', description: 'Network error. Please try again.', status: 'error' });
+      toast({ title: 'Could not cancel', description: friendlyError(error, 'Please try again.'), status: 'error' });
     } finally { setCancelBusy(false); }
   };
 
@@ -415,10 +415,10 @@ export default function StudentDashboard() {
         setMissTarget(null);
         fetchData();
       } else {
-        toast({ title: 'Could not report', description: data.error || 'Please try again.', status: 'error' });
+        toast({ title: 'Could not report', description: friendlyError(responseError(response, data.error), 'Please try again.'), status: 'error' });
       }
     } catch (error) {
-      toast({ title: 'Could not report', description: 'Network error. Please try again.', status: 'error' });
+      toast({ title: 'Could not report', description: friendlyError(error, 'Please try again.'), status: 'error' });
     } finally { setMissBusy(false); }
   };
 

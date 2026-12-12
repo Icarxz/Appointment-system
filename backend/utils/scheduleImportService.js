@@ -41,7 +41,10 @@ async function applyImport({ facultyId, classes, consultationHours, baseFingerpr
     const r = await replaceSchedule(store, facultyId, classes.map(toScheduleRecord), consultationHours.map(h => ({ dayOfWeek: Number(h.dayOfWeek), startTime: h.startTime, endTime: h.endTime })));
     return { ok: true, ...r };
   } catch (e) {
-    return { ok: false, code: e.code || 'APPLY_FAILED', message: e.message };
+    console.error('Schedule import could not be applied:', e.cause || e);
+    // The message is shown to the user and kept as the reason in the import history. These two are written in scheduleSwap.js.
+    const written = ['INSERT_FAILED', 'REMOVE_FAILED'].includes(e.code);
+    return { ok: false, code: written ? e.code : 'APPLY_FAILED', message: written ? e.message : 'The new schedule could not be applied. The previous schedule was not changed.' };
   }
 }
 
