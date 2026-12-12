@@ -14,6 +14,8 @@ const { isProgram, programOfPosition, effectiveProgram } = require('../utils/pro
 const { isEmploymentType } = require('../utils/employment');
 const { isValidCohort, cohortLabel } = require('../utils/studentCohort');
 const { appendHistoryEvent } = require('../utils/historyEvents');
+const { trackedValues, profileUpdate } = require('../utils/accountChanges');
+const HistoryEvent = require('../models/HistoryEvent');
 
 const router = express.Router();
 
@@ -25,6 +27,15 @@ const googleLimiter = rateLimit({
 
 const signToken = (user) =>
   jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '8h' });
+
+// A log in or log out must work even when the log cannot be written.
+async function recordSession(user, eventType, details = {}) {
+  try {
+    await appendHistoryEvent({ userId: user._id, eventType, actorId: user._id, actorRole: user.role, details });
+  } catch (error) {
+    console.error(`${eventType} was not recorded:`, error.message);
+  }
+}
 
 // Session payload shared by all dashboard portals.
 const sessionPayload = (user) => ({
@@ -126,11 +137,21 @@ router.post('/google', googleLimiter, async (req, res) => {
       }
     }
 
+    await recordSession(user, 'LOG_IN');
     res.json(sessionPayload(user));
   } catch (error) {
     console.error('Google sign-in error:', error.message);
     res.status(500).json({ error: 'Could not log you in. Please try again.' });
   }
+});
+
+// POST /api/auth/logout: only records the log out; the browser itself forgets the log in. The token's issue time names the
+// log in it ends, so sending it again adds nothing. Closing the browser or an expired log in sends nothing.
+router.post('/logout', requireAuth(['STUDENT', 'FACULTY', 'DEAN', 'ADMIN']), async (req, res) => {
+  const { userId, role, iat } = req.user;
+  const known = await HistoryEvent.exists({ userId, eventType: 'LOG_OUT', 'details.session': iat }).catch(() => null);
+  if (!known) await recordSession({ _id: userId, role }, 'LOG_OUT', { session: iat });
+  res.json({ message: 'Logged out.' });
 });
 
 // GET /api/auth/me — the logged-in person's own profile (never includes the password or tokens).
@@ -243,6 +264,7 @@ router.patch('/profile', requireAuth(['STUDENT', 'FACULTY', 'DEAN']), async (req
     if (!user) return res.status(404).json({ error: 'User not found' });
     const body = req.body || {};
     const previousPosition = user.programPosition || '';
+    const previousValues = trackedValues(user);
     const { name, gender, idValue, avatar, program, employmentType, programPosition, year, section } = body;
     const reviewingCredentials = requiresCredentialConfirmation(user);
     const credentialFields = ['name', 'gender', 'idValue', 'program', 'employmentType', 'programPosition', 'year', 'section'];
@@ -327,10 +349,11 @@ router.patch('/profile', requireAuth(['STUDENT', 'FACULTY', 'DEAN']), async (req
     await user.save({ validateModifiedOnly: true });
     const changedFields = credentialFields.filter(field => body[field] !== undefined && field !== 'programPosition');
     if (avatar !== undefined) changedFields.push('avatar');
-    if (changedFields.length) {
+    const update = profileUpdate(previousValues, user, changedFields);
+    if (update) {
       await appendHistoryEvent({
         userId: user._id, eventType: 'PROFILE_UPDATED', actorId: user._id, actorRole: user.role,
-        details: { fields: changedFields },
+        details: update,
       });
     }
     if (user.role !== 'STUDENT' && previousPosition !== (user.programPosition || '')) {

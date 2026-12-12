@@ -44,12 +44,14 @@ function activityPipeline(filter, pagination) {
 // people: Map of user id (string) -> { name, role }, for every id in event.people.
 // Besides the text, a row says what the Admin can open from it (docs/history-nav-plan.md 3.4):
 // appointmentId -> the appointment details; group SCHEDULE -> the subject's calendar at that moment;
-// detailLines -> the facts of an account event, shown in place; subjects -> each person's own history.
+// detailLines -> the facts of an account or term event, shown in place; subjects -> each person's own history.
 function activityRow(event, people) {
   const actor = event.actorId && typeof event.actorId === 'object' ? event.actorId : null;
   const details = event.details || {};
   const group = eventGroup(event.eventType);
-  const subjects = (event.people || [event.userId]).flatMap((id) => {
+  // A term change is stored under the Admin who made it, but it is about the term calendar, not a person.
+  const isTerm = group === 'TERM';
+  const subjects = (isTerm ? [] : event.people || [event.userId]).flatMap((id) => {
     const person = people.get(String(id));
     return person ? [{ _id: String(id), name: person.name, role: person.role }] : [];
   });
@@ -57,14 +59,14 @@ function activityRow(event, people) {
     time: event.occurredAt,
     actorName: actor ? actor.name : event.actorRole === 'SYSTEM' ? 'System' : 'Unknown',
     actorRole: event.actorRole || 'SYSTEM',
-    subjectName: subjects.length ? subjects.map((subject) => subject.name).join(', ') : 'Unknown',
+    subjectName: isTerm ? 'Term calendar' : subjects.length ? subjects.map((subject) => subject.name).join(', ') : 'Unknown',
     subjects,
     eventType: event.eventType,
     description: describeEvent(event),
     group,
     appointmentId: details.appointmentId ? String(details.appointmentId) : null,
     hasSnapshot: Boolean(event.hasSnapshot),
-    detailLines: group === 'ACCOUNT' ? eventDetailLines(event) : [],
+    detailLines: group === 'ACCOUNT' || isTerm ? eventDetailLines(event) : [],
   };
 }
 

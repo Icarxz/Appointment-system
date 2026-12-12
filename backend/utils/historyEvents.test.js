@@ -7,7 +7,7 @@ test('personal history query scopes can target only the authenticated user', () 
   assert.deepEqual(personalAppointmentFilter('u1'), {
     $or: [{ studentId: 'u1' }, { facultyId: 'u1' }],
   });
-  assert.deepEqual(personalHistoryFilter('u1'), { userId: 'u1' });
+  assert.deepEqual(personalHistoryFilter('u1'), { userId: 'u1', eventType: { $nin: ['LOG_IN', 'LOG_OUT'] } });
 });
 
 test('appointment changes append separate owner records with role and status snapshots', () => {

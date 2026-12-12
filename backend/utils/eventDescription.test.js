@@ -63,3 +63,29 @@ test('describes schedule and notice actions', () => {
   assert.equal(describeEvent({ eventType: 'FACULTY_STATUS_CLEARED' }), 'Faculty status cleared.');
   assert.equal(describeEvent({ eventType: 'UNKNOWN_EVENT', details: { token: 'secret' } }), 'Activity recorded.');
 });
+
+test('account changes show the old and the new value to the Admin', () => {
+  assert.equal(describeEvent({ eventType: 'EMAIL_CHANGED', details: { changes: [{ field: 'email', from: 'a@test.invalid', to: 'b@test.invalid' }] } }), 'Email changed.');
+  assert.deepEqual(eventDetailLines({ eventType: 'EMAIL_CHANGED', details: { changes: [{ field: 'email', from: 'a@test.invalid', to: 'b@test.invalid' }] } }),
+    ['Email: a@test.invalid to b@test.invalid']);
+  assert.deepEqual(eventDetailLines({
+    eventType: 'PROFILE_UPDATED',
+    details: {
+      fields: ['name', 'idValue', 'gender'],
+      changes: [{ field: 'name', from: 'Ana Cruz', to: 'Ana Reyes' }, { field: 'schoolId', from: '', to: '2022-S00002' }],
+    },
+  }), ['Name: Ana Cruz to Ana Reyes', 'School ID: none to 2022-S00002', 'Also changed: gender']);
+});
+
+test('log in, log out and term events read plainly', () => {
+  assert.equal(describeEvent({ eventType: 'LOG_IN' }), 'Logged in.');
+  assert.equal(describeEvent({ eventType: 'LOG_OUT' }), 'Logged out.');
+  const term = { term: 'Summer', academicYear: '2025-2026', startDate: '2026-05-04', endDate: '2026-07-10' };
+  assert.equal(describeEvent({ eventType: 'TERM_ADDED', details: term }), 'Term added: Summer 2025-2026.');
+  assert.equal(describeEvent({ eventType: 'TERM_UPDATED', details: term }), 'Term changed: Summer 2025-2026.');
+  assert.equal(describeEvent({ eventType: 'TERM_DELETED', details: term }), 'Term deleted: Summer 2025-2026.');
+  assert.deepEqual(eventDetailLines({ eventType: 'TERM_ADDED', details: term }), ['Dates: May 4, 2026 to Jul 10, 2026']);
+  assert.deepEqual(eventDetailLines({ eventType: 'TERM_DELETED', details: term }), ['Dates: May 4, 2026 to Jul 10, 2026']);
+  assert.deepEqual(eventDetailLines({ eventType: 'TERM_UPDATED', details: { ...term, changes: [{ field: 'endDate', from: '2026-07-03', to: '2026-07-10' }] } }),
+    ['End date: Jul 3, 2026 to Jul 10, 2026']);
+});
