@@ -35,6 +35,10 @@ import { PAGE_PAD, useNavPalette } from '../utils/uiTokens';
 import { visibleDays } from '../utils/daySettings';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import ExportBar from './ExportBar';
+import HistoryToolbar from './HistoryToolbar';
+import { useTermCalendar } from '../utils/useTermCalendar.ts';
+import { newPeriod, periodRange } from '../utils/periods.ts';
+import { filterSaved, purposeOptions } from '../utils/savedLog.ts';
 import SearchableSelect from './SearchableSelect';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import ScheduleEditor from './ScheduleEditor';
@@ -354,10 +358,15 @@ const saveConsultLogChanges = async (apt: any) => {
   const [logSection, setLogSection] = useState('');
   const [logSort, setLogSort] = useState<'desc' | 'asc'>('desc'); // order of the day groups
   const [logDay, setLogDay] = useState(''); // one chosen day ("YYYY-MM-DD"): the day requested for pending rows, the day saved for saved rows
-  const logFiltersActive = !!(logSearch || logGender || logProgram || logYear || logSection || logDay || logSort !== 'desc');
-  const logNarrowed = !!(logSearch || logGender || logProgram || logYear || logSection || logDay); // filters that leave rows out (sorting does not)
+  // Saved consultations only: the period (by scheduled date) and the Purpose. "Consultations to complete" is never shortened by these two.
+  const [savedPeriod, setSavedPeriod] = useState(() => newPeriod('all'));
+  const [savedPurpose, setSavedPurpose] = useState('');
+  const { calendar: logCalendar, failed: logCalendarFailed } = useTermCalendar(activePage === 'log');
+  const savedRange = periodRange(savedPeriod, logCalendar);
+  const logFiltersActive = savedPeriod.kind !== 'all' || !!(savedPurpose || logSearch || logGender || logProgram || logYear || logSection || logDay || logSort !== 'desc');
+  const logNarrowed = !!(savedPurpose || logSearch || logGender || logProgram || logYear || logSection || logDay); // filters that leave rows out (sorting does not)
   const [formsOpen, setFormsOpen] = useState(false);
-  const clearLogFilters = () => { setLogSearch(''); setLogGender(''); setLogProgram(''); setLogYear(''); setLogSection(''); setLogDay(''); setLogSort('desc'); };
+  const clearLogFilters = () => { setLogSearch(''); setLogGender(''); setLogProgram(''); setLogYear(''); setLogSection(''); setLogDay(''); setLogSort('desc'); setSavedPeriod(newPeriod('all')); setSavedPurpose(''); };
   const matchesLogFilters = (apt: any) => {
     const section = apt.studentSection || '';
     const c = parseCohort(section);
@@ -373,7 +382,8 @@ const saveConsultLogChanges = async (apt: any) => {
   const savedDayOf = (a: any) => manilaDay(a.completedAt);
   const signOffAll = myAppointments.filter(a => a.status === 'APPROVED' || canCorrectMissNow(a)); // approved, or marked missed in the last 24 hours (not by the student)
   const pendingSignOff = signOffAll.filter(a => matchesLogFilters(a) && (!logDay || requestedDayOf(a) === logDay));
-  const savedLog = consultLog.filter(a => matchesLogFilters(a) && (!logDay || savedDayOf(a) === logDay));
+  const savedAnyDate = filterSaved(consultLog.filter(a => matchesLogFilters(a) && (!logDay || savedDayOf(a) === logDay)), { from: '', to: '', purpose: savedPurpose });
+  const savedLog = filterSaved(savedAnyDate, { ...savedRange, purpose: '' });
   const signOffGroups = groupByDay(pendingSignOff, requestedDayOf, a => a.createdAt || '', logSort);
   const savedGroups = groupByDay(savedLog, savedDayOf, a => a.completedAt || '', logSort);
   const dayRow = (day: string, verb: string, none: string) => (
@@ -1578,6 +1588,18 @@ const saveConsultLogChanges = async (apt: any) => {
               <Text color={mutedText} fontSize="sm" mb={4}>
                 You can edit the case and action fields, then select Save Changes on the same row.
               </Text>
+              <Box mb={4} p={4} borderWidth="1px" borderColor={borderColor} borderRadius="lg">
+                <HistoryToolbar period={savedPeriod} onChange={setSavedPeriod} calendar={logCalendar} calendarFailed={logCalendarFailed}
+                  dateBasis="Saved consultations are filtered by their scheduled date. This period and Purpose do not change Consultations to complete." />
+                <Flex mt={3} align="end" gap={3} flexWrap="wrap">
+                  <Box w="260px" maxW="100%">
+                    <Text fontSize="sm" mb={1}>Purpose</Text>
+                    <SearchableSelect size="sm" value={savedPurpose} onChange={setSavedPurpose} placeholder="All Purposes" ariaLabel={`Purpose: ${savedPurpose || 'All Purposes'}`}
+                      options={purposeOptions(consultLog.map(a => a.reason)).map(p => ({ value: p, label: p }))} />
+                  </Box>
+                  <Text fontSize="sm" color={mutedText} pb={1} aria-live="polite">Showing {savedLog.length} of {consultLog.length}</Text>
+                </Flex>
+              </Box>
               <Box overflowX="auto">
                 <Table size="sm" minW="1120px" variant="simple">
                   <Thead>
@@ -1593,7 +1615,7 @@ const saveConsultLogChanges = async (apt: any) => {
                   </Thead>
                   <Tbody>
                     {savedLog.length === 0 ? (
-                      <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">No saved consultations yet.</Td></Tr>
+                      <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">{consultLog.length ? 'No saved consultations match these filters.' : 'No saved consultations yet.'}</Td></Tr>
                     ) : savedGroups.map(g => (
                       <React.Fragment key={g.day || 'older'}>
                       {dayRow(g.day, 'Saved', 'Earlier records')}
@@ -1647,8 +1669,9 @@ const saveConsultLogChanges = async (apt: any) => {
               </TabPanels>
             </Tabs>
 
-            {/* Only the saved consultations that match the filters above go on the forms. */}
-            <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} facultyName={userName || ''} entries={savedLog}
+            {/* Only the saved consultations that match the filters above go on the forms. The dialog has its own period; it opens on the one chosen here. */}
+            <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} facultyName={userName || ''} entries={savedAnyDate}
+              startPeriod={savedRange.from || savedRange.to ? savedPeriod : undefined}
               note={logNarrowed ? 'Only saved consultations that match the filters on this page are included.' : ''} />
           </Box>
         )}
