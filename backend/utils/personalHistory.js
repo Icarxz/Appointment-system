@@ -1,6 +1,7 @@
 const { buildCsv } = require('./csvExport');
 const { formatManilaDateTime, manilaNow } = require('./manilaTime');
 const { ACTIVITY_GROUPS } = require('./eventGroups');
+const { endTimeOf } = require('./timeMath');
 
 const personalAppointmentFilter = (userId) => ({
   $or: [{ studentId: userId }, { facultyId: userId }],
@@ -14,7 +15,8 @@ function personalHistoryCsv(history, { own = true } = {}) {
     formatManilaDateTime(event.occurredAt), event.eventType, event.actorRole, JSON.stringify(event.details || {}),
   ]);
   const appointments = (history.appointments || []).map(appointment => [
-    formatManilaDateTime(appointment.createdAt), 'APPOINTMENT', appointment.date, appointment.time, appointment.status,
+    formatManilaDateTime(appointment.createdAt), 'APPOINTMENT', appointment.date, appointment.time,
+    endTimeOf(appointment.time, appointment.duration), appointment.duration || 60, appointment.status,
     appointment.reason, appointment.casePresented, appointment.interventionTaken, appointment.remarks,
   ]);
   // Status & Notices (utils/statusTimeline.js), one row per status or notice
@@ -53,7 +55,7 @@ function personalHistoryCsv(history, { own = true } = {}) {
   return buildCsv([
     { title: 'Account', header: ['Item', 'Timestamp'], rows: [['First activated', formatManilaDateTime(history.activatedAt)]] },
     { title: title('account and schedule events'), header: ['Timestamp', 'Event', 'Actor role', 'Details'], rows: events },
-    { title: title('appointments and consultations'), header: ['Created', 'Type', 'Date', 'Time', 'Status', 'Purpose', 'Case presented', 'Intervention', 'Remarks'], rows: appointments },
+    { title: title('appointments and consultations'), header: ['Created', 'Type', 'Date', 'Start time', 'End time', 'Length (minutes)', 'Status', 'Purpose', 'Case presented', 'Intervention', 'Remarks'], rows: appointments },
     { title: title('status and notices'), header: ['Start', 'Planned end', 'Kind', 'Status', 'State', 'Ended or cancelled', 'Reason', 'Make-up'], rows: statuses },
     { title: title('current schedule'), header: ['Type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: [...classes, ...consultationHours, ...addedHours] },
     { title: 'Schedule import history', header: ['Timestamp', 'Status', 'Effective date', 'Term', 'Academic year', 'Block type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: imports },

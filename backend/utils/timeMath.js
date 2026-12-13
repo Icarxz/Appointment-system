@@ -19,4 +19,11 @@ const isOverlapping = (newStartStr, existingEvents, newDuration = 60) => {
   });
 };
 
-module.exports = { timeToMinutes, isOverlapping };
+// When a consultation ends: "10:30" and 45 give "11:15". Old appointments have no length and count as 60 minutes.
+const endTimeOf = (timeStr, duration) => {
+  if (!/^\d{1,2}:\d{2}$/.test(String(timeStr || ''))) return '';
+  const end = timeToMinutes(timeStr) + (Number(duration) || 60);
+  return `${String(Math.floor(end / 60) % 24).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+};
+
+module.exports = { timeToMinutes, isOverlapping, endTimeOf };

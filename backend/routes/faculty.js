@@ -18,6 +18,7 @@ const AddedConsultationHours = require('../models/AddedConsultationHours');
 const { buildSlots, buildBusy, openWindow, addDays, dayOfWeekOf, overlaps, partTimeSlots } = require('../utils/slots');
 const { notifyEndedAddedHours } = require('../utils/addedHoursExpiry');
 const { parseRange, toBookingBlocks, SHOWN } = require('../utils/scheduleBookings');
+const HistoryEvent = require('../models/HistoryEvent');
 const { isOverlapping } = require('../utils/timeMath');
 const { planApproval } = require('../utils/approvalTime');
 const { validateClassBlock } = require('../utils/classBlock');
@@ -1976,7 +1977,11 @@ router.get('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
     if (!isObjectIdHex(req.params.id)) return res.status(404).json({ error: 'Appointment not found.' });
     const apt = await Appointment.findById(req.params.id).populate('facultyId', 'name').lean();
     if (!apt || !canViewAppointment(req.user, apt)) return res.status(404).json({ error: 'Appointment not found.' });
-    res.json(apt);
+    // Who approved it and when, from the saved history. Appointments older than the history have no such event: null.
+    const approved = await HistoryEvent.findOne({
+      userId: apt.facultyId?._id || apt.studentId, eventType: 'APPOINTMENT_STATUS_CHANGED', 'details.appointmentId': apt._id, 'details.toStatus': 'APPROVED',
+    }).select('actorId actorRole occurredAt').populate('actorId', 'name').sort({ occurredAt: -1 }).lean();
+    res.json({ ...apt, approval: approved && { name: approved.actorId?.name || '', byAdmin: approved.actorRole === 'ADMIN', at: approved.occurredAt } });
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching the appointment.' });
   }

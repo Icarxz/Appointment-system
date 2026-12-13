@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
-import { formatDate, formatDateTime } from './dateUtils';
+import { formatDate, formatDateTime, formatLength, formatTimeRange } from './dateUtils';
 import {
   Box, Heading, Table, Thead, Tbody, Tr, Th, Td,
   Badge, Text, Button as ChakraButton, Flex, Input, useColorModeValue
@@ -64,6 +64,7 @@ export default function DeanDashboard() {
   );
   // Executive Broadcast is hidden for now (Nov 9): its page and menu item are removed here; DeanBroadcastPanel.tsx is kept.
   // Notification links: ?page= switches page, ?apt= opens that appointment's details
+  const [detailsId, setDetailsId] = useState<string | null>(null); // the record whose View Details panel is open
   const { aptId, closeApt } = useDeepLink(credentialReviewRequired ? ['profile'] as const : deanPages, setActivePage);
   useEffect(() => { if (credentialReviewRequired) closeApt(); }, [credentialReviewRequired, closeApt]);
   // Doc 2: consultation hours are edited in Master Schedule > Edit Schedule now; the old page opens Master Schedule.
@@ -287,7 +288,12 @@ export default function DeanDashboard() {
                   )}
                   {filteredRecords.map((r: any) => (
                     <Tr key={r._id} _hover={{ bg: hoverBg }}>
-                      <Td color={C.text} whiteSpace="nowrap">{r.date ? formatDate(r.date) : ''}</Td>
+                      <Td color={C.text} whiteSpace="nowrap">
+                        {r.date ? formatDate(r.date) : ''}
+                        <Text fontSize="sm">{formatTimeRange(r.time, r.duration)}</Text>
+                        <Text fontSize="xs" color={C.textMid}>{formatLength(r.duration)}</Text>
+                        <ChakraButton className="no-print" size="xs" variant="outline" mt={2} onClick={() => setDetailsId(r._id)}>View Details</ChakraButton>
+                      </Td>
                       <Td color={C.text} whiteSpace="nowrap">{r.completedAt ? formatDate(r.completedAt) : ''}</Td>
                       <Td color={C.text}><PersonCell name={r.studentName || 'Unknown'} sub={r.studentSection} /></Td>
                       <Td color={C.text}>{r.facultyId?.name || 'Unknown'}</Td>
@@ -375,7 +381,7 @@ export default function DeanDashboard() {
       </Box>
       )}
     </DashboardShell>
-    <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : aptId} onClose={closeApt} />
+    <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} />
     </>
   );
 }

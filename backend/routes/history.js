@@ -14,6 +14,7 @@ const { statusTimeline } = require('../utils/statusTimeline');
 const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForSelf, historyForStaff } = require('../utils/personalHistory');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
+const { endTimeOf } = require('../utils/timeMath');
 const { parseDateRange } = require('../utils/dateRange');
 const { purposeKey, purposeOptions } = require('../utils/purposes');
 const { ACTIVITY_GROUPS, presentEvent } = require('../utils/eventGroups');
@@ -313,14 +314,14 @@ async function sendConsultationsCsv(req, res) {
     const result = await loadConsultations(userId, req.query);
     if (result.error) return res.status(400).json({ error: result.error });
     const rows = result.records.map((appointment) => [
-      appointment.date, appointment.time,
+      appointment.date, appointment.time, endTimeOf(appointment.time, appointment.duration), appointment.duration || 60,
       appointment.facultyId && appointment.facultyId.name || '',
       appointment.studentId && appointment.studentId.name || appointment.studentName,
       appointment.reason, appointment.status, appointment.academicYear, appointment.term, appointment.historyRole,
     ]);
     const csv = buildCsv([{
       title: 'Consultation history',
-      header: ['Date', 'Time', 'Faculty', 'Student', 'Purpose', 'Status', 'Academic year', 'Term', 'Role in this consultation'],
+      header: ['Date', 'Start time', 'End time', 'Length (minutes)', 'Faculty', 'Student', 'Purpose', 'Status', 'Academic year', 'Term', 'Role in this consultation'],
       rows,
     }]);
     res.setHeader('Content-Disposition', `attachment; filename="${own ? 'consultation-history' : 'user-consultation-history'}.csv"`);

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { cohortConfig, FACULTY_POSITIONS } from '../data/cohortConfig';
 import { PROGRAM_OPTIONS, facultyProgram, programOfPosition } from '../utils/programs';
 import { GENDER_OPTIONS, matchesGender, parseCohort, GenderBadge, PersonCell, FilterField, FilterPanel } from './PeopleUi';
-import { formatDate } from './dateUtils';
+import { formatDate, formatLength, formatTimeRange } from './dateUtils';
 import { 
   Alert, AlertIcon, Box, Heading, Text, Button as ChakraButton, VStack, Input, FormControl, FormLabel,
   useToast, Select, HStack, Flex, SimpleGrid, useColorModeValue, Table, Thead, Tbody, Tr, Th, Td, Badge,
@@ -1154,7 +1154,12 @@ export default function AdminDashboard() {
                   <Tr><Td colSpan={5} py={2} fontWeight="700" fontSize="sm" bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.100' }} color={textColor}>{g.day ? `Saved ${dayHeading(g.day)}` : 'Earlier records'}</Td></Tr>
                   {g.rows.map(r => (
                   <Tr key={r._id} _hover={{ bg: hoverBg }}>
-                    <Td color={textColor} whiteSpace="nowrap">{r.date ? formatDate(r.date) : ''}</Td>
+                    <Td color={textColor} whiteSpace="nowrap">
+                      {r.date ? formatDate(r.date) : ''}
+                      <Text fontSize="sm">{formatTimeRange(r.time, r.duration)}</Text>
+                      <Text fontSize="xs" color={mutedText}>{formatLength(r.duration)}</Text>
+                      <ChakraButton size="xs" variant="outline" mt={2} onClick={() => setDetailsId(r._id)}>View Details</ChakraButton>
+                    </Td>
                     <Td color={textColor}><PersonCell name={r.studentName || 'Unknown'} sub={r.studentSection} /></Td>
                     <Td color={textColor}>{r.facultyId?.name || 'Unknown'}</Td>
                     <Td maxW="220px" color={textColor} whiteSpace="normal">{r.casePresented ? <Badge colorScheme="orange" variant="subtle" whiteSpace="normal" borderRadius="md" px={2}>{r.casePresented}</Badge> : '—'}</Td>

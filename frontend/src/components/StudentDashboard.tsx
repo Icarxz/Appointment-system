@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { cohortConfig, FACULTY_POSITIONS } from '../data/cohortConfig';
 import { PROGRAMS, PROGRAM_OPTIONS, facultyProgram } from '../utils/programs';
-import { formatDate, formatDateTime } from './dateUtils';
+import { formatDate, formatDateTime, formatLength, formatTimeRange } from './dateUtils';
 import BroadcastBanner from './BroadcastBanner';
 import OnboardingModal from './OnboardingModal';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
@@ -773,7 +773,12 @@ export default function StudentDashboard() {
               </Box>
               <Box>
                 <Text fontSize="xs" fontWeight="700" color={mutedText} textTransform="uppercase">Date</Text>
-                <Text color={textColor}>{formatDate(summaryApt?.date)} {summaryApt ? `at ${formatTime(summaryApt.time)}` : ''}</Text>
+                <Text color={textColor}>{formatDate(summaryApt?.date)}{summaryApt ? `, ${formatTimeRange(summaryApt.time, summaryApt.duration)}` : ''}</Text>
+                <Text fontSize="sm" color={mutedText}>{formatLength(summaryApt?.duration)}</Text>
+              </Box>
+              <Box>
+                <Text fontSize="xs" fontWeight="700" color={mutedText} textTransform="uppercase">Purpose</Text>
+                <Text color={textColor}>{summaryApt?.reason || '—'}</Text>
               </Box>
               <Box>
                 <Text fontSize="xs" fontWeight="700" color={mutedText} textTransform="uppercase">Case Presented</Text>

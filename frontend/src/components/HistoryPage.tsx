@@ -11,6 +11,8 @@ import {
   useColorModeValue,
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
+import { formatDate, formatLength, formatTimeRange } from './dateUtils';
+import { statusColor, statusLabel } from './appointmentStatus';
 import { newPeriod, periodRange } from '../utils/periods.ts';
 import { fetchAllPages } from '../utils/fetchAllPages.ts';
 import { historyTabs, statusWindow } from '../utils/historyTabs.ts';
@@ -115,22 +117,10 @@ const KIND_LABELS: Record<StatusRow['kind'], string> = { STATUS: 'Status', NOTIC
 const manilaDay = (value: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(value));
 const inRange = (day: string, from: string, to: string) => !!day && (!from || day >= from) && (!to || day <= to);
 
-const displayDate = (date: string) => date || 'Date unavailable';
+const displayDate = (date: string) => date ? formatDate(date) : 'Date unavailable';
 const displayTimestamp = (value?: string | null) => value
   ? new Date(value).toLocaleString(undefined, { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })
   : 'Date unavailable';
-const formatTime = (value: string) => {
-  const [hour, minute] = value.split(':').map(Number);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return value;
-  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
-};
-const endTime = (start: string, duration: number) => {
-  const [hour, minute] = start.split(':').map(Number);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return '';
-  const total = hour * 60 + minute + (Number(duration) || 0);
-  const end = ((total % 1440) + 1440) % 1440;
-  return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}${total >= 1440 ? ' (+1 day)' : ''}`;
-};
 const appointmentPerson = (appointment: Consultation) => appointment.historyRole === 'STUDENT'
   ? (typeof appointment.facultyId === 'object' ? appointment.facultyId?.name : appointment.facultyId)
   : (typeof appointment.studentId === 'object' ? appointment.studentId?.name : appointment.studentName);
@@ -330,7 +320,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                   {/* Requests are the PENDING status; pick it here to see only open requests. */}
                   <Select size="sm" aria-label="Status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
                     <option value="">All statuses</option>
-                    {statusOptions.map((value) => <option key={value} value={value}>{value === 'PENDING' ? 'PENDING (requests)' : value}</option>)}
+                    {statusOptions.map((value) => <option key={value} value={value}>{statusLabel(value)}{value === 'PENDING' ? ' (requests)' : ''}</option>)}
                   </Select>
                 </Box>
                 <Box w="260px" maxW="100%">
@@ -361,10 +351,10 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                 {printRows.items.map((appointment) => (
                   <Tr key={appointment._id}>
                     <Td>{displayDate(appointment.date)}</Td>
-                    <Td>{formatTime(appointment.time)}</Td>
+                    <Td>{formatTimeRange(appointment.time, appointment.duration)} ({formatLength(appointment.duration)})</Td>
                     <Td>{appointmentPerson(appointment) || 'unknown'}</Td>
                     <Td>{appointment.reason}</Td>
-                    <Td>{appointment.status}</Td>
+                    <Td>{statusLabel(appointment.status)}</Td>
                   </Tr>
                 ))}
               </Tbody>
@@ -379,7 +369,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
           {!!Object.keys(statusCounts).length && (
             <Flex gap={2} flexWrap="wrap" aria-label="Consultation counts by status">
               {Object.entries(statusCounts).sort(([a], [b]) => a.localeCompare(b)).map(([key, count]) => (
-                <Badge key={key} px={2} py={1} borderRadius="full">{key}: {count}</Badge>
+                <Badge key={key} px={2} py={1} borderRadius="full">{statusLabel(key)}: {count}</Badge>
               ))}
             </Flex>
           )}
@@ -406,12 +396,11 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                 <Flex justify="space-between" align="start" gap={2} flexWrap="wrap">
                   <Heading size="sm" color={heading}>{displayDate(appointment.date)}</Heading>
                   <HStack spacing={2} flexWrap="wrap">
-                    <Badge>{appointment.status}</Badge>
+                    <Badge colorScheme={statusColor(appointment.status)}>{statusLabel(appointment.status)}</Badge>
                     {earlierRole && <Badge colorScheme="purple">as {appointment.historyRole === 'STUDENT' ? 'Student' : 'Faculty'}</Badge>}
                   </HStack>
                 </Flex>
-                <Text mt={2}>{formatTime(appointment.time)} – {formatTime(endTime(appointment.time, appointment.duration).replace(' (+1 day)', ''))} · {appointment.duration} minutes</Text>
-                {endTime(appointment.time, appointment.duration).includes('+1 day') && <Text fontSize="xs" color={muted}>Ends the following day</Text>}
+                <Text mt={2}>{formatTimeRange(appointment.time, appointment.duration)} · {formatLength(appointment.duration)}</Text>
                 <Text color={muted} mt={1}>With {person || 'unknown'}</Text>
                 {appointment.reason && <Text mt={2}><b>Purpose:</b> {appointment.reason}</Text>}
                 {appointment.academicYear && appointment.term && <Text fontSize="sm" color={muted}>{appointment.term} · {appointment.academicYear}</Text>}

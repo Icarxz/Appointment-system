@@ -5,23 +5,11 @@ import {
 } from '@chakra-ui/react';
 import type { ReactNode } from 'react';
 import { authFetch } from './authFetch';
-import { formatDate, formatDateTime } from './dateUtils';
+import { formatDate, formatDateTime, formatLength, formatTime, formatTimeRange } from './dateUtils';
 import { statusColor, statusLabel, REASON_TIME_TAKEN } from './appointmentStatus';
 import { friendlyError, responseError } from '../utils/friendlyError';
 
 const API = import.meta.env.VITE_API_URL;
-
-// End of a consultation: the start plus its length in minutes ("09:00" + 60 = "10:00").
-const endTimeOf = (start: string, minutes: number): string => {
-  const [h, m] = String(start).split(':').map(Number);
-  const total = (h || 0) * 60 + (m || 0) + minutes;
-  return `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-};
-const fmtTime = (t?: string) => {
-  if (!t) return '';
-  const [h, m] = t.split(':').map(Number);
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
-};
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   const muted = useColorModeValue('#64748b', '#8fa6c4');
@@ -79,7 +67,7 @@ export default function AppointmentDetailsDrawer({ aptId, onClose }: Props) {
             <VStack align="stretch" spacing={4}>
               <Field label="Status">
                 <Badge colorScheme={statusColor(apt.status)} px={2} py={1} borderRadius="md">
-                  {expired ? 'Expired (not answered in time)' : taken ? 'Declined (time went to another student)' : statusLabel(apt.status)}
+                  {expired ? 'Expired (not answered in time)' : taken ? 'Rejected (time went to another student)' : statusLabel(apt.status)}
                 </Badge>
                 {apt.cancelReason && <Text fontSize="xs" color={muted} mt={1}>Reason: {apt.cancelReason}</Text>}
                 {apt.missReason && <Text fontSize="xs" color={muted} mt={1}>Reason for the miss ({apt.missedBy === 'SYSTEM' ? 'recorded by the system' : apt.missedBy === 'STUDENT' ? 'given by the student' : 'given by the faculty member'}): {apt.missReason}</Text>}
@@ -87,10 +75,17 @@ export default function AppointmentDetailsDrawer({ aptId, onClose }: Props) {
               <Field label="Faculty"><Text>{apt.facultyId?.name || 'Unknown'}</Text></Field>
               <Field label="Student"><Text>{apt.studentName}{apt.studentSection ? ` (${apt.studentSection})` : ''}</Text></Field>
               {apt.createdAt && <Field label="Requested on"><Text>{formatDateTime(apt.createdAt)}</Text></Field>}
+              {/* Only when the approval is on record: appointments older than the history do not have one. */}
+              {apt.approval && (
+                <Field label="Approved by">
+                  <Text>{apt.approval.name || 'Name not on record'}{apt.approval.byAdmin ? ' (System Administrator)' : ''}</Text>
+                  <Text fontSize="xs" color={muted}>{formatDateTime(apt.approval.at)}</Text>
+                </Field>
+              )}
               <Field label="When">
-                <Text>{formatDate(apt.date)}, {fmtTime(apt.time)} – {fmtTime(endTimeOf(apt.time, apt.duration || 60))}</Text>
-                {apt.requestedTime && apt.requestedTime !== apt.time && <Text fontSize="xs" color={muted}>Requested for {fmtTime(apt.requestedTime)}; the professor approved this time instead.</Text>}
-                <Text fontSize="xs" color={muted}>{apt.duration || 60} minutes (Philippine time)</Text>
+                <Text>{formatDate(apt.date)}, {formatTimeRange(apt.time, apt.duration)}</Text>
+                {apt.requestedTime && apt.requestedTime !== apt.time && <Text fontSize="xs" color={muted}>Requested for {formatTime(apt.requestedTime)}; the faculty member approved this time instead.</Text>}
+                <Text fontSize="xs" color={muted}>{formatLength(apt.duration)} (Philippine time){apt.groupId ? ' · Group session' : ''}</Text>
               </Field>
               <Field label="Purpose"><Text whiteSpace="pre-wrap">{apt.reason}</Text></Field>
 
