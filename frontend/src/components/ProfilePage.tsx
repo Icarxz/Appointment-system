@@ -7,6 +7,7 @@ import { authFetch } from './authFetch';
 import OnboardingModal from './OnboardingModal';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
 import AvatarPicker from './AvatarPicker';
+import RoleAccessCard from './RoleAccessCard';
 import SearchableSelect from './SearchableSelect';
 import { PROGRAM_OPTIONS, programOfPosition } from '../utils/programs';
 import { EMPLOYMENT_OPTIONS } from '../utils/employment';
@@ -15,12 +16,14 @@ import { cohortConfig, FACULTY_POSITIONS } from '../data/cohortConfig';
 import { parseCohort } from './PeopleUi';
 import { normalizePersonName } from '../utils/personName';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import type { RoleChange } from '../utils/roleTimeline';
 
 interface Profile {
   name: string; email: string; role: string; gender: string; programPosition: string;
   program?: string; employmentType?: string; // faculty only ('' when not set)
   schoolId: string; facultyId: string; privacyAcceptedAt: string | null; profileComplete: boolean; avatar: string;
   credentialConfirmationRequired: boolean; credentialFieldsLocked: boolean;
+  activatedAt?: string | null; roleChanges?: RoleChange[]; acceptsConsultations?: boolean; // acceptsConsultations: Dean only
 }
 
 // The logged-in person's own profile. Newly provisioned students and staff review their account details here before first use.
@@ -202,6 +205,7 @@ export default function ProfilePage() {
   const shownAvatar = avatarDraft === undefined ? p.avatar : (avatarDraft || '');
 
   return (
+    <>
     <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={border} shadow="sm" maxW="720px">
       <HStack justify="space-between" align="start" mb={5} spacing={4}>
         <HStack spacing={4} align="center">
@@ -388,5 +392,10 @@ export default function ProfilePage() {
       />
       <PrivacyPolicyModal isOpen={privacyOpen} onClose={onPrivacyClose} />
     </Box>
+    {/* A new account opens only this page until its details are confirmed, so the list would not be true yet. */}
+    {!credentialReviewRequired && (
+      <RoleAccessCard role={p.role} acceptsConsultations={p.acceptsConsultations} activatedAt={p.activatedAt} roleChanges={p.roleChanges} />
+    )}
+    </>
   );
 }

@@ -47,6 +47,7 @@ const { isProgram, programOfPosition, effectiveProgram } = require('../utils/pro
 const { isEmploymentType } = require('../utils/employment');
 const { bulkCancelDecision, MAX_BULK } = require('../utils/bulkCancel');
 const { transition, CHANGED_MESSAGE } = require('../utils/statusTransition');
+const { countOpenAppointments } = require('../utils/openAppointments');
 const { appendHistoryEvent, appendAppointmentHistory } = require('../utils/historyEvents');
 const { trackedValues, profileUpdate } = require('../utils/accountChanges');
 const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
@@ -1622,7 +1623,7 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
     const previousValues = trackedValues(user);
     const wasStudent = user.role === 'STUDENT';
     let isStudent = wasStudent;
-    const { name, gender, idValue, program, year, section, employmentType, role: newRole, programPosition: newPosition } = req.body || {};
+    const { name, gender, idValue, program, year, section, employmentType, role: newRole, programPosition: newPosition, confirmedOpenAppointments } = req.body || {};
 
     // Role change (Admin only, this route): Student, Faculty or Dean. The person's current sign-in stops working at once (see
     // requireAuth) and they sign in again with the new role. Switching to Student needs a valid program / year / section and a
@@ -1636,7 +1637,6 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
       } else if (wasStudent && !isApprovedFacultyPosition(newPosition)) {
         return res.status(400).json({ error: 'Choose an academic position for the new role.' });
       }
-      console.info(`[admin] role change: ${user.role} -> ${newRole} for account ${user._id} by admin ${req.user.userId}`);
       user.role = newRole;
       isStudent = newRole === 'STUDENT';
     }
@@ -1691,8 +1691,22 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
       user.programPosition = cohortLabel(program, year, section);
     }
 
+    // A role change is confirmed with the number of open appointments on the Admin's screen. Counted here, after every other check, so
+    // it is current: if more came in since the Admin read it, they are asked again.
+    if (user.role !== previousRole) {
+      const open = await countOpenAppointments({ _id: user._id, role: previousRole });
+      const total = open.pending + open.approved;
+      if (!Number.isInteger(confirmedOpenAppointments) || confirmedOpenAppointments < total) {
+        return res.status(409).json({
+          error: `${user.name} has ${total || 'no'} open consultation appointment${total === 1 ? '' : 's'}. Refresh the page, then change the role again to confirm.`,
+          code: 'CONFIRM_ROLE_CHANGE', openAppointments: open,
+        });
+      }
+      console.info(`[admin] role change: ${previousRole} -> ${user.role} for account ${user._id} by admin ${req.user.userId}`);
+    }
+
     await user.save({ validateModifiedOnly: true });
-    const changedProfileFields = Object.keys(req.body || {}).filter(field => field !== 'role' && field !== 'programPosition');
+    const changedProfileFields = Object.keys(req.body || {}).filter(field => !['role', 'programPosition', 'confirmedOpenAppointments'].includes(field));
     await recordProfileUpdate(req, user, previousValues, changedProfileFields);
     const currentPosition = user.programPosition || '';
     if (user.role !== 'STUDENT' && previousPosition !== currentPosition) {

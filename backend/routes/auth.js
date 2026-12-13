@@ -158,8 +158,10 @@ router.post('/logout', requireAuth(['STUDENT', 'FACULTY', 'DEAN', 'ADMIN']), asy
 router.get('/me', requireAuth(['STUDENT', 'FACULTY', 'DEAN', 'ADMIN']), async (req, res) => {
   try {
     const user = await User.findById(req.user.userId)
-      .select('name email role gender programPosition program employmentType schoolId facultyId onboardingComplete credentialsConfirmedAt privacyAcceptedAt +avatar');
+      .select('name email role gender programPosition program employmentType schoolId facultyId onboardingComplete credentialsConfirmedAt privacyAcceptedAt activatedAt acceptsConsultations +avatar');
     if (!user) return res.status(404).json({ error: 'User not found' });
+    // For "Your roles" and "What you can access" in My Profile.
+    const changes = await HistoryEvent.find({ userId: user._id, eventType: 'ROLE_CHANGED' }).select('occurredAt details').sort({ occurredAt: 1 }).lean();
     res.json({
       name: user.name, email: user.email, role: user.role, gender: user.gender || '',
       programPosition: user.programPosition || '', schoolId: user.schoolId || '', facultyId: user.facultyId || '',
@@ -167,6 +169,9 @@ router.get('/me', requireAuth(['STUDENT', 'FACULTY', 'DEAN', 'ADMIN']), async (r
       privacyAcceptedAt: user.privacyAcceptedAt, profileComplete: isProfileComplete(user), avatar: user.avatar || '',
       credentialConfirmationRequired: requiresCredentialConfirmation(user),
       credentialFieldsLocked: !!user.credentialsConfirmedAt,
+      activatedAt: user.activatedAt || null,
+      roleChanges: changes.map(({ occurredAt, details }) => ({ occurredAt, details: { fromRole: details?.fromRole, toRole: details?.toRole } })),
+      acceptsConsultations: user.role === 'DEAN' && user.acceptsConsultations === true,
     });
   } catch (error) {
     res.status(500).json({ error: 'Could not load your profile.' });

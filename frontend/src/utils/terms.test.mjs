@@ -61,7 +61,7 @@ const DONE = [
   '../context/ImportSessionContext.tsx', '../context/ImportSessionMinimizedBar.tsx',
   'FacultyDashboard.tsx', 'DeanDashboard.tsx', 'DeanConsultationSettings.tsx', 'FacultyAnalytics.tsx', 'AnalyticsReport.tsx',
   'AnalyticsCharts.tsx', 'AnalyticsTables.tsx', 'ScheduleEditor.tsx', 'WeeklyCalendar.tsx', 'FacultyScheduleModal.tsx', 'HistoryPage.tsx',
-  'ProfilePage.tsx', 'DashboardShell.tsx', 'ConsultationFormsDialog.tsx', 'ConsultationPrintForm.tsx', 'SchedulePdfImporter.tsx',
+  'ProfilePage.tsx', 'RoleAccessCard.tsx', '../utils/roleChange.ts', '../utils/roleAccess.ts', 'DashboardShell.tsx', 'ConsultationFormsDialog.tsx', 'ConsultationPrintForm.tsx', 'SchedulePdfImporter.tsx',
   'LandingPage.tsx', 'GoogleSignInButton.tsx', 'VerifyEmail.tsx', 'ErrorBoundary.tsx', 'OnboardingModal.tsx',
   'StudentDashboard.tsx', 'BookingConfirmModal.tsx', 'GroupSessionModal.tsx', 'ApproveTogetherModal.tsx', 'WeeklyBookingCalendar.tsx', 'RequestList.tsx',
   'AppealControls.tsx', 'AppealDialog.tsx', 'BulkCancelModal.tsx', 'CancelReasonPicker.tsx', 'appointmentStatus.ts',
