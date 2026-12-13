@@ -12,6 +12,10 @@ import { PROGRAM_OPTIONS, facultyProgram, programOfPosition } from '../utils/pro
 import { EMPLOYMENT_OPTIONS } from '../utils/employment';
 import { normalizePersonName } from '../utils/personName';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import ConfirmAction from './ConfirmAction';
+import type { ConfirmConfig } from './ConfirmAction';
+import { roleChangeText } from '../utils/roleChange.ts';
+import type { OpenAppointments } from '../utils/roleChange.ts';
 
 // Admin > Faculty / Students > Edit. The same form a person sees on their own profile (name, gender, School / Faculty ID), plus program,
 // year and section for a student, or the program and employment type (Full-time / Part-time) for faculty. Email (it has its own safe change) is not editable here; a
@@ -50,6 +54,7 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
   const [fProgram, setFProgram] = useState('');       // faculty: BS INFO / BS COMSCI / BLIS
   const [employment, setEmployment] = useState('');   // faculty: Full-time / Part-time
   const [saving, setSaving] = useState(false);
+  const [confirmRole, setConfirmRole] = useState<ConfirmConfig | null>(null); // the question before a role change
 
   // Start from the account's current details each time a different account is opened
   useEffect(() => {
@@ -57,7 +62,7 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
     const c = parseCohort(user.role === 'STUDENT' ? user.programPosition : '');
     setRole(''); setPosition(user.role === 'STUDENT' ? '' : (user.programPosition || ''));
     setName(normalizePersonName(user.name || '')); setGender(user.gender || ''); setIdDraft((user.role === 'STUDENT' ? user.schoolId : user.facultyId) || '');
-    setProgram(c.program); setYear(c.year); setSection(c.section); setSaving(false);
+    setProgram(c.program); setYear(c.year); setSection(c.section); setSaving(false); setConfirmRole(null);
     setFProgram(facultyProgram(user)); setEmployment(user.employmentType || '');
   }, [user?._id]);
 
@@ -85,8 +90,23 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
   const canSave = (nameChanged || genderChanged || idChanged || cohortChanged || fProgramChanged || employmentChanged || roleChanged || positionChanged)
     && nameOk && idOk && cohortOk && roleOk;
 
-  const save = async () => {
-    const body: Record<string, string> = {};
+  const askRoleChange = (open: OpenAppointments) => {
+    const ask = roleChangeText({ name: user.name, fromRole: user.role, toRole: role, open });
+    setConfirmRole({
+      title: ask.title, confirmLabel: ask.confirmLabel, run: () => save(open.pending + open.approved),
+      body: <>
+        <Text fontWeight="semibold" mb={2}>{ask.count}</Text>
+        {ask.effect && <Text mb={2}>{ask.effect}</Text>}
+        <Text>{ask.logOut}</Text>
+      </>,
+    });
+  };
+
+  // A role change is sent twice: the server answers the first one with the number of open appointments, and the second one
+  // carries the number the Admin confirmed. If more came in meanwhile, the server asks again.
+  const save = async (confirmedOpenAppointments?: number) => {
+    const body: Record<string, string | number> = {};
+    if (confirmedOpenAppointments !== undefined) body.confirmedOpenAppointments = confirmedOpenAppointments;
     if (nameChanged) body.name = nameClean;
     if (genderChanged) body.gender = gender;
     if (idChanged) body.idValue = idDraft;
@@ -101,6 +121,7 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
+      if (data.code === 'CONFIRM_ROLE_CHANGE') { askRoleChange(data.openAppointments); setSaving(false); return; }
       if (!res.ok) throw responseError(res, data.error || 'Could not save the changes. Please try again.');
       toast({ title: 'Changes saved', description: data.message, status: 'success' });
       onSaved();
@@ -112,6 +133,7 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
   };
 
   return (
+    <>
     <Modal isOpen onClose={onClose} isCentered size="xl" scrollBehavior="inside">
       <ModalOverlay />
       <ModalContent>
@@ -206,7 +228,7 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
                   setPosition(v !== 'STUDENT' && user.role !== 'STUDENT' ? (user.programPosition || '') : '');
                 }}
                 options={[{ value: 'STUDENT', label: 'Student' }, { value: 'FACULTY', label: 'Faculty' }, { value: 'DEAN', label: 'Dean' }]} />
-              {roleChanged && <FormHelperText>Saving logs this person out. They log in again with the new role. Their appointments stay.</FormHelperText>}
+              {roleChanged && <FormHelperText>Before the role changes, you see this person's open appointments and confirm.</FormHelperText>}
             </FormControl>
             {!isStudent && (
               <FormControl isRequired={roleChanged && wasStudent}>
@@ -219,10 +241,12 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
 
           <HStack justify="flex-end" spacing={3}>
             <Button variant="ghost" onClick={onClose} isDisabled={saving}>Cancel</Button>
-            <Button colorScheme="blue" onClick={save} isDisabled={!canSave} isLoading={saving}>Save changes</Button>
+            <Button colorScheme="blue" onClick={() => save()} isDisabled={!canSave} isLoading={saving}>Save changes</Button>
           </HStack>
         </ModalBody>
       </ModalContent>
     </Modal>
+    <ConfirmAction config={confirmRole} onClose={() => setConfirmRole(null)} />
+    </>
   );
 }

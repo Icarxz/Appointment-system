@@ -4,7 +4,7 @@ import ExportBar from './ExportBar';
 import HistoryToolbar from './HistoryToolbar';
 import SearchableSelect from './SearchableSelect';
 import { useTermCalendar } from '../utils/useTermCalendar.ts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ComponentProps } from 'react';
 import {
   Badge, Box, Button, Flex, Heading, HStack, Select, Spinner, Table, Tbody, Td, Text, Th, Thead, Tr, VStack,
@@ -15,6 +15,7 @@ import { newPeriod, periodRange } from '../utils/periods.ts';
 import { fetchAllPages } from '../utils/fetchAllPages.ts';
 import { historyTabs, statusWindow } from '../utils/historyTabs.ts';
 import type { HistoryTab } from '../utils/historyTabs.ts';
+import { ROLE_LABELS, rolePeriodText, roleTimeline } from '../utils/roleTimeline.ts';
 
 interface Consultation {
   _id: string;
@@ -94,7 +95,6 @@ interface ConsultationResponse {
 
 const API = import.meta.env.VITE_API_URL;
 const FRIENDLY_ERROR = 'Could not load history. Please try again.';
-const ROLE_LABELS: Record<string, string> = { STUDENT: 'Student', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admin' };
 const PRINT_PAGE_LIMIT = 20; // 20 pages of 100 = 2000 consultations in one printout
 // Which date of a record the period filters (docs/history-nav-plan.md section 3.2), said on screen.
 const DATE_BASIS: Record<HistoryTab, string> = {
@@ -259,22 +259,8 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   const accountEvents = datedEvents.filter((event) => event.group === 'ACCOUNT');
   const imports = (personalHistory?.schedule.imports || []).filter((item) => inRange(item.effectivityDate, from, to));
   // The role timeline is the whole story of the account, so it ignores the period.
-  const roleChanges = allEvents.filter((event) => event.group === 'ACCOUNT').filter((event) => event.eventType === 'ROLE_CHANGED')
-    .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime());
-  const roleTimeline = useMemo(() => {
-    const initialRole = roleChanges.length
-      ? String(roleChanges[0].details.fromRole || currentRole)
-      : currentRole;
-    const timeline = [{
-      role: ROLE_LABELS[initialRole] || initialRole,
-      since: personalHistory?.activatedAt || (roleChanges[0] && roleChanges[0].occurredAt) || null,
-    }];
-    roleChanges.forEach((event) => {
-      const nextRole = String(event.details.toRole || '');
-      if (nextRole) timeline.push({ role: ROLE_LABELS[nextRole] || nextRole, since: event.occurredAt });
-    });
-    return timeline;
-  }, [roleChanges, currentRole, personalHistory?.activatedAt]);
+  const roleChanges = allEvents.filter((event) => event.group === 'ACCOUNT').filter((event) => event.eventType === 'ROLE_CHANGED');
+  const roles = roleTimeline(currentRole, personalHistory?.activatedAt, roleChanges);
 
   // The printout lists every consultation that matches, not just the page on screen.
   const loadPrintRows = async () => {
@@ -531,8 +517,8 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
           <HistoryCard>
             <Heading size="sm" color={heading} mb={3}>Account and role history</Heading>
             <Text fontWeight="semibold" mb={2}>Role timeline</Text>
-            {roleTimeline.map((item, index) => (
-              <Text key={`${item.role}-${index}`} fontSize="sm">{item.role} since {displayTimestamp(item.since)}</Text>
+            {roles.map((period, index) => (
+              <Text key={`${period.role}-${index}`} fontSize="sm">{rolePeriodText(period, displayTimestamp)}</Text>
             ))}
             <Text fontWeight="semibold" mt={4} mb={2}>Account events</Text>
             {!accountEvents.length
