@@ -3,8 +3,8 @@
 Plan: **MongoDB Atlas** (database, already used by the app) + **Render** (Express backend) + **Vercel** (React frontend).
 The code already supports this: `FRONTEND_URL` is the CORS allow-list, `VITE_API_URL` points the browser at the API, and
 `frontend/vercel.json` makes page refreshes work (the app uses `BrowserRouter`, so `/faculty-dashboard` must serve `index.html`).
-Decided with the owner: the PDF importer's OCR runs **only on the owner's laptop**; on the hosted site PDF upload shows a clear
-"schedule reader is not installed" message (503) and everything else works.
+The schedule PDF reader runs online as its own Vercel project (section "Schedule PDF reader" below), because Render's free plan is too small for it.
+Until `OCR_URL` is set on Render, PDF upload says the reader is not available and everything else works.
 
 > Do this at least 3 days before the defense (Nov 16-19) and do not change anything the day before.
 
@@ -15,7 +15,7 @@ Decided with the owner: the PDF importer's OCR runs **only on the owner's laptop
 | 750 free instance hours per month | One always-on service (about 744 h/month) fits, but only one. |
 | **Outbound ports 25, 465 and 587 are blocked** | **Gmail email (SMTP) will not send from Render free** (HTTPS APIs such as Brevo do). In-app notifications still work. |
 | Ephemeral filesystem | Nothing is stored on disk by the app (the importer deletes temp files), so this is fine. |
-| No Python/Tesseract | OCR import unavailable on the hosted server (by decision). |
+| No Python/Tesseract | The server does not read PDFs itself. It sends them to the reader on Vercel. |
 
 Fixes: (a) keep it awake with a free uptime monitor pinging the backend URL every 5 minutes (UptimeRobot or similar; the root route `/` answers);
 (b) for emails use the Brevo HTTPS API (the two `BREVO_*` variables below; 300 emails/day on the free plan), or demo emails from your laptop backend, or set `EMAIL_NOTIFICATIONS=off`.
@@ -68,14 +68,31 @@ Use real browsers, a phone too. Test with accounts for each role.
 4. Faculty (second account): the request shows up (alerts bell); approve with a time; the student sees it.
 5. Faculty: Master Schedule shows classes; Consultation Log and Analytics open; Print / Save as PDF works.
 6. Dean: Reports and Records open; Executive Broadcast is hidden. Admin: Provision Account, Class Schedules, Appointments (read-only).
-7. Admin > Class Schedules > Import Schedule PDF: upload gives the "not installed" message (expected on the hosted site); the draft-JSON fallback loads
+7. Admin > Class Schedules > Import Schedule PDF: a scanned form is read in under a minute ("not available right now" means `OCR_URL` is not set or the reader is down); the draft-JSON fallback loads
    `ocr/fixtures/percy.extracted.json`, Check schedule passes after ticking the name box, Confirm replaces the classes, Show import history > Undo restores them.
 8. Wait 20 minutes with no traffic, open the site: first load is slow (cold start) but works. Open Render logs and confirm no crash loop.
 
 ## 6. Defense-day tips
 - Open the site 10 minutes early to wake the backend, or keep the uptime monitor running.
 - Have the laptop backend ready as a fallback (`npm run dev` in `backend` and `frontend`), with the Atlas IP allow-list including your venue network (or `0.0.0.0/0`).
-- Do OCR demos on the laptop only: install Tesseract + poppler + `pip install opencv-python numpy pytesseract pymupdf`, set `OCR_PYTHON` if Python is not `python3`.
+- To read PDFs on the laptop: `pip install -r ocr/requirements.txt` (Tesseract is inside), set `OCR_PYTHON` if Python is not `python3`, and leave `OCR_URL` empty.
+
+## Schedule PDF reader (Vercel, no Docker)
+
+`ocr/api/read.py` is a Vercel Python function. The server checks who is asking, then sends the PDF there with a key. Vercel keeps only the SHA-256 of
+the key, so the key itself is in one place: Render. The PDF is not stored.
+
+1. Vercel: a second project from this repository. Root Directory `ocr`, no framework. Environment variable `OCR_KEY_SHA256`.
+2. Render: `OCR_URL` = `https://<the project>.vercel.app/api/read` and `OCR_KEY` = the key.
+3. Make the key in PowerShell. It goes to the clipboard (paste it in Render) and only its SHA-256 is printed (paste that in Vercel):
+
+       $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $k = [BitConverter]::ToString($b).Replace('-','').ToLower(); Set-Clipboard $k
+       [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($k))).Replace('-','').ToLower()
+
+4. Check: opening `https://<the project>.vercel.app/api/read` shows `{"ready": true}`. If an import says the reader is not available, the Render log
+   has a line starting with `[ocr]` that says why (401 = the key and its SHA-256 do not match).
+
+Limits: 4.5 MB per PDF (Vercel), about 15 seconds of processor time per sheet, stopped after 2 minutes (`ocr/vercel.json`).
 - Never put real secrets in the repo; rotate `JWT_SECRET` and the DB password after the defense if they were shared.
 
 ## What I could not verify
