@@ -1,5 +1,6 @@
 // The period and Purpose filters of the faculty Consultation Log, for Saved consultations only: a consultation
-// that still has to be completed has a 24-hour limit, so these filters never hide one. Pure functions.
+// that still has to be completed has a 24-hour limit, so these filters never hide one. The Consultation Records of the
+// Admin and the Dean use the same period rule. Pure functions.
 
 // The Purpose is free text, so "thesis  consultation" and "Thesis Consultation" are the same one.
 // Same rule as the History filter (backend utils/purposes.js).
