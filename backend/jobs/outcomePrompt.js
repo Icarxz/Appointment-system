@@ -26,15 +26,15 @@ async function sendOutcomePrompts(nowMs = Date.now()) {
     const when = `${fmtDate(apt.date)} at ${fmtTime(apt.time)}`;
     await notify(apt.facultyId, {
       type: 'APPOINTMENT_UPDATE',
-      title: 'Did this consultation take place?',
-      message: `Your consultation with ${apt.studentName} on ${when} ended an hour ago and has no outcome yet. Please sign it off in your Consultation Log, or mark it as Missed by Student.`,
+      title: 'Did your consultation appointment take place?',
+      message: `Your consultation appointment with ${apt.studentName} on ${when} ended an hour ago and is not completed yet. Please complete it in your Consultation Log, or mark it as Missed by Student.`,
       appointmentId: apt._id,
     });
     const faculty = await User.findById(apt.facultyId).select('name');
     await notify(await resolveStudentId(apt), {
       type: 'APPOINTMENT_UPDATE',
-      title: 'Did this consultation take place?',
-      message: `Your consultation with ${faculty ? faculty.name : 'your instructor'} on ${when} ended an hour ago and has no outcome yet. If the instructor did not show up, you can report it as Missed by Faculty.`,
+      title: 'Did your consultation appointment take place?',
+      message: `Your consultation appointment with ${faculty ? faculty.name : 'the faculty member'} on ${when} ended an hour ago and is not completed yet. If the faculty member did not show up, you can report it as Missed by Faculty.`,
       appointmentId: apt._id,
     });
   }

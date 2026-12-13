@@ -1,0 +1,30 @@
+{
+  "entries": [
+    { "name": "a class", "entry": { "type": "class", "dayOfWeek": 1, "startTime": "08:00", "endTime": "09:30", "subject": "CS 101", "room": "Room 5" }, "text": "CS 101, Monday 8:00 AM - 9:30 AM, Room 5" },
+    { "name": "consultation hours", "entry": { "type": "consultation", "dayOfWeek": 3, "startTime": "13:00", "endTime": "15:00" }, "text": "Consultation hours, Wednesday 1:00 PM - 3:00 PM" },
+    { "name": "added hours every week", "entry": { "type": "added", "dayOfWeek": 6, "startTime": "09:00", "endTime": "10:00", "repeat": true, "date": null }, "text": "Added consultation hours, Saturday 9:00 AM - 10:00 AM, every week" },
+    { "name": "added hours this week only", "entry": { "type": "added", "dayOfWeek": 3, "startTime": "09:00", "endTime": "10:00", "repeat": false, "date": "2026-12-16" }, "text": "Added consultation hours, Wednesday 9:00 AM - 10:00 AM, Dec 16, 2026 only" }
+  ],
+  "changes": [
+    {
+      "name": "added",
+      "change": { "kind": "added", "type": "class", "after": { "dayOfWeek": 1, "startTime": "08:00", "endTime": "09:30", "subject": "CS 101", "room": "Room 5" } },
+      "text": "Added: CS 101, Monday 8:00 AM - 9:30 AM, Room 5"
+    },
+    {
+      "name": "removed",
+      "change": { "kind": "removed", "type": "consultation", "before": { "dayOfWeek": 3, "startTime": "13:00", "endTime": "15:00" } },
+      "text": "Removed: Consultation hours, Wednesday 1:00 PM - 3:00 PM"
+    },
+    {
+      "name": "a moved class says where it was and where it is now",
+      "change": { "kind": "changed", "type": "class", "before": { "dayOfWeek": 1, "startTime": "08:00", "endTime": "09:30", "subject": "CS 101", "room": "Room 5" }, "after": { "dayOfWeek": 2, "startTime": "08:00", "endTime": "09:30", "subject": "CS 101", "room": "Room 7" } },
+      "text": "Changed: CS 101, was Monday 8:00 AM - 9:30 AM, Room 5, now Tuesday 8:00 AM - 9:30 AM, Room 7"
+    },
+    {
+      "name": "a renamed class shows both names",
+      "change": { "kind": "changed", "type": "class", "before": { "dayOfWeek": 1, "startTime": "08:00", "endTime": "09:30", "subject": "CS 101", "room": "Room 5" }, "after": { "dayOfWeek": 1, "startTime": "08:00", "endTime": "09:30", "subject": "CS 102", "room": "Room 5" } },
+      "text": "Changed: was CS 101, Monday 8:00 AM - 9:30 AM, Room 5, now CS 102, Monday 8:00 AM - 9:30 AM, Room 5"
+    }
+  ]
+}

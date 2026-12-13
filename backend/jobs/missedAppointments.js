@@ -27,15 +27,15 @@ async function markMissedFaculty() {
     const when = `${fmtDate(apt.date)} at ${fmtTime(apt.time)}`;
     await notify(apt.facultyId, {
       type: 'APPOINTMENT_UPDATE',
-      title: 'Consultation not signed off',
-      message: `Your approved consultation with ${apt.studentName} on ${when} was never completed or marked as Missed by Student, so it is now shown as Missed by Faculty. Reason: ${REASON_NOT_SIGNED_OFF} If it did take place, you can correct it in your Consultation Log within 24 hours.`,
+      title: 'Consultation appointment marked Missed by Faculty',
+      message: `Your consultation appointment with ${apt.studentName} on ${when} is now shown as Missed by Faculty. Reason: ${REASON_NOT_SIGNED_OFF} If it did take place, you can correct it in your Consultation Log within 24 hours.`,
       appointmentId: apt._id,
     });
     const student = apt.studentId || (await User.findOne({ role: 'STUDENT', name: apt.studentName }).select('_id'))?._id;
     await notify(student, {
       type: 'APPOINTMENT_UPDATE',
-      title: 'Consultation marked Missed by Faculty',
-      message: `Your consultation on ${when} was not completed by your instructor, so it is shown as Missed by Faculty. Reason: ${REASON_NOT_SIGNED_OFF}`,
+      title: 'Consultation appointment marked Missed by Faculty',
+      message: `Your consultation appointment on ${when} is now shown as Missed by Faculty. Reason: ${REASON_NOT_SIGNED_OFF}`,
       appointmentId: apt._id,
     });
   }

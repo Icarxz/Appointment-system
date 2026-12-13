@@ -57,17 +57,17 @@ test('typed text cannot reach the faculty or shared export as a live formula', (
   assert.ok(shared.includes('Profile completion'));
 });
 
-test('declined and expired requests are separate rows in both exports (expired = nobody answered)', () => {
+test('rejected and expired requests are separate rows in both exports (expired = nobody answered)', () => {
   const appointments = [
-    apt('REJECTED'),                         // a faculty decision: declined
+    apt('REJECTED'),                         // a faculty decision: rejected
     apt('REJECTED', { autoRejected: true }), // the system rejected it: expired
     apt('REJECTED', { autoRejected: true }),
   ];
   const fac = facultyCsv(appointments);
-  assert.ok(/\r\nDeclined,1\r\n/.test(fac), fac);
+  assert.ok(/\r\nRejected,1\r\n/.test(fac), fac);
   assert.ok(/\r\nExpired \(not answered in time\),2\r\n/.test(fac), fac);
   const shared = sharedCsv(appointments);
-  assert.ok(/\r\nDeclined by faculty,1\r\n/.test(shared), shared);
+  assert.ok(/\r\nRejected by faculty,1\r\n/.test(shared), shared);
   assert.ok(/\r\nExpired \(not answered in time\),2\r\n/.test(shared), shared);
 });
 

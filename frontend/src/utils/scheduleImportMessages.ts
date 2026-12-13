@@ -61,7 +61,7 @@ export function acceptedIssueMessage(issue: ImportIssue): string {
       if (issue.message.toLowerCase().includes('effectivity date')) return 'Enter an effectivity date before confirming.';
       return 'Some document details are missing. Review them before confirming.';
     case 'WORKLOAD_MISMATCH':
-      return 'Compare the teaching blocks with the workload hours shown on the PDF.';
+      return 'Compare the classes with the workload hours shown on the PDF.';
     case 'CONSULT_TOTAL':
       return 'Check the consultation hours total against the required 4 hours per week.';
     default:

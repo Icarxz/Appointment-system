@@ -45,11 +45,11 @@ export default function DeanConsultationSettings({ onChanged }: { onChanged?: (s
     <Box bg={C.surface} p={6} borderRadius="lg" borderWidth="1px" borderColor={C.border} shadow="sm" maxW="640px">
       <Heading size="sm" color={C.text} mb={1}>Student consultation requests</Heading>
       <Text fontSize="sm" color={C.textMid} mb={4}>
-        Turn this on to let students request a consultation with you. You will then see Requests and My Analytics in your menu.
+        Turn this on to let students request consultation appointments with you. You will then see Requests and My Analytics in your menu.
       </Text>
       <FormControl display="flex" alignItems="center" mb={5}>
         <Switch id="dean-accepts" isChecked={settings.acceptsConsultations} isDisabled={busy}
-          onChange={(e) => save({ acceptsConsultations: e.target.checked }, e.target.checked ? 'Students can now request you' : 'Students can no longer request you')} />
+          onChange={(e) => save({ acceptsConsultations: e.target.checked }, e.target.checked ? 'Students can now send you requests' : 'Students can no longer send you requests')} />
         <FormLabel htmlFor="dean-accepts" mb={0} ml={3} color={C.text}>{settings.acceptsConsultations ? 'Accepting requests' : 'Not accepting requests'}</FormLabel>
       </FormControl>
       <FormControl>
@@ -61,7 +61,7 @@ export default function DeanConsultationSettings({ onChanged }: { onChanged?: (s
           <Button size="sm" colorScheme="blue" isLoading={busy} isDisabled={!limitValid || limitNumber === settings.weeklyRequestLimit}
             onClick={() => save({ weeklyRequestLimit: limitNumber }, 'Weekly limit saved')}>Save limit</Button>
         </HStack>
-        <Text fontSize="xs" color={C.textMid} mt={2}>Declined, expired and student-cancelled requests do not count toward the limit.</Text>
+        <Text fontSize="xs" color={C.textMid} mt={2}>Rejected, expired, missed and cancelled requests do not count toward the limit.</Text>
       </FormControl>
     </Box>
   );

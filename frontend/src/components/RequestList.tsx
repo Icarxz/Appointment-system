@@ -4,17 +4,21 @@ import {
   Badge, Box, Button, Flex, Grid, Heading, HStack, IconButton, Menu, MenuButton, MenuItem, MenuList, Text,
 } from '@chakra-ui/react';
 import { RepeatIcon } from '@chakra-ui/icons';
-import { formatTime } from './dateUtils';
+import { formatLength, formatTimeRange } from './dateUtils';
 import AppealControls from './AppealControls';
 import { statusColor, statusLabel, isBeforeCutoff, hasStarted, canMarkMissedNow, canCorrectMissNow, reasonLine, CANCEL_CUTOFF_HOURS } from './appointmentStatus';
 import { useNavPalette } from '../utils/uiTokens';
 import SearchableSelect from './SearchableSelect';
+import HistoryToolbar from './HistoryToolbar';
+import { newPeriod, periodRange } from '../utils/periods.ts';
+import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { GENDER_OPTIONS, matchesGender } from './PeopleUi';
 import {
-  NEXT_ACTION_LABELS, NO_FILTERS, applyFilters, distinct, facultyNextActions, groupByRequestedDay, nextActions, paginate,
+  NEXT_ACTION_LABELS, NO_FILTERS, applyFilters, distinct, facultyNextActions, filterByPeriod, groupByRequestedDay, nextActions, paginate,
   professorKey, sortPendingFirst, studentKey,
 } from '../utils/requestList';
 import type { Filters, ListItem, NextAction } from '../utils/requestList';
+import { groupMates } from '../utils/groupMates';
 import { TERMS } from '../utils/terms';
 
 // The request list of the student ("My Requests") and of the faculty member ("Appointment Requests"): filters (person,
@@ -57,10 +61,15 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   const [page, setPage] = useState(1);
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc'); // order of the list by date requested
   const [gender, setGender] = useState('');                       // faculty list only: the student's gender
-  useEffect(() => { setPage(1); }, [filters, sortDir, gender]);
+  const [period, setPeriod] = useState(() => newPeriod('all'));
+  const { calendar, failed: calendarFailed } = useTermCalendar();
+  const { from, to } = periodRange(period, calendar);
+  useEffect(() => { setPage(1); }, [filters, sortDir, gender, from, to]);
 
   const isStudent = role === 'STUDENT';
   const isAdmin = role === 'ADMIN';
+  // A row goes on one line only where all its columns fit; the Admin's has one more. Below that it is a two-column card.
+  const oneLine = isAdmin ? 'xl' : 'lg';
   const purposeLabel = 'Purpose'; // same word for everyone (the student picks a "Purpose of Meeting" when booking)
   const personKey = isStudent || isAdmin ? professorKey : studentKey; // the one person filter: a student filters by professor, the Admin too
   const actionsOf = (a: ListItem): NextAction[] => (isAdmin ? [] : isStudent ? nextActions(a, canCancelNow, (x) => canMarkMissedNow(x.date, x.time)) : facultyNextActions(a, { canCancel: canCancelNow(a), started: hasStarted(a.date, a.time), missOpen: canMarkMissedNow(a.date, a.time) }));
@@ -71,11 +80,11 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   const statuses = distinct(requests.map(a => a.status));
 
   // Pending requests stay on top (the one waiting longest first); answered ones follow below.
-  const ordered = sortPendingFirst(applyFilters(requests as ListItem[], filters, actionsOf, personKey), sortDir === 'asc') as any[];
+  const ordered = sortPendingFirst(applyFilters(filterByPeriod(requests as ListItem[], { from, to }), filters, actionsOf, personKey), sortDir === 'asc') as any[];
   const shown = role === 'FACULTY' && gender ? ordered.filter(a => matchesGender(a.studentId?.gender, gender)) : ordered;
   const paged = paginate(shown, page, PAGE_SIZE);
-  const groups = groupByRequestedDay(paged.rows as ListItem[]) as { day: string; items: any[] }[];
-  const filtering = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS) || !!gender || sortDir !== 'desc';
+  const groups = groupByRequestedDay(paged.rows as ListItem[]) as { key: string; day: string; items: any[] }[];
+  const filtering = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS) || !!gender || sortDir !== 'desc' || period.kind !== 'all';
   const filterCount = (isAdmin ? 3 : 4) + 1 + (role === 'FACULTY' ? 1 : 0); // + Sort by date, + Gender (faculty)
   const set = (patch: Partial<Filters>) => setFilters(f => ({ ...f, ...patch }));
 
@@ -87,7 +96,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   );
 
   const field = (label: string, value: ReactNode, span = false) => (
-    <Box minW={0} gridColumn={span ? { base: '1 / -1', md: 'auto' } : undefined}>
+    <Box minW={0} gridColumn={span ? { base: '1 / -1', [oneLine]: 'auto' } : undefined}>
       <Text fontSize="sm" fontWeight="700" color={C.text}>{label}</Text>
       {value}
     </Box>
@@ -102,17 +111,19 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
     if (actions.includes('CAN_REPORT_FACULTY_MISSED') && onReportFacultyMissed) menuItems.push({ key: 'facultymissed', label: 'Report Missed by Faculty', run: () => onReportFacultyMissed(apt) });
     if (actions.includes('CAN_MARK_NO_SHOW') && onNoShow) menuItems.push({ key: 'noshow', label: 'Mark Missed by Student', run: () => onNoShow(apt) });
     const bar = answerBar ? answerBar(apt) : null;
+    const mates = role === 'FACULTY' ? groupMates(apt, requests) : []; // students are never shown each other's names
     return (
       <Box key={apt._id} bg={C.surface} borderWidth="1px" borderColor={C.border} borderRadius="lg" px={4} py={3}>
         <Grid
-          gap={3} alignItems="center"
-          templateColumns={{ base: 'repeat(2, minmax(0, 1fr))', md: isAdmin
-            ? '100px minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(150px, 1.2fr) max-content'
-            : '100px minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(150px, 1.3fr) max-content' }}
+          gap={3} alignItems={{ base: 'start', [oneLine]: 'center' }}
+          templateColumns={{ base: 'repeat(2, minmax(0, 1fr))', [oneLine]: isAdmin
+            ? '9.75rem minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(150px, 1.2fr) max-content'
+            : '9.75rem minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(150px, 1.3fr) max-content' }}
         >
           {field('Time', (
             <>
-              <Text fontSize="sm" color={C.text}>{formatTime(apt.time)}</Text>
+              <Text fontSize="sm" color={C.text} whiteSpace={{ [oneLine]: 'nowrap' }}>{formatTimeRange(apt.time, apt.duration)}</Text>
+              <Text fontSize="xs" color={C.textMid}>{formatLength(apt.duration)}</Text>
               <Text fontSize="xs" color={C.textMid}>{dayHeading(apt.date)}</Text>
             </>
           ))}
@@ -128,6 +139,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
               <>
                 <Text fontSize="sm" color={C.text} overflowWrap="anywhere">{apt.studentName}</Text>
                 {apt.studentSection && <Text fontSize="xs" color={C.textMid}>{apt.studentSection}</Text>}
+                {mates.length > 0 && <Text fontSize="xs" color={C.textMid} overflowWrap="anywhere">In a group with {mates.join(', ')}</Text>}
               </>
             ))}
           {field(purposeLabel, <Text fontSize="sm" color={C.text} noOfLines={2} title={apt.reason}>{apt.reason}{apt.groupId && <Text as="span" ml={2} fontSize="xs" color={C.textMid}>(Group session)</Text>}</Text>, true)}
@@ -135,12 +147,12 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
             <Box>
               <Badge colorScheme={statusColor(apt.status)} px={2} py={1} borderRadius="md">{statusLabel(apt.status)}</Badge>
               {cancelClosed && <Text fontSize="xs" color={C.textMid} mt={1}>Cancellation closed (less than {CANCEL_CUTOFF_HOURS} hour before).</Text>}
-              {role === 'FACULTY' && canCorrectMissNow(apt) && <Text fontSize="xs" color={C.textMid} mt={1}>If it did take place, open the Consultation Log (Pending consultations) within 24 hours of the miss to correct it.</Text>}
+              {role === 'FACULTY' && canCorrectMissNow(apt) && <Text fontSize="xs" color={C.textMid} mt={1}>If it did take place, complete it in your Consultation Log within 24 hours of the mark to correct it.</Text>}
               {!isAdmin && reasonLine(apt, role) && <Text fontSize="xs" color={C.textMid} mt={1}>{reasonLine(apt, role)}</Text>}
               {!isAdmin && <AppealControls apt={apt} role={role as 'STUDENT' | 'FACULTY'} onChanged={onChanged} />}
             </Box>
           ), true)}
-          <HStack spacing={2} justify={{ base: 'flex-start', md: 'flex-end' }} gridColumn={{ base: '1 / -1', md: 'auto' }}>
+          <HStack spacing={2} justify={{ base: 'flex-start', [oneLine]: 'flex-end' }} gridColumn={{ base: '1 / -1', [oneLine]: 'auto' }}>
             <Button size="sm" variant="outline" onClick={() => onViewDetails(apt._id)}>View Details</Button>
             {isAdmin ? null : menuItems.length > 0 ? (
               <Menu placement="bottom-end">
@@ -190,8 +202,12 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
           ))}
         </Grid>
         <IconButton aria-label="Clear filters" title="Clear filters" icon={<RepeatIcon />} variant="outline" bg={C.surface} borderColor={C.border}
-          isDisabled={!filtering} onClick={() => { setFilters(NO_FILTERS); setGender(''); setSortDir('desc'); }} />
+          isDisabled={!filtering} onClick={() => { setFilters(NO_FILTERS); setGender(''); setSortDir('desc'); setPeriod(newPeriod('all')); }} />
       </Flex>
+      <Box mb={5}>
+        <HistoryToolbar period={period} onChange={setPeriod} calendar={calendar} calendarFailed={calendarFailed}
+          dateBasis={`The period follows the scheduled date. Requests still waiting for ${role === 'FACULTY' ? 'your' : 'an'} answer always stay on the list.`} />
+      </Box>
 
       {requests.length === 0 && <Text textAlign="center" py={10} color={C.textMid}>{isStudent ? 'You have no requests yet.' : isAdmin ? 'No consultation appointments yet.' : 'No requests yet.'}</Text>}
       {requests.length > 0 && shown.length === 0 && (
@@ -199,7 +215,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
       )}
 
       {groups.map(g => (
-        <Box key={g.day || 'older'} mb={5}>
+        <Box key={g.key} mb={5}>
           <Heading as="h3" size="sm" color={C.text} mb={2}>{g.day ? `Requested ${dayHeading(g.day)}` : 'Earlier requests'}</Heading>
           <Flex direction="column" gap={2}>{g.items.map(row)}</Flex>
         </Box>

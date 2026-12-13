@@ -66,7 +66,7 @@ export default function ImportSessionMinimizedBar() {
           <HStack justify="flex-end">
             <Button size="sm" variant="ghost" isDisabled={state.bulkSubmitting} onClick={() => setConfirmCfg({
               title: 'Discard this import?',
-              body: <>The PDFs, edits, and check results in this import session will be cleared.</>,
+              body: <>The PDFs, your edits and the check results will be cleared.</>,
               confirmLabel: 'Discard import',
               run: actions.clear,
             })}>Discard</Button>

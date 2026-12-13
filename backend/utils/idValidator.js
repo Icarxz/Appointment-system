@@ -14,7 +14,7 @@ function validateId(raw, kind, currentYear = new Date().getFullYear()) {
   const isStudent = kind === 'STUDENT';
   const hint = isStudent ? STUDENT_ID_HINT(currentYear) : EMPLOYEE_ID_HINT(currentYear);
   if (!(isStudent ? STUDENT_ID_REGEX : EMPLOYEE_ID_REGEX).test(id)) {
-    return { ok: false, id, error: `Invalid ${isStudent ? 'Student' : 'Employee'} ID format. Expected: ${hint}` };
+    return { ok: false, id, error: `The ${isStudent ? 'School' : 'Employee'} ID must look like ${hint}.` };
   }
   if (Number(id.slice(0, 4)) > currentYear) {
     return { ok: false, id, error: `The year in this ID must be ${currentYear} or earlier.` };

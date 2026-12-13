@@ -4,7 +4,7 @@
 // schedule to show. For a date:
 //   1. the "ceiling" is the date's semester, or on a break the semester that ended before it (utils/semesters.js);
 //   2. the faculty's schedule is their latest semester ON OR BEFORE the ceiling (so a semester with nothing prepared
-//      keeps showing the previous one: carry-over at read time, before the daily job copies it);
+//      keeps showing the previous one: carry-over at read time, nothing is copied);
 //   3. when that semester alternates, only every-week entries and the entries of that week's set apply; when it does
 //      not, standby entries (the set not kept when Set A / Set B was turned off, Doc 3 Q6) do not apply at all;
 //   4. "This week only" added hours (repeat false) apply on their own date only (Doc 3 Q2).

@@ -4,9 +4,16 @@ const Term = require('../models/Term');
 const { requireAuth } = require('../middleware/auth');
 const { validateTerm, buildTermCalendar } = require('../utils/termCalendar');
 const { manilaNow } = require('../utils/manilaTime');
+const { appendHistoryEvent } = require('../utils/historyEvents');
+const { valueChanges } = require('../utils/accountChanges');
 
 const router = express.Router();
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
+
+const termFacts = (term) => ({ term: term.name, academicYear: term.academicYear, startDate: term.startDate, endDate: term.endDate });
+const recordTerm = (req, eventType, details) => appendHistoryEvent({
+  userId: req.user.userId, actorId: req.user.userId, actorRole: req.user.role, eventType, details,
+});
 
 router.get('/', requireAuth(ALL_ROLES), async (req, res) => {
   try {
@@ -39,6 +46,7 @@ router.post('/', requireAuth(['ADMIN']), async (req, res) => {
     if (!validation.ok) return res.status(400).json({ error: validation.error });
 
     const term = await Term.create({ ...validation.value, createdBy: req.user.userId });
+    await recordTerm(req, 'TERM_ADDED', termFacts(term));
     res.status(201).json(term);
   } catch (error) {
     console.error('Term creation failed:', error.message);
@@ -56,8 +64,11 @@ router.put('/:id', requireAuth(['ADMIN']), async (req, res) => {
     const validation = validateTerm(req.body || {}, existing);
     if (!validation.ok) return res.status(400).json({ error: validation.error });
 
+    const before = termFacts(term);
     Object.assign(term, validation.value);
     await term.save();
+    const changes = valueChanges(before, termFacts(term));
+    if (changes.length) await recordTerm(req, 'TERM_UPDATED', { ...termFacts(term), changes });
     res.json(term);
   } catch (error) {
     console.error('Term update failed:', error.message);
@@ -71,6 +82,7 @@ router.delete('/:id', requireAuth(['ADMIN']), async (req, res) => {
     const term = await Term.findById(req.params.id);
     if (!term) return res.status(404).json({ error: 'Term not found.' });
     await term.deleteOne();
+    await recordTerm(req, 'TERM_DELETED', termFacts(term));
     res.json({ message: 'Term deleted.' });
   } catch (error) {
     console.error('Term deletion failed:', error.message);

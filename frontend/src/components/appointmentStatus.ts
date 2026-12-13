@@ -1,4 +1,5 @@
 // One place for how appointment statuses are named and coloured on every dashboard.
+import type { GroupOptions } from '../utils/groupMates';
 const LABELS: Record<string, string> = {
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
@@ -103,12 +104,12 @@ export const MISS_GRACE_MINUTES = 30;
 export const canMarkMissedNow = (date: string, time: string): boolean =>
   Date.now() >= new Date(`${date}T${time}:00+08:00`).getTime() + MISS_GRACE_MINUTES * 60000;
 
-// A marked miss can still be corrected (signed off as completed) for 24 hours after it was marked
-// (must match CORRECTION_HOURS in backend/utils/appointmentTime.js).
+// A miss marked by the faculty member or the system can be corrected (completed) for 24 hours after it was marked. One the
+// student reported cannot. Same rule as canCorrectMiss and CORRECTION_HOURS in backend/utils/appointmentTime.js.
 export const CORRECTION_HOURS = 24;
 
-export const canCorrectMissNow = (apt: { status: string; missedAt?: string; updatedAt?: string }): boolean => {
-  if (apt.status !== 'MISSED (STUDENT)' && apt.status !== 'MISSED (FACULTY)') return false;
+export const canCorrectMissNow = (apt: { status: string; missedBy?: string; missedAt?: string; updatedAt?: string }): boolean => {
+  if ((apt.status !== 'MISSED (STUDENT)' && apt.status !== 'MISSED (FACULTY)') || apt.missedBy === 'STUDENT') return false;
   const since = apt.missedAt || apt.updatedAt;
   return !!since && Date.now() - new Date(since).getTime() <= CORRECTION_HOURS * 3600000;
 };
@@ -130,6 +131,10 @@ export interface RequestRow {
   missedBy?: 'FACULTY' | 'STUDENT' | 'SYSTEM';
   /** Only on a pending request that has not started yet. */
   availableWindow?: AvailableWindow;
+  /** Only on a pending request that can be approved together with others (same date, time and Purpose). */
+  groupOptions?: GroupOptions;
+  /** Set when this request belongs to a group session (up to 3 students). */
+  groupId?: string;
   /** Set when the professor approved a different start than the student asked for. */
   requestedTime?: string;
   studentName?: string;

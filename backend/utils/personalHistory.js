@@ -1,21 +1,33 @@
 const { buildCsv } = require('./csvExport');
 const { formatManilaDateTime, manilaNow } = require('./manilaTime');
+const { ACTIVITY_GROUPS } = require('./eventGroups');
+const { endTimeOf } = require('./timeMath');
+const { changeLines, staffDetails } = require('./scheduleChanges');
 
 const personalAppointmentFilter = (userId) => ({
   $or: [{ studentId: userId }, { facultyId: userId }],
 });
 
-const personalHistoryFilter = (userId) => ({ userId });
+// Log ins and log outs are for the Admin's System Activity page only, never part of a personal history.
+const personalHistoryFilter = (userId) => ({ userId, eventType: { $nin: ACTIVITY_GROUPS.LOGIN } });
 
-function personalHistoryCsv(history) {
-  const events = (history.events || []).map(event => [
-    formatManilaDateTime(event.occurredAt), event.eventType, event.actorRole, JSON.stringify(event.details || {}),
-  ]);
+function personalHistoryCsv(history, { own = true } = {}) {
+  const events = (history.events || []).map(event => {
+    const { scheduleChanges, hoursChanged, ...details } = event.details || {}; // written out in words in the last column
+    return [formatManilaDateTime(event.occurredAt), event.eventType, event.actorRole, JSON.stringify(details), changeLines(event.eventType, event.details).join('; ')];
+  });
   const appointments = (history.appointments || []).map(appointment => [
-    formatManilaDateTime(appointment.createdAt), 'APPOINTMENT', appointment.date, appointment.time, appointment.status,
+    formatManilaDateTime(appointment.createdAt), 'APPOINTMENT', appointment.date, appointment.time,
+    endTimeOf(appointment.time, appointment.duration), appointment.duration || 60, appointment.status,
     appointment.reason, appointment.casePresented, appointment.interventionTaken, appointment.remarks,
   ]);
-  const statuses = (history.statuses || []).map(entry => [formatManilaDateTime(entry.timestamp), 'FACULTY_STATUS', entry.status, entry.note]);
+  // Status & Notices (utils/statusTimeline.js), one row per status or notice
+  const KIND = { STATUS: 'Status', NOTICE: 'Notice', OLD: 'Older record' };
+  const STATE = { UPCOMING: 'Upcoming', NOW: 'Now', ENDED: 'Ended', ENDED_EARLY: 'Ended early', CANCELLED: 'Cancelled' };
+  const statuses = (history.statusLog || []).map(row => [
+    formatManilaDateTime(row.startAt), row.endAt ? formatManilaDateTime(row.endAt) : '', KIND[row.kind] || row.kind, row.label,
+    STATE[row.state] || row.state, row.endedAt ? formatManilaDateTime(row.endedAt) : '', row.reason, row.makeUpInfo,
+  ]);
   const classes = (history.schedule && history.schedule.classes || []).map(block => [
     'Current class', block.dayOfWeek, block.startTime, block.endTime, block.subject, block.room,
   ]);
@@ -40,12 +52,14 @@ function personalHistoryCsv(history) {
     ]),
   ]);
 
+  // own: false when the Admin exports someone else's history, so the titles do not say "My".
+  const title = (text) => (own ? `My ${text}` : text.charAt(0).toUpperCase() + text.slice(1));
   return buildCsv([
     { title: 'Account', header: ['Item', 'Timestamp'], rows: [['First activated', formatManilaDateTime(history.activatedAt)]] },
-    { title: 'My account and schedule events', header: ['Timestamp', 'Event', 'Actor role', 'Details'], rows: events },
-    { title: 'My appointments and consultations', header: ['Created', 'Type', 'Date', 'Time', 'Status', 'Purpose', 'Case presented', 'Intervention', 'Remarks'], rows: appointments },
-    { title: 'My status history', header: ['Timestamp', 'Type', 'Status', 'Note'], rows: statuses },
-    { title: 'My current schedule', header: ['Type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: [...classes, ...consultationHours, ...addedHours] },
+    { title: title('account and schedule events'), header: ['Timestamp', 'Event', 'Actor role', 'Details', 'What changed'], rows: events },
+    { title: title('appointments and consultations'), header: ['Created', 'Type', 'Date', 'Start time', 'End time', 'Length (minutes)', 'Status', 'Purpose', 'Case presented', 'Intervention', 'Remarks'], rows: appointments },
+    { title: title('status and notices'), header: ['Start', 'Planned end', 'Kind', 'Status', 'State', 'Ended or cancelled', 'Reason', 'Make-up'], rows: statuses },
+    { title: title('current schedule'), header: ['Type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: [...classes, ...consultationHours, ...addedHours] },
     { title: 'Schedule import history', header: ['Timestamp', 'Status', 'Effective date', 'Term', 'Academic year', 'Block type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: imports },
   ]);
 }
@@ -63,8 +77,40 @@ function filterPersonalHistory(history, { from = '', to = '' } = {}) {
     events: (history.events || []).filter((event) => inRange(manilaDay(event.occurredAt))),
     appointments: (history.appointments || []).filter((appointment) => inRange(appointment.date)),
     statuses: (history.statuses || []).filter((entry) => inRange(manilaDay(entry.timestamp))),
+    statusLog: (history.statusLog || []).filter((row) => inRange(manilaDay(row.startAt))),
     schedule: { ...schedule, imports: (schedule.imports || []).filter((entry) => inRange(entry.effectivityDate)) },
   };
 }
 
-module.exports = { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory };
+// A person's own history: they see that something changed. The old and new values (details.changes,
+// utils/accountChanges.js) are for the Admin only.
+function historyForSelf(history) {
+  return {
+    ...history,
+    events: (history.events || []).map((event) => {
+      const { changes, ...details } = event.details || {};
+      return changes ? { ...event, details } : event;
+    }),
+  };
+}
+
+// Someone's history as the Admin sees it (Phase 3 per-user view): consultation hours are shown to the
+// faculty member themselves only (Doc 3), so they are left out, also from each import and from the
+// details of the hours events and the "What changed" lists (the event itself stays, so the change is still on record). Classes stay.
+const HOURS_EVENTS = new Set(['ADDED_CONSULTATION_HOURS', 'ADDED_CONSULTATION_HOURS_REMOVED', 'CONSULTATION_HOURS_REPLACED']);
+function historyForStaff(history) {
+  const schedule = history.schedule || {};
+  return {
+    ...history,
+    events: (history.events || []).map((event) => (
+      HOURS_EVENTS.has(event.eventType) ? { ...event, details: {} } : { ...event, details: staffDetails(event.details) })),
+    schedule: {
+      ...schedule,
+      consultationHours: [],
+      addedHours: [],
+      imports: (schedule.imports || []).map((entry) => ({ ...entry, consultationHours: [] })),
+    },
+  };
+}
+
+module.exports = { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForSelf, historyForStaff };

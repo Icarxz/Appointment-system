@@ -7,7 +7,12 @@ import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
 import ScheduleDraftCalendar from './ScheduleDraftCalendar';
 import { authFetch } from './authFetch';
+import { friendlyError, responseError } from '../utils/friendlyError';
 import { useImportSession } from '../context/ImportSessionContextCore';
+import { fileNameShowsName } from '../utils/facultyMatch';
+import ScheduleChangeList from './ScheduleChangeList';
+import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleChanges';
+import type { TabsInfo } from '../utils/scheduleTabs';
 import {
   acceptedIssueMessage, blockingIssueMessage, IMPORT_BLOCKING_ACTION, IMPORT_WARNING_ACTION, parsedWarningDisplay,
 } from '../utils/scheduleImportMessages';
@@ -23,7 +28,7 @@ const API = import.meta.env.VITE_API_URL;
 
 interface HistoryItem { id: string; status: string; effectivityDate: string; term: string; academicYear: string; confirmedAt: string; failureReason: string; classBlocks: number; consultationBlocks: number; scheduleName?: string | null }
 interface TabChoice { _id: string; name: string }
-interface TabList { sets: TabChoice[]; inUse: string[]; today: { setId: string } }
+interface TabList { sets: TabChoice[]; inUse: string[]; today: { setId: string }; alternate: TabsInfo['alternate'] }
 
 interface Props { facultyId: string; facultyName: string; mode: 'admin' | 'faculty'; isOpen: boolean }
 
@@ -44,6 +49,15 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
 
   // The person's schedule tabs for "Which schedule?" (single import only; the bulk import fills the schedule in use on
   // each effectivity date). The first choice is the schedule in use today.
+
+  // "Effective from" (comment 4): the effectivity date, or today when that date has passed (the import is applied right away).
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+  const dateChosen = /^\d{4}-\d{2}-\d{2}$/.test(effDate);
+  const startsOn = effDate > today ? effDate : today;
+  const scheduleTabs = single && chosen ? tabs : null; // the bulk import fills the schedule in use on the date
+  const effective = dateChosen
+    ? effectiveText({ date: effectiveDate(scheduleTabs, chosen?._id || '', startsOn), today, from: startsOn, name: chosen?.name || '' })
+    : '';
   const { setScheduleSetId } = actions;
   const hasDraft = Boolean(parsed);
   useEffect(() => {
@@ -64,16 +78,27 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
 
   // Step 1a: upload the scanned PDF; the server reads it with OCR and sends back editable rows
   const uploadPdf = actions.uploadPdf;
+  // A faculty member or Dean importing a file whose name does not show their name is asked first (owner decision, Dec 12, 2026).
+  // It never blocks: an honest scan may be called scan0001.pdf. The printed name is still checked after the PDF is read.
+  const pickPdf = (file: File | undefined) => {
+    if (!file || mode !== 'faculty' || fileNameShowsName(file.name, facultyName)) { uploadPdf(file); return; }
+    setConfirmCfg({
+      title: 'Is this your schedule?',
+      body: <>The file name <b>{file.name}</b> does not show your name ({facultyName}). Import it only if it is your own schedule.</>,
+      confirmLabel: 'Yes, it is mine', cancelLabel: 'Choose another file', run: () => uploadPdf(file),
+    });
+  };
   const loadFile = actions.loadFile;
   const check = actions.check;
   const confirm = actions.confirm;
   const askConfirm = () => {
-    const future = /^\d{4}-\d{2}-\d{2}$/.test(effDate) && effDate > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    const future = dateChosen && effDate > today;
+    const summary = <Text mt={3}><b>What changed:</b> {changeSummary(report?.changes || [])}<br /><b>Effective from:</b> {effective}</Text>;
     setConfirmCfg({
-      title: future ? 'Schedule this class schedule?' : 'Replace the current schedule?',
+      title: future ? 'Start this schedule on a later date?' : 'Replace the current schedule?',
       body: future
-        ? <>The new schedule for <b>{facultyName}</b>{chosen ? <> goes into <b>{chosen.name}</b> and</> : ''} will start on <b>{effDate}</b>. Until then the current schedule stays. It is checked again on that day.</>
-        : <>This replaces all of <b>{facultyName}</b>'s classes and official consultation hours{chosen ? <> in <b>{chosen.name}</b></> : ''} with the {classes.length} class(es) and {hours.length} consultation block(s) shown here. The old schedule is kept in the import history and can be undone. Appointments are not changed.{chosen && !chosenInUse ? <> {chosen.name} is on standby, so students keep seeing {inUseNames || 'the active schedule'}.</> : ''}</>,
+        ? <>The new schedule for <b>{facultyName}</b>{chosen ? <> goes into <b>{chosen.name}</b></> : ' starts'} on <b>{effDate}</b>. Until then the current schedule stays. It is checked again on that day.{summary}</>
+        : <>This replaces all of <b>{facultyName}</b>'s classes and official consultation hours{chosen ? <> in <b>{chosen.name}</b></> : ''} with the {classes.length} class(es) and {hours.length} consultation block(s) shown here. The old schedule is kept in the import history and can be undone. Appointments are not changed.{chosen && !chosenInUse ? <> {chosen.name} is on standby, so students keep seeing {inUseNames || 'the active schedule'}.</> : ''}{summary}</>,
       confirmLabel: future ? 'Schedule it' : 'Replace schedule', run: confirm,
     });
   };
@@ -82,14 +107,14 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
       const res = await authFetch(`${API}/api/schedule-import/history/${encodeURIComponent(facultyId)}`);
       const data = await res.json();
       setHistory(res.ok ? data : []);
-      if (!res.ok) toast({ title: 'Could not load the history', description: data.error, status: 'error', duration: 4000 });
+      if (!res.ok) toast({ title: 'Could not load the history', description: friendlyError(responseError(res, data.error), 'Please try again.'), status: 'error', duration: 4000 });
     } catch { toast({ title: 'Could not reach the server', status: 'error', duration: 4000 }); }
   };
   const act = async (id: string, what: 'rollback' | 'cancel') => {
     try {
       const res = await authFetch(`${API}/api/schedule-import/${id}/${what}`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { toast({ title: what === 'rollback' ? 'Could not undo' : 'Could not cancel', description: data.error, status: 'error', duration: 7000, isClosable: true }); return; }
+      if (!res.ok) { toast({ title: what === 'rollback' ? 'Could not undo' : 'Could not cancel', description: friendlyError(responseError(res, data.error), 'Please try again.'), status: 'error', duration: 7000, isClosable: true }); return; }
       toast({ title: what === 'rollback' ? 'Previous schedule restored' : 'Scheduled import cancelled', status: 'success', duration: 3000 });
       if (what === 'rollback') actions.notifyApplied();
       loadHistory();
@@ -105,7 +130,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
     title: state.kind === 'bulk' ? 'Cancel this schedule review?' : 'Discard this schedule import?',
     body: state.kind === 'bulk'
       ? <>The edits and check results for this PDF will be discarded. The rest of the bulk import will remain.</>
-      : <>The PDF, edits, and check results in this import session will be cleared.</>,
+      : <>The PDF, your edits and the check results will be cleared.</>,
     confirmLabel: state.kind === 'bulk' ? 'Cancel review' : 'Discard import',
     run: state.kind === 'bulk' ? actions.closeReview : actions.clear,
   });
@@ -121,7 +146,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
               <Alert status="success" borderRadius="md"><AlertIcon />
                 <Text fontSize="sm">{outcome.status === 'ACTIVE'
                   ? <><b>Schedule applied.</b> {facultyName}'s class schedule and official consultation hours{outcome.scheduleName ? ` in ${outcome.scheduleName}` : ''} were replaced{outcome.counts ? ` (${outcome.counts.classes} class(es), ${outcome.counts.hours} consultation block(s))` : ''}. The previous schedule is in the import history.</>
-                  : <><b>Schedule scheduled.</b> It will be applied{outcome.scheduleName ? ` to ${outcome.scheduleName}` : ''} on {outcome.effectivityDate} after one more check. The current schedule stays until then.</>}</Text>
+                  : <><b>Import scheduled.</b> It will be applied{outcome.scheduleName ? ` to ${outcome.scheduleName}` : ''} on {outcome.effectivityDate} after one more check. The current schedule stays until then.</>}</Text>
               </Alert>
               <HStack justify="flex-end"><Button colorScheme="blue" onClick={state.kind === 'bulk' ? actions.closeReview : actions.clear}>Done</Button></HStack>
             </VStack>
@@ -130,7 +155,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
               <Alert status="info" borderRadius="md"><AlertIcon />
                 <Text fontSize="sm">Upload the scanned Faculty Individual Load form (PDF, up to 10 MB). It is read automatically, then you correct and check it here. Nothing is saved or changed yet.</Text>
               </Alert>
-              <Input type="file" accept="application/pdf,.pdf" pt={1} isDisabled={reading} onChange={e => { uploadPdf(e.target.files?.[0]); e.target.value = ''; }} aria-label="Schedule PDF" />
+              <Input type="file" accept="application/pdf,.pdf" pt={1} isDisabled={reading} onChange={e => { pickPdf(e.target.files?.[0]); e.target.value = ''; }} aria-label="Schedule PDF" />
               {reading && <HStack><Spinner size="sm" /><Text fontSize="sm" color={muted}>Reading the PDF. This can take up to a minute.</Text></HStack>}
               {uploadError && (
                 <Alert status="error" borderRadius="md" role="alert">
@@ -251,6 +276,17 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                     </Alert>
                   ))}
                 </VStack>
+              )}
+
+              {report?.changes ? (
+                <Box borderWidth="1px" borderRadius="md" p={3} role="group" aria-label="What changed">
+                  <Text fontWeight={700} mb={2}>What changed{chosen && single ? ` in ${chosen.name}` : ''}</Text>
+                  <ScheduleChangeList changes={report.changes} effective={effective || 'the effectivity date you choose before you confirm'}
+                    emptyText="Nothing changed: this PDF has the same classes and consultation hours as the current schedule." />
+                  {dateChosen && effDate < today && <Text fontSize="xs" color={muted}>The effectivity date, {effDate}, has passed, so the schedule takes effect when you confirm it.</Text>}
+                </Box>
+              ) : (
+                <Text fontSize="sm" color={muted}>Select Check schedule to see what this import changes.</Text>
               )}
 
               {report?.ok && (

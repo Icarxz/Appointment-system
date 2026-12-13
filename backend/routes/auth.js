@@ -5,6 +5,7 @@ const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
 const RosterEntry = require('../models/RosterEntry');
 const { requireAuth } = require('../middleware/auth');
+const { sendError } = require('../utils/errorReply');
 const { decideSignIn, parseList, isProfileComplete, requiresCredentialConfirmation, audienceMismatch, loginNeedsAccount } = require('../utils/signInPolicy');
 const { validateId } = require('../utils/idValidator');
 const { normalizePersonName } = require('../utils/personName');
@@ -13,16 +14,28 @@ const { isProgram, programOfPosition, effectiveProgram } = require('../utils/pro
 const { isEmploymentType } = require('../utils/employment');
 const { isValidCohort, cohortLabel } = require('../utils/studentCohort');
 const { appendHistoryEvent } = require('../utils/historyEvents');
+const { trackedValues, profileUpdate } = require('../utils/accountChanges');
+const HistoryEvent = require('../models/HistoryEvent');
 
 const router = express.Router();
 
+// Per address. High because a whole campus can share one Wi-Fi address, and there is no password here to guess.
 const googleLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, max: 40,
-  message: { error: 'Too many sign-in attempts. Please try again in a few minutes.' }
+  windowMs: 15 * 60 * 1000, max: 300,
+  message: { error: 'Too many log in attempts. Please try again in a few minutes.' }
 });
 
 const signToken = (user) =>
   jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '8h' });
+
+// A log in or log out must work even when the log cannot be written.
+async function recordSession(user, eventType, details = {}) {
+  try {
+    await appendHistoryEvent({ userId: user._id, eventType, actorId: user._id, actorRole: user.role, details });
+  } catch (error) {
+    console.error(`${eventType} was not recorded:`, error.message);
+  }
+}
 
 // Session payload shared by all dashboard portals.
 const sessionPayload = (user) => ({
@@ -40,16 +53,16 @@ const sessionPayload = (user) => ({
 router.post('/google', googleLimiter, async (req, res) => {
   try {
     const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId) return res.status(500).json({ error: 'Google sign-in is not configured on the server.' });
+    if (!clientId) return res.status(500).json({ error: 'Google log in is not set up on the server.' });
     const { credential, audience } = req.body || {};
-    if (!credential) return res.status(400).json({ error: 'Missing Google credential.' });
+    if (!credential) return res.status(400).json({ error: 'Google did not send your log in details. Please try again.' });
 
     let payload;
     try {
       const ticket = await new OAuth2Client(clientId).verifyIdToken({ idToken: credential, audience: clientId });
       payload = ticket.getPayload();
     } catch {
-      return res.status(401).json({ error: 'Google sign-in could not be verified. Please try again.' });
+      return res.status(401).json({ error: 'Google could not confirm your log in. Please try again.' });
     }
 
     const email = (payload.email || '').toLowerCase();
@@ -124,19 +137,31 @@ router.post('/google', googleLimiter, async (req, res) => {
       }
     }
 
+    await recordSession(user, 'LOG_IN');
     res.json(sessionPayload(user));
   } catch (error) {
     console.error('Google sign-in error:', error.message);
-    res.status(500).json({ error: 'Sign-in failed. Please try again.' });
+    res.status(500).json({ error: 'Could not log you in. Please try again.' });
   }
+});
+
+// POST /api/auth/logout: only records the log out; the browser itself forgets the log in. The token's issue time names the
+// log in it ends, so sending it again adds nothing. Closing the browser or an expired log in sends nothing.
+router.post('/logout', requireAuth(['STUDENT', 'FACULTY', 'DEAN', 'ADMIN']), async (req, res) => {
+  const { userId, role, iat } = req.user;
+  const known = await HistoryEvent.exists({ userId, eventType: 'LOG_OUT', 'details.session': iat }).catch(() => null);
+  if (!known) await recordSession({ _id: userId, role }, 'LOG_OUT', { session: iat });
+  res.json({ message: 'Logged out.' });
 });
 
 // GET /api/auth/me — the logged-in person's own profile (never includes the password or tokens).
 router.get('/me', requireAuth(['STUDENT', 'FACULTY', 'DEAN', 'ADMIN']), async (req, res) => {
   try {
     const user = await User.findById(req.user.userId)
-      .select('name email role gender programPosition program employmentType schoolId facultyId onboardingComplete credentialsConfirmedAt privacyAcceptedAt +avatar');
+      .select('name email role gender programPosition program employmentType schoolId facultyId onboardingComplete credentialsConfirmedAt privacyAcceptedAt activatedAt acceptsConsultations +avatar');
     if (!user) return res.status(404).json({ error: 'User not found' });
+    // For "Your roles" and "What you can access" in My Profile.
+    const changes = await HistoryEvent.find({ userId: user._id, eventType: 'ROLE_CHANGED' }).select('occurredAt details').sort({ occurredAt: 1 }).lean();
     res.json({
       name: user.name, email: user.email, role: user.role, gender: user.gender || '',
       programPosition: user.programPosition || '', schoolId: user.schoolId || '', facultyId: user.facultyId || '',
@@ -144,6 +169,9 @@ router.get('/me', requireAuth(['STUDENT', 'FACULTY', 'DEAN', 'ADMIN']), async (r
       privacyAcceptedAt: user.privacyAcceptedAt, profileComplete: isProfileComplete(user), avatar: user.avatar || '',
       credentialConfirmationRequired: requiresCredentialConfirmation(user),
       credentialFieldsLocked: !!user.credentialsConfirmedAt,
+      activatedAt: user.activatedAt || null,
+      roleChanges: changes.map(({ occurredAt, details }) => ({ occurredAt, details: { fromRole: details?.fromRole, toRole: details?.toRole } })),
+      acceptsConsultations: user.role === 'DEAN' && user.acceptsConsultations === true,
     });
   } catch (error) {
     res.status(500).json({ error: 'Could not load your profile.' });
@@ -241,19 +269,20 @@ router.patch('/profile', requireAuth(['STUDENT', 'FACULTY', 'DEAN']), async (req
     if (!user) return res.status(404).json({ error: 'User not found' });
     const body = req.body || {};
     const previousPosition = user.programPosition || '';
+    const previousValues = trackedValues(user);
     const { name, gender, idValue, avatar, program, employmentType, programPosition, year, section } = body;
     const reviewingCredentials = requiresCredentialConfirmation(user);
     const credentialFields = ['name', 'gender', 'idValue', 'program', 'employmentType', 'programPosition', 'year', 'section'];
     const changesCredentials = credentialFields.some(field => body[field] !== undefined);
     if (user.credentialsConfirmedAt && changesCredentials) {
-      return res.status(403).json({ error: 'Confirmed account details can no longer be changed. Contact the administrator if a correction is needed.' });
+      return res.status(403).json({ error: 'Confirmed account details can no longer be changed. Contact the System Administrator if a correction is needed.' });
     }
 
     if (!reviewingCredentials && programPosition !== undefined) {
-      return res.status(403).json({ error: 'Academic position can only be corrected before credential confirmation.' });
+      return res.status(403).json({ error: 'Your position can only be corrected before you confirm your account details.' });
     }
     if (!reviewingCredentials && user.role === 'STUDENT' && (year !== undefined || section !== undefined)) {
-      return res.status(403).json({ error: 'Student cohort can only be corrected before credential confirmation.' });
+      return res.status(403).json({ error: 'Your program, year and section can only be corrected before you confirm your account details.' });
     }
 
     if (name !== undefined) {
@@ -325,10 +354,11 @@ router.patch('/profile', requireAuth(['STUDENT', 'FACULTY', 'DEAN']), async (req
     await user.save({ validateModifiedOnly: true });
     const changedFields = credentialFields.filter(field => body[field] !== undefined && field !== 'programPosition');
     if (avatar !== undefined) changedFields.push('avatar');
-    if (changedFields.length) {
+    const update = profileUpdate(previousValues, user, changedFields);
+    if (update) {
       await appendHistoryEvent({
         userId: user._id, eventType: 'PROFILE_UPDATED', actorId: user._id, actorRole: user.role,
-        details: { fields: changedFields },
+        details: update,
       });
     }
     if (user.role !== 'STUDENT' && previousPosition !== (user.programPosition || '')) {
@@ -349,8 +379,7 @@ router.patch('/profile', requireAuth(['STUDENT', 'FACULTY', 'DEAN']), async (req
     });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ error: 'That ID is already registered to another account.' });
-    console.error('Profile update error:', error.message);
-    res.status(400).json({ error: error.message || 'Could not save your profile.' });
+    sendError(res, error, 'Could not save your profile.');
   }
 });
 
@@ -359,7 +388,7 @@ router.post('/profile/confirm-credentials', requireAuth(['STUDENT', 'FACULTY', '
     const user = await User.findById(req.user.userId);
     if (!user) return res.status(404).json({ error: 'User not found.' });
     if (!requiresCredentialConfirmation(user)) {
-      return res.status(409).json({ error: 'This account does not have pending credential confirmation.' });
+      return res.status(409).json({ error: 'This account has no details waiting to be confirmed.' });
     }
     if (req.body?.privacyAccepted !== true) return res.status(400).json({ error: 'Please accept the Privacy Policy.' });
     const confirmedName = String(user.name || '').replace(/\s+/g, ' ').trim();
@@ -396,7 +425,7 @@ router.post('/profile/confirm-credentials', requireAuth(['STUDENT', 'FACULTY', '
       details: { confirmedAt: user.credentialsConfirmedAt },
     });
     res.json({
-      message: 'Your credentials are confirmed.',
+      message: 'Your account details are confirmed.',
       profile: {
         name: user.name, programPosition: user.programPosition || '',
         profileComplete: isProfileComplete(user), credentialConfirmationRequired: false,
@@ -404,8 +433,7 @@ router.post('/profile/confirm-credentials', requireAuth(['STUDENT', 'FACULTY', '
     });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ error: 'That ID is already registered to another account.' });
-    console.error('Credential confirmation error:', error.message);
-    res.status(400).json({ error: error.message || 'Could not confirm your credentials.' });
+    sendError(res, error, 'Could not confirm your account details.');
   }
 });
 

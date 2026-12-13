@@ -1,16 +1,18 @@
 const ROLE_LABELS = { STUDENT: 'Student', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admin' };
 
+const termName = (details) => [details.term, details.academicYear].filter(Boolean).join(' ') || 'unnamed';
+
 function describeEvent(event = {}) {
   const details = event.details || {};
   const from = (value) => String(value || 'unspecified');
   const role = (value) => ROLE_LABELS[value] || from(value);
   switch (event.eventType) {
     case 'ACCOUNT_PROVISIONED':
-      return 'Account provisioned.';
+      return 'Account created.';
     case 'ACCOUNT_ACTIVATED':
-      return 'Account approved or activated.';
+      return 'Account activated.';
     case 'ACCOUNT_ONBOARDED':
-      return 'Account onboarding completed.';
+      return 'Account setup completed.';
     case 'ACCOUNT_DETAILS_CONFIRMED':
       return 'Account details confirmed.';
     case 'ACCOUNT_DISABLED':
@@ -23,11 +25,22 @@ function describeEvent(event = {}) {
       return `Position changed from ${from(details.fromPosition)} to ${from(details.toPosition)}.`;
     case 'SIGN_IN_BLOCKED': {
       const status = String(details.accountStatus || '').toUpperCase();
-      const account = status === 'ARCHIVED' ? 'an archived' : status === 'RESTRICTED' ? 'a restricted' : 'a disabled';
-      return `Sign-in blocked for ${account} account.`;
+      return `Log in blocked because the account is ${status === 'ARCHIVED' ? 'archived' : 'disabled'}.`;
     }
     case 'PROFILE_UPDATED':
       return 'Account profile updated.';
+    case 'EMAIL_CHANGED':
+      return 'Email changed.';
+    case 'LOG_IN':
+      return 'Logged in.';
+    case 'LOG_OUT':
+      return 'Logged out.';
+    case 'TERM_ADDED':
+      return `Term added: ${termName(details)}.`;
+    case 'TERM_UPDATED':
+      return `Term changed: ${termName(details)}.`;
+    case 'TERM_DELETED':
+      return `Term deleted: ${termName(details)}.`;
     case 'SCHEDULE_IMPORT_STAGED':
       return 'Schedule import confirmed and scheduled.';
     case 'SCHEDULE_IMPORT_ACTIVATED':
@@ -35,7 +48,7 @@ function describeEvent(event = {}) {
     case 'SCHEDULE_IMPORT_FAILED':
       return 'Schedule import could not be applied.';
     case 'SCHEDULE_IMPORT_ROLLED_BACK':
-      return 'Schedule import rolled back.';
+      return 'Schedule import undone.';
     case 'SCHEDULE_IMPORT_CANCELLED':
       return 'Scheduled import cancelled.';
     case 'CLASS_SCHEDULE_ADDED':
@@ -84,7 +97,7 @@ function describeEvent(event = {}) {
       if (status === 'REJECTED') {
         return event.actorRole === 'SYSTEM'
           ? 'Appointment request automatically rejected by the system.'
-          : 'Appointment request declined.';
+          : 'Appointment request rejected.';
       }
       if (status === 'CANCELLED BY STUDENT') return 'Appointment cancelled by the student.';
       if (status === 'CANCELLED BY FACULTY') return 'Appointment cancelled by the faculty member.';
@@ -100,10 +113,79 @@ function describeEvent(event = {}) {
     case 'CONSULTATION_LOG_UPDATED':
       return 'Consultation log updated.';
     case 'APPEAL_SUBMITTED':
-      return 'Appointment appeal submitted.';
+      return 'Reason added to a missed or cancelled appointment.';
     default:
       return 'Activity recorded.';
   }
 }
 
-module.exports = { describeEvent };
+// The facts behind an account or term event, one short line each, for the Admin drill-down. Only named facts are
+// read (never the whole details object). details.changes (utils/accountChanges.js) holds the old and new value of
+// the identity facts and term dates; any other changed field is listed by name, never with its value.
+const SOURCE_LABELS = { GOOGLE_SIGN_IN: 'Google log in', ADMIN: 'Admin', BULK_IMPORT: 'Bulk import' };
+const FIELD_LABELS = {
+  schoolId: 'school ID', facultyId: 'faculty ID', avatar: 'profile picture', programPosition: 'program or position',
+  privacyAcceptedAt: 'privacy notice accepted', gender: 'gender', name: 'name', email: 'email',
+};
+const fieldLabel = (field) => FIELD_LABELS[field] || String(field).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+const titleCase = (value) => { const text = String(value || '').toLowerCase(); return text.charAt(0).toUpperCase() + text.slice(1); };
+
+const CHANGE_LABELS = {
+  email: 'Email', name: 'Name', schoolId: 'School ID', facultyId: 'Faculty ID', program: 'Program', programPosition: 'Program, year and section',
+  term: 'Term name', academicYear: 'Academic year', startDate: 'Start date', endDate: 'End date',
+};
+const longDate = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const changeLine = ({ field, from, to }) => {
+  const show = (value) => (!value ? 'none' : field === 'startDate' || field === 'endDate' ? longDate(value) : value);
+  return `${CHANGE_LABELS[field] || fieldLabel(field)}: ${show(from)} to ${show(to)}`;
+};
+const SHOWN_AS_CHANGES = ['name', 'idValue', 'program', 'year', 'section']; // request fields the change lines already cover
+
+function eventDetailLines(event = {}) {
+  const details = event.details || {};
+  const role = (value) => ROLE_LABELS[value] || String(value || 'unspecified');
+  const fields = (list) => (Array.isArray(list) ? list : []).map(fieldLabel).join(', ');
+  const lines = [];
+  switch (event.eventType) {
+    case 'ACCOUNT_PROVISIONED':
+      if (details.source) lines.push(`Created by: ${SOURCE_LABELS[details.source] || titleCase(details.source)}`);
+      if (details.role) lines.push(`Role: ${role(details.role)}`);
+      break;
+    case 'PROFILE_UPDATED':
+      if (Array.isArray(details.changes)) {
+        lines.push(...details.changes.map(changeLine));
+        const others = fields((details.fields || []).filter((field) => !SHOWN_AS_CHANGES.includes(field)));
+        if (others) lines.push(`Also changed: ${others}`);
+      } else if (fields(details.fields)) lines.push(`Changed: ${fields(details.fields)}`);
+      break;
+    case 'EMAIL_CHANGED':
+    case 'TERM_UPDATED':
+      lines.push(...(Array.isArray(details.changes) ? details.changes : []).map(changeLine));
+      break;
+    case 'TERM_ADDED':
+    case 'TERM_DELETED':
+      if (details.startDate && details.endDate) lines.push(`Dates: ${longDate(details.startDate)} to ${longDate(details.endDate)}`);
+      break;
+    case 'ACCOUNT_ONBOARDED':
+      if (fields(details.profileFields)) lines.push(`Filled in: ${fields(details.profileFields)}`);
+      break;
+    case 'ACCOUNT_DISABLED':
+    case 'ACCOUNT_ENABLED':
+      if (details.fromStatus || details.toStatus) lines.push(`Account status: ${titleCase(details.fromStatus) || 'unspecified'} to ${titleCase(details.toStatus) || 'unspecified'}`);
+      break;
+    case 'ROLE_CHANGED':
+      lines.push(`Role: ${role(details.fromRole)} to ${role(details.toRole)}`);
+      break;
+    case 'POSITION_CHANGED':
+      lines.push(`Position: ${details.fromPosition || 'none'} to ${details.toPosition || 'none'}`);
+      break;
+    case 'SIGN_IN_BLOCKED':
+      if (details.accountStatus) lines.push(`Account status: ${titleCase(details.accountStatus)}`);
+      break;
+    default:
+      break;
+  }
+  return lines;
+}
+
+module.exports = { describeEvent, eventDetailLines };

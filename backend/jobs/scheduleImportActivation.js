@@ -2,14 +2,17 @@ const cron = require('node-cron');
 const ScheduleImport = require('../models/ScheduleImport');
 const Appointment = require('../models/Appointment');
 const User = require('../models/User');
-const { notify } = require('../utils/notify');
+const { notify, fmtDate } = require('../utils/notify');
 const { manilaNow } = require('../utils/manilaTime');
 const { revalidate, applyImport } = require('../utils/scheduleImportService');
+const { toScheduleRecord } = require('../utils/scheduleDraft');
 const { activeImportsFilter } = require('../utils/scheduleStore');
-const { importTarget, appointmentsForTab } = require('../utils/importTab');
+const { importTarget, appointmentsForTab, effectiveDateFor } = require('../utils/importTab');
+const { changesBetween } = require('../utils/scheduleChanges');
 const ScheduleSet = require('../models/ScheduleSet');
 const { importSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { appendHistoryEvent } = require('../utils/historyEvents');
+const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
 
 // Every hour (and once at startup, to catch up after downtime): a staged schedule whose effectivity date has arrived is applied.
 // It is checked AGAIN first, against the appointments as they are today. If it no longer passes, it is marked FAILED and the faculty is told;
@@ -27,7 +30,7 @@ async function activateDueImports() {
         userId: imp.facultyId, eventType: 'SCHEDULE_IMPORT_FAILED', actorRole: 'SYSTEM',
         details: { importId: imp._id, effectivityDate: imp.effectivityDate, reason },
       });
-      await notify([imp.facultyId, imp.uploadedBy], { type: 'SCHEDULE_IMPORT', title: 'Scheduled class schedule was not applied', message: `The schedule effective ${imp.effectivityDate} could not be applied: ${reason} Your current schedule was not changed.`, page: 'schedule' });
+      await notify([imp.facultyId, imp.uploadedBy], { type: 'SCHEDULE_IMPORT', title: 'New class schedule was not applied', message: `The class schedule set for ${fmtDate(imp.effectivityDate)} could not be applied: ${reason} The current schedule was not changed.`, page: 'schedule' });
     };
     try {
       const target = await User.findOne({ _id: imp.facultyId, role: { $in: ['FACULTY', 'DEAN'] } }).select('name').lean();
@@ -52,10 +55,13 @@ async function activateDueImports() {
       await ScheduleImport.updateMany(activeImportsFilter(imp.facultyId, store), { $set: { status: 'SUPERSEDED' } });
       await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ACTIVE', semesterKey, scheduleSetId: store.setId || null, failureReason: '', activatedAt: new Date(), previousSnapshot: { classes: r.snapshot.classes, hours: r.snapshot.hours } } });
       try {
-        await appendHistoryEvent({
+        await appendScheduleEvent({
           userId: imp.facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorRole: 'SYSTEM',
           details: {
             importId: imp._id, effectivityDate: imp.effectivityDate, term: imp.term, academicYear: imp.academicYear,
+            scheduleSetId: store.setId || null, scheduleName: tab.name,
+            effectiveFrom: await effectiveDateFor(imp.facultyId, store.setId, today),
+            scheduleChanges: changesBetween(r.snapshot, { classes: check.rows.classes.map(toScheduleRecord), hours: check.rows.consultationHours }),
             classBlocks: imp.classes.length, consultationBlocks: imp.consultationHours.length,
             confirmedBy: imp.uploadedBy, confirmedByRole: imp.uploaderRole,
           },
@@ -63,7 +69,7 @@ async function activateDueImports() {
       } catch (historyError) {
         console.error('Schedule import applied but its history event could not be recorded:', historyError.message);
       }
-      await notify([imp.facultyId], { type: 'SCHEDULE_IMPORT', title: 'New class schedule is now in effect', message: `Your class schedule${tab.name ? ` (${tab.name})` : ''} effective ${imp.effectivityDate} is now in place.`, page: 'schedule' });
+      await notify([imp.facultyId], { type: 'SCHEDULE_IMPORT', title: 'New class schedule is now in effect', message: `Your new class schedule${tab.name ? ` (${tab.name})` : ''}, effective ${fmtDate(imp.effectivityDate)}, is now in use.`, page: 'schedule' });
       applied++;
     } catch (e) {
       await fail('A server error stopped it. Nothing was changed unless the schedule page says otherwise.')

@@ -6,7 +6,13 @@ import { useToast } from '@chakra-ui/react';
 import { authFetch } from '../components/authFetch';
 import { matchFacultyByFilename, needsNameConfirmation, type FacultyLite, type FileMatch } from '../utils/facultyMatch';
 import { ImportSessionContext } from './ImportSessionContextCore';
-import { friendlyError } from '../utils/friendlyError';
+import { friendlyError, responseError } from '../utils/friendlyError';
+import type { ScheduleChange } from '../utils/scheduleChanges';
+
+// The PDF import answers these statuses with a sentence written for the user: reading the PDF (busy, too many uploads,
+// took too long, could not be read) and applying the schedule (500: whether the old schedule was changed or not).
+const READ_STATUSES = [429, 502, 503, 504];
+const APPLY_STATUSES = [500];
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -35,6 +41,8 @@ export interface ImportIssue {
 }
 
 export interface ImportReport {
+  /** What the import would change in the schedule it fills (comment 4). */
+  changes?: ScheduleChange[];
   scheduleFingerprint?: string;
   ok: boolean;
   errors: ImportIssue[];
@@ -328,7 +336,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     options?: ImportSessionStartOptions,
   ): boolean => {
     if (activeRef.current) {
-      toast({ title: 'An import session is already active', description: 'Open or discard the current import before starting another.', status: 'warning', duration: 5000 });
+      toast({ title: 'Another import is still open', description: 'Finish or discard it before you start another.', status: 'warning', duration: 5000 });
       return false;
     }
     activeRef.current = true;
@@ -381,7 +389,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       });
       const data = await res.json().catch(() => ({}));
       if (generation !== draftGenerationRef.current) return;
-      if (!res.ok) { setUploadErrorState(data.error || 'Could not read that PDF.'); return; }
+      if (!res.ok) { setUploadErrorState(friendlyError(responseError(res, data.error), 'Could not read that PDF.', READ_STATUSES)); return; }
       setParsed(data);
       setClasses(data.classes);
       setHours(data.consultationHours);
@@ -403,7 +411,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       const data = await res.json();
       if (generation !== draftGenerationRef.current) return;
       if (!res.ok) {
-        toast({ title: 'Could not read the draft', description: data.error, status: 'error', duration: 5000 });
+        toast({ title: 'Could not read the draft', description: friendlyError(responseError(res, data.error), 'Please try again.'), status: 'error', duration: 5000 });
         return;
       }
       setParsed(data);
@@ -468,7 +476,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       });
       const data = await res.json();
       if (generation !== draftGenerationRef.current) return;
-      if (!res.ok) { toast({ title: 'Could not check the schedule', description: data.error, status: 'error', duration: 5000 }); return; }
+      if (!res.ok) { toast({ title: 'Could not check the schedule', description: friendlyError(responseError(res, data.error), 'Please try again.'), status: 'error', duration: 5000 }); return; }
       setReport(data);
     } catch (error) { if (generation === draftGenerationRef.current) toast({ title: 'Could not reach the server', description: friendlyError(error, 'Could not reach the server.'), status: 'error', duration: 4000 }); }
     finally { if (generation === draftGenerationRef.current) setBusy(false); }
@@ -488,7 +496,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       if (generation !== draftGenerationRef.current) return;
       if (!res.ok) {
         setReport(null);
-        toast({ title: 'The schedule was not applied', description: data.error || 'Please check the schedule again.', status: 'error', duration: 8000, isClosable: true });
+        toast({ title: 'The schedule was not applied', description: friendlyError(responseError(res, data.error), 'Please check the schedule again.', APPLY_STATUSES), status: 'error', duration: 8000, isClosable: true });
         return;
       }
       if (kind === 'bulk' && reviewId) {
@@ -572,7 +580,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
           await checkOne(it.id, generation);
           return;
         }
-        message = data.error || message;
+        message = friendlyError(responseError(res, data.error), message, READ_STATUSES);
         if (data.code === 'OCR_BUSY' && attempt < 3) { await sleep(6000); continue; }
         break;
       } catch (error) { message = friendlyError(error, 'Could not reach the server.'); break; }
@@ -657,7 +665,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
         }
         else if (!current.ownershipConfirmed) {
           const facultyName = facultyListRef.current.find(faculty => faculty._id === current.facultyId)?.name || current.facultyId;
-          blocker = `Tick the box to confirm this document belongs to ${facultyName}.`;
+          blocker = `Check the box to confirm this document belongs to ${facultyName}.`;
         }
         else if (current.ocr !== 'done' || !current.data) blocker = 'Wait for this PDF to finish reading, or retry it before batch submission.';
         else if (current.identity === 'checking') blocker = 'Wait for the faculty account check to finish.';
@@ -736,8 +744,8 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
           && item.batchCheck?.status === 'ready' && (!item.alreadyImported || item.importAgain)).length;
         const blocked = itemsRef.current.filter(item => item.importState === 'pending' && item.batchCheck?.status !== 'ready').length;
         toast({
-          title: ready ? 'Batch check complete' : 'No files are ready to submit',
-          description: `${ready} file(s) passed the server check${blocked ? `; ${blocked} need review or another check` : ''}. Yellow warnings do not prevent submission.`,
+          title: ready ? 'Check finished' : 'No files are ready to submit',
+          description: `${ready} file(s) ready to submit${blocked ? `; ${blocked} need review` : ''}. Files with yellow warnings can still be submitted.`,
           status: ready ? 'success' : 'warning',
           duration: 6000,
           isClosable: true,
@@ -796,7 +804,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
             patch(current.id, {
               batchCheck: {
                 status: 'submitFailed',
-                message: data.error || 'The schedule was not submitted. Review it and check again.',
+                message: friendlyError(responseError(res, data.error), 'The schedule was not submitted. Review it and check again.', APPLY_STATUSES),
                 report: { ...report, ok: false, errors },
                 snapshot,
               },

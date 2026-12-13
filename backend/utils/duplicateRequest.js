@@ -40,11 +40,11 @@ function findConflict(existing, wanted, nowMs = Date.now()) {
   return null;
 }
 
-function conflictMessage(conflict, facultyName = 'this professor') {
+function conflictMessage(conflict, facultyName = 'this faculty member') {
   if (conflict.code === 'SAME_REASON') {
-    return `You already have an open request to ${facultyName} with this reason. Cancel it first, or use a different reason.`;
+    return `You already have an open request to ${facultyName} with the same Purpose. Cancel it first, or use a different Purpose.`;
   }
-  return 'You already have a request with another professor that overlaps this time. Cancel it first, or choose a different time.';
+  return 'You already have a request to another faculty member that overlaps this time. Cancel it first, or choose a different time.';
 }
 
 module.exports = { findConflict, conflictMessage, normalizeReason, isOpen };

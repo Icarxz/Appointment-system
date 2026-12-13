@@ -9,6 +9,8 @@ const CORRECTION_HOURS = 24;   // after a miss is marked, the faculty member may
 
 const startMoment = (date, time) => new Date(`${date}T${time}:00+08:00`);
 const minutesUntil = (date, time, nowMs = Date.now()) => (startMoment(date, time).getTime() - nowMs) / 60000;
+// A time can still be requested, or a group session still joined (owner decision, Dec 12, 2026).
+const requestsOpen = (date, time, nowMs = Date.now()) => minutesUntil(date, time, nowMs) >= BOOKING_LEAD_HOURS * 60;
 
 // A request nobody answered by its start time: the system rejects it.
 const isPendingExpired = (apt, nowMs = Date.now()) => apt.status === 'PENDING' && minutesUntil(apt.date, apt.time, nowMs) <= 0;
@@ -25,10 +27,11 @@ const hasStarted = (apt, nowMs = Date.now()) => minutesUntil(apt.date, apt.time,
 // A miss (Missed by Student or Missed by Faculty) may be marked once the grace period after the start has passed.
 const canMarkMissed = (apt, nowMs = Date.now()) => minutesUntil(apt.date, apt.time, nowMs) <= -MISS_GRACE_MINUTES;
 // A marked miss (MISSED (STUDENT) or MISSED (FACULTY)) can be corrected by signing off the consultation, for 24 hours after it
-// was marked. Older records without missedAt fall back to the last update time.
+// was marked. Older records without missedAt fall back to the last update time. A miss the STUDENT reported is never corrected
+// this way: the faculty member could otherwise erase a report about themselves.
 const isMissed = (apt) => apt.status === 'MISSED (STUDENT)' || apt.status === 'MISSED (FACULTY)';
 const canCorrectMiss = (apt, nowMs = Date.now()) => {
-  if (!isMissed(apt)) return false;
+  if (!isMissed(apt) || apt.missedBy === 'STUDENT') return false;
   const since = apt.missedAt || apt.updatedAt;
   if (!since) return false;
   return nowMs - new Date(since).getTime() <= CORRECTION_HOURS * 3600000;
@@ -59,4 +62,4 @@ function expiryReason(apt, approvedSameDay = []) {
   return taken ? EXPIRY_REASON_TAKEN : EXPIRY_REASON_NO_RESPONSE;
 }
 
-module.exports = { EXPIRY_REASON_TAKEN, EXPIRY_REASON_NO_RESPONSE, expiryReason, BOOKING_LEAD_HOURS, CANCEL_CUTOFF_HOURS, REMINDER_MINUTES, MISS_GRACE_MINUTES, CORRECTION_HOURS, OUTCOME_PROMPT_HOURS, endMoment, isOutcomePromptDue, isMissed, canCorrectMiss, canMarkMissed, missOpensAt, startMoment, minutesUntil, isPendingExpired, inReminderWindow, canCancel, hasStarted };
+module.exports = { requestsOpen, EXPIRY_REASON_TAKEN, EXPIRY_REASON_NO_RESPONSE, expiryReason, BOOKING_LEAD_HOURS, CANCEL_CUTOFF_HOURS, REMINDER_MINUTES, MISS_GRACE_MINUTES, CORRECTION_HOURS, OUTCOME_PROMPT_HOURS, endMoment, isOutcomePromptDue, isMissed, canCorrectMiss, canMarkMissed, missOpensAt, startMoment, minutesUntil, isPendingExpired, inReminderWindow, canCancel, hasStarted };

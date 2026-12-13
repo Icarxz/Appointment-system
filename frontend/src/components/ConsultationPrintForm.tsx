@@ -31,7 +31,8 @@ function ConsultationSheet({ facultyName, form }: { facultyName: string; form: W
         <Text fontSize="xs">Republic of the Philippines</Text>
         <Text fontSize="xs" fontWeight="bold">UNIVERSITY OF ANTIQUE</Text>
         <Text fontSize="xs">Sibalom, Antique</Text>
-        <Heading size="sm" mt={1} letterSpacing="wide">STUDENTS' CONSULTATION FORM</Heading>
+        {/* black: a title without a colour turns almost white on a computer with a dark Windows theme */}
+        <Heading size="sm" mt={1} letterSpacing="wide" color="black">STUDENTS' CONSULTATION FORM</Heading>
       </VStack>
 
       <HStack justifyContent="space-between" align="start" mb={2} fontSize="xs" className="consultation-print-meta">

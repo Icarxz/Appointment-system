@@ -115,7 +115,13 @@ function weekSetForDate(dateString, { startDate, firstWeekSet = 'A' } = {}) {
   return even ? first : (first === 'A' ? 'B' : 'A');
 }
 
+// "2026-2027-S1" -> "1st Semester 2026-2027" (the same words as semesterLabel in frontend/src/utils/scheduleEditorState.ts).
+function semesterLabel(key) {
+  const p = parseKey(key);
+  return p ? `${p.semester === 1 ? '1st' : '2nd'} Semester ${p.academicYear}` : 'this semester';
+}
+
 module.exports = {
   SETS, isSemesterKey, parseKey, makeKey, previousSemesterKey, nextSemesterKey, semesterNumberOfTerm,
-  semesterKeyForDate, ceilingKeyForDate, semesterInfo, mondayOf, weekSetForDate,
+  semesterKeyForDate, ceilingKeyForDate, semesterInfo, mondayOf, weekSetForDate, semesterLabel,
 };

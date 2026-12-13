@@ -1,7 +1,8 @@
-import { useRef } from 'react';
+import { useContext, useRef } from 'react';
 import { Box, Button, Flex, HStack, Text, Tooltip, useColorModeValue } from '@chakra-ui/react';
 import type { ReactNode } from 'react';
 import { usePrintCard } from '../utils/printReport';
+import { PrintPeriod } from '../utils/printPeriod.ts';
 
 // Small dependency-free chart pieces shared by the Admin/Dean report and the faculty analytics.
 // Hand-built SVG/CSS on purpose: no charting library is installed, and a new one this close to
@@ -17,7 +18,9 @@ const useTheme = () => ({
   muted: useColorModeValue('#6b7fa0', '#7a93b0'),
 });
 
-export function ChartCard({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+// anyPeriod: the card is about the accounts of today, so the period is not printed with it.
+export function ChartCard({ title, hint, anyPeriod = false, children }: { title: string; hint?: string; anyPeriod?: boolean; children: ReactNode }) {
+  const period = useContext(PrintPeriod);
   const t = useTheme();
   const ref = useRef<HTMLDivElement>(null);
   const printCard = usePrintCard();
@@ -29,7 +32,7 @@ export function ChartCard({ title, hint, children }: { title: string; hint?: str
         <Button className="no-print" size="xs" variant="ghost" flexShrink={0} leftIcon={<PrintIcon />} onClick={() => printCard(ref.current)}
           aria-label={`Print or save "${title}" as PDF`}>Print / Save as PDF</Button>
       </Flex>
-      <Text className="print-card-only" fontSize="xs" color="black" mb={1}>CCIS Sync · printed {new Date().toLocaleString()}</Text>
+      <Text className="print-card-only" fontSize="xs" color="black" mb={1}>CCIS Sync{period && !anyPeriod ? ` · ${period}` : ''} · printed {new Date().toLocaleString()}</Text>
       {hint && <Text fontSize="xs" color={t.muted} mb={3}>{hint}</Text>}
       {!hint && <Box mb={3} />}
       {children}
@@ -99,7 +102,7 @@ export function HBarChart({ items, color = '#2563eb', emptyText = 'No data yet.'
 export function StackedBar({ segments }: { segments: { label: string; value: number; color: string }[] }) {
   const t = useTheme();
   const total = segments.reduce((s, x) => s + x.value, 0);
-  if (!total) return <Text fontSize="sm" color={t.muted}>No data yet.</Text>;
+  if (!total) return <Text fontSize="sm" color={t.muted}>No data to show.</Text>;
   const shown = segments.filter(s => s.value > 0);
   return (
     <Box>
@@ -121,7 +124,7 @@ export function StackedBar({ segments }: { segments: { label: string; value: num
 export function PieChart({ segments, size = 170 }: { segments: { label: string; value: number; color: string }[]; size?: number }) {
   const t = useTheme();
   const total = segments.reduce((s, x) => s + x.value, 0);
-  if (!total) return <Text fontSize="sm" color={t.muted}>No data yet.</Text>;
+  if (!total) return <Text fontSize="sm" color={t.muted}>No data to show.</Text>;
   const shown = segments.filter(s => s.value > 0);
   const r = size / 2 - 2, c = size / 2;
   let angle = -Math.PI / 2;
@@ -155,7 +158,9 @@ export function PieChart({ segments, size = 170 }: { segments: { label: string; 
 // Line chart for values over time (weekly or monthly counts).
 export function LineChart({ data, color = '#2563eb', height = 190 }: { data: LV[]; color?: string; height?: number }) {
   const t = useTheme();
-  const W = 600, padL = 30, padR = 14, padT = 20, padB = 30;
+  if (!data.length) return <Text fontSize="sm" color={t.muted}>No data to show.</Text>;
+  const labelEvery = Math.ceil(data.length / 16); // more labels than this would run into each other
+  const W = 600, padL = 30, padR = 22, padT = 20, padB = 30;
   const max = Math.max(1, ...data.map(d => d.value));
   const px = (i: number) => padL + (data.length <= 1 ? 0.5 : i / (data.length - 1)) * (W - padL - padR);
   const py = (v: number) => padT + (1 - v / max) * (height - padT - padB);
@@ -173,7 +178,7 @@ export function LineChart({ data, color = '#2563eb', height = 190 }: { data: LV[
         <g key={`${d.label}-${i}`}>
           <circle cx={px(i)} cy={py(d.value)} r="3.5" fill={color}><title>{`${d.label}: ${d.value}`}</title></circle>
           {d.value > 0 && <text x={px(i)} y={py(d.value) - 8} fontSize="10" fontWeight="700" textAnchor="middle" fill={t.text}>{d.value}</text>}
-          <text x={px(i)} y={height - 8} fontSize="10" textAnchor="middle" fill={t.muted}>{d.label}</text>
+          {i % labelEvery === 0 && <text x={px(i)} y={height - 8} fontSize="10" textAnchor="middle" fill={t.muted}>{d.label}</text>}
         </g>
       ))}
     </svg>

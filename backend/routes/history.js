@@ -9,12 +9,20 @@ const { loadDatedSchedule } = require('../utils/scheduleResolver');
 const { weekPattern } = require('../utils/tabReads');
 const ScheduleImport = require('../models/ScheduleImport');
 const StatusHistory = require('../models/StatusHistory');
-const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory } = require('../utils/personalHistory');
+const FacultyStatusEntry = require('../models/FacultyStatusEntry');
+const { statusTimeline } = require('../utils/statusTimeline');
+const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForSelf, historyForStaff } = require('../utils/personalHistory');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
+const { endTimeOf } = require('../utils/timeMath');
+const { parseDateRange } = require('../utils/dateRange');
+const { purposeKey, purposeOptions } = require('../utils/purposes');
 const { ACTIVITY_GROUPS, presentEvent } = require('../utils/eventGroups');
 const { activityPipeline, activityRow } = require('../utils/activityFeed');
 const { formatManilaDateTime, manilaNow } = require('../utils/manilaTime');
+const { scheduleForWeek } = require('../utils/scheduleSnapshotStore');
+
+const byDayTime = (a, b) => (a.dayOfWeek - b.dayOfWeek) || String(a.startTime).localeCompare(String(b.startTime));
 
 const router = express.Router();
 const ALL_ROLES = ['STUDENT', 'FACULTY', 'DEAN', 'ADMIN'];
@@ -28,23 +36,6 @@ function parsePagination(query, defaultLimit, maxLimit) {
     return { error: `Page must be positive and limit must be between 1 and ${maxLimit}.` };
   }
   return { page, limit, skip: (page - 1) * limit };
-}
-
-function parseDateRange(query) {
-  const from = query.from === undefined ? '' : String(query.from).trim();
-  const to = query.to === undefined ? '' : String(query.to).trim();
-  if ((from && !isValidDateString(from)) || (to && !isValidDateString(to))) {
-    return { error: 'Use valid from and to dates in YYYY-MM-DD format.' };
-  }
-  if (from && to && from > to) return { error: 'The from date must not be after the to date.' };
-  return {
-    from,
-    to,
-    manilaRange: {
-      ...(from ? { $gte: new Date(`${from}T00:00:00.000+08:00`) } : {}),
-      ...(to ? { $lte: new Date(`${to}T23:59:59.999+08:00`) } : {}),
-    },
-  };
 }
 
 function consultationFilters(query) {
@@ -61,6 +52,7 @@ function consultationFilters(query) {
     academicYear,
     term,
     status: query.status === undefined ? '' : String(query.status).trim().toUpperCase(),
+    purpose: query.purpose === undefined ? '' : purposeKey(query.purpose),
   };
 }
 
@@ -74,8 +66,10 @@ async function loadConsultations(userId, query) {
       ...(filters.dates.to ? { $lte: filters.dates.to } : {}),
     };
   }
-  const [terms, appointments] = await Promise.all([
+  const [terms, reasons, appointments] = await Promise.all([
     Term.find().select('academicYear name startDate endDate').lean(),
+    // The Purpose choices come from the whole history, so the chosen one stays in the list when the period changes.
+    Appointment.distinct('reason', personalAppointmentFilter(userId)),
     Appointment.find(appointmentFilter)
       .select('studentId facultyId studentName studentSection date time requestedTime duration reason status cancelReason missReason missedAt missedBy casePresented interventionTaken remarks completedAt createdAt updatedAt')
       .populate('facultyId', 'name role')
@@ -96,7 +90,7 @@ async function loadConsultations(userId, query) {
       ? { academicYear: appointment.academicYear, name: appointment.term }
       : null,
     { academicYear: filters.academicYear, term: filters.term },
-  ));
+  )).filter((appointment) => !filters.purpose || purposeKey(appointment.reason) === filters.purpose);
   const statusCounts = termFiltered.reduce((counts, appointment) => {
     counts[appointment.status] = (counts[appointment.status] || 0) + 1;
     return counts;
@@ -105,7 +99,7 @@ async function loadConsultations(userId, query) {
     ? termFiltered.filter((appointment) => appointment.status === filters.status)
     : termFiltered;
   const academicYears = [...new Set(termFiltered.map((appointment) => appointment.academicYear).filter(Boolean))].sort().reverse();
-  return { records, statusCounts, academicYears };
+  return { records, statusCounts, academicYears, purposes: purposeOptions(reasons) };
 }
 
 async function resolveUserIds(value) {
@@ -123,8 +117,9 @@ async function activityFilter(query) {
   if (Object.keys(dates.manilaRange).length) filter.occurredAt = dates.manilaRange;
 
   const group = query.group === undefined ? '' : String(query.group).trim().toUpperCase();
-  if (group && !ACTIVITY_GROUPS[group]) return { error: 'Group must be ACCOUNT, SCHEDULE or APPOINTMENT.' };
-  if (group) filter.eventType = { $in: ACTIVITY_GROUPS[group] };
+  if (group && !ACTIVITY_GROUPS[group]) return { error: `Group must be one of ${Object.keys(ACTIVITY_GROUPS).join(', ')}.` };
+  // Log ins would crowd out everything else, so they are listed only when asked for.
+  filter.eventType = group ? { $in: ACTIVITY_GROUPS[group] } : { $nin: ACTIVITY_GROUPS.LOGIN };
 
   const and = [];
   const actor = query.actor === undefined ? '' : String(query.actor).trim();
@@ -162,6 +157,8 @@ async function activityFilter(query) {
       { 'details.type': regex },
       { 'details.source': regex },
       { 'details.fields': regex },
+      { 'details.changes.from': regex },
+      { 'details.changes.to': regex },
     ];
     const textUserIds = await resolveUserIds(text);
     if (textUserIds.length) {
@@ -181,9 +178,9 @@ async function loadActivity(query, pagination) {
   const total = pagination ? (result[0].total[0] ? result[0].total[0].count : 0) : events.length;
   await HistoryEvent.populate(events, { path: 'actorId', select: 'name' });
   const peopleIds = [...new Set(events.flatMap((event) => (event.people || []).map(String)))];
-  const people = await User.find({ _id: { $in: peopleIds } }).select('name').lean();
-  const names = new Map(people.map((person) => [String(person._id), person.name]));
-  return { rows: events.map((event) => activityRow(event, names)), total };
+  const people = await User.find({ _id: { $in: peopleIds } }).select('name role').lean();
+  const byId = new Map(people.map((person) => [String(person._id), { name: person.name, role: person.role }]));
+  return { rows: events.map((event) => activityRow(event, byId)), total };
 }
 
 async function loadPersonalHistory(userId) {
@@ -201,7 +198,7 @@ async function loadPersonalHistory(userId) {
       keep(rows.added, ['dayOfWeek', 'startTime', 'endTime', 'repeat', 'date']), // Doc 3: one-time hours stay in the history
     ];
   })();
-  const [user, appointments, events, [classes, consultationHours, addedHours], imports, statuses] = await Promise.all([
+  const [user, appointments, events, [classes, consultationHours, addedHours], imports, statuses, statusEntries] = await Promise.all([
     User.findById(userId).select('activatedAt').lean(),
     Appointment.find(personalAppointmentFilter(userId))
       .select('studentId facultyId studentName studentSection date time duration reason status casePresented interventionTaken remarks completedAt appeal createdAt updatedAt')
@@ -212,6 +209,7 @@ async function loadPersonalHistory(userId) {
     semesterRows,
     ScheduleImport.find({ facultyId: userId }).select('status effectivityDate semesterKey term academicYear createdAt activatedAt classes consultationHours').sort({ createdAt: -1 }).lean(),
     StatusHistory.find({ facultyId: userId }).select('status note timestamp').sort({ timestamp: -1 }).lean(),
+    FacultyStatusEntry.find({ facultyId: userId }).select('type reason reasonOther makeUpInfo startAt endAt isNotice createdAt').lean(),
   ]);
   if (!user) return null;
   const personalAppointments = appointments.map(appointment => ({
@@ -225,63 +223,120 @@ async function loadPersonalHistory(userId) {
     appointments: personalAppointments,
     events: events.map(presentEvent),
     statuses,
+    // Status & Notices tab (Phase 4): every status and notice with how it stands now (utils/statusTimeline.js)
+    statusLog: statusTimeline({ entries: statusEntries, events, legacy: statuses, now: new Date() }),
     schedule: { classes, consultationHours, addedHours, imports },
   };
 }
 
-router.get('/me', requireAuth(ALL_ROLES), async (req, res) => {
+// Phase 3 per-user view: every personal history route below also exists as /users/:userId/..., for the
+// Admin only (the System activity page is the Admin's). That view is the Admin's, not the person's own:
+// consultation hours are left out (Doc 3, historyForStaff) and the CSV titles do not say "My".
+const ADMIN_ONLY = requireAuth(['ADMIN']);
+const viewOf = (req) => (req.params.userId ? { userId: req.params.userId, own: false } : { userId: req.user.userId, own: true });
+function checkUserParam(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.userId)) return res.status(404).json({ error: 'User not found.' });
+  next();
+}
+
+async function sendHistory(req, res) {
+  const { userId, own } = viewOf(req);
   try {
-    const history = await loadPersonalHistory(req.user.userId);
-    if (!history) return res.status(404).json({ error: 'User not found.' });
-    res.json(history);
+    if (own) {
+      const history = await loadPersonalHistory(userId);
+      if (!history) return res.status(404).json({ error: 'User not found.' });
+      return res.json(historyForSelf(history));
+    }
+    const [user, history] = await Promise.all([User.findById(userId).select('name email role').lean(), loadPersonalHistory(userId)]);
+    if (!user || !history) return res.status(404).json({ error: 'User not found.' });
+    res.json({ user: { _id: String(user._id), name: user.name, email: user.email, role: user.role }, ...historyForStaff(history) });
   } catch (error) {
     console.error('Personal history load failed:', error.message);
-    res.status(500).json({ error: 'Could not load your history.' });
+    res.status(500).json({ error: own ? 'Could not load your history.' : 'Could not load this user\'s history.' });
   }
-});
+}
 
-router.get('/me/export.csv', requireAuth(ALL_ROLES), async (req, res) => {
+async function sendHistoryCsv(req, res) {
+  const { userId, own } = viewOf(req);
   try {
     const dates = parseDateRange(req.query);
     if (dates.error) return res.status(400).json({ error: dates.error });
-    const history = await loadPersonalHistory(req.user.userId);
+    const history = await loadPersonalHistory(userId);
     if (!history) return res.status(404).json({ error: 'User not found.' });
-    res.setHeader('Content-Disposition', 'attachment; filename="my-history.csv"');
-    res.type('text/csv; charset=utf-8').send(personalHistoryCsv(filterPersonalHistory(history, dates)));
+    const shown = own ? historyForSelf(history) : historyForStaff(history);
+    res.setHeader('Content-Disposition', `attachment; filename="${own ? 'my-history' : 'user-history'}.csv"`);
+    res.type('text/csv; charset=utf-8').send(personalHistoryCsv(filterPersonalHistory(shown, dates), { own }));
   } catch (error) {
     console.error('Personal history export failed:', error.message);
-    res.status(500).json({ error: 'Could not export your history.' });
+    res.status(500).json({ error: own ? 'Could not export your history.' : 'Could not export this user\'s history.' });
+  }
+}
+
+router.get('/me', requireAuth(ALL_ROLES), sendHistory);
+router.get('/me/export.csv', requireAuth(ALL_ROLES), sendHistoryCsv);
+router.get('/users/:userId', ADMIN_ONLY, checkUserParam, sendHistory);
+router.get('/users/:userId/export.csv', ADMIN_ONLY, checkUserParam, sendHistoryCsv);
+
+// One week of a faculty member's schedule as it stood then (docs/history-nav-plan.md 3.5):
+//   ?facultyId=  whose schedule: your own, or anyone's for the Admin and the Dean
+//   ?date=       a day of the week shown (YYYY-MM-DD)
+//   ?asOf=       optional moment (ISO), e.g. a history event's time: the schedule right after that change
+// Consultation hours are shown to the faculty member themselves only (Doc 3), as in the live calendar.
+router.get('/schedule-week', requireAuth(ALL_ROLES), async (req, res) => {
+  try {
+    const facultyId = String(req.query.facultyId || '');
+    const date = String(req.query.date || '');
+    if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
+    if (!isValidDateString(date)) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
+    const isOwner = facultyId === String(req.user.userId);
+    if (!isOwner && !['ADMIN', 'DEAN'].includes(req.user.role)) return res.status(404).json({ error: 'Schedule not found.' });
+    let asOf = null;
+    if (req.query.asOf !== undefined) {
+      asOf = new Date(String(req.query.asOf));
+      if (Number.isNaN(asOf.getTime())) return res.status(400).json({ error: 'asOf must be a date and time.' });
+    }
+    const week = await scheduleForWeek(facultyId, date, { asOf });
+    res.json({
+      ...week,
+      classes: [...week.classes].sort(byDayTime),
+      official: isOwner ? [...week.official].sort(byDayTime) : [],
+      added: isOwner ? [...week.added].sort(byDayTime) : [],
+    });
+  } catch (error) {
+    console.error('Schedule week load failed:', error.message);
+    res.status(500).json({ error: 'Could not load the schedule for that week.' });
   }
 });
 
-router.get('/consultations/export.csv', requireAuth(ALL_ROLES), async (req, res) => {
+async function sendConsultationsCsv(req, res) {
   try {
-    const result = await loadConsultations(req.user.userId, req.query);
+    const { userId, own } = viewOf(req);
+    const result = await loadConsultations(userId, req.query);
     if (result.error) return res.status(400).json({ error: result.error });
     const rows = result.records.map((appointment) => [
-      appointment.date, appointment.time,
+      appointment.date, appointment.time, endTimeOf(appointment.time, appointment.duration), appointment.duration || 60,
       appointment.facultyId && appointment.facultyId.name || '',
       appointment.studentId && appointment.studentId.name || appointment.studentName,
       appointment.reason, appointment.status, appointment.academicYear, appointment.term, appointment.historyRole,
     ]);
     const csv = buildCsv([{
       title: 'Consultation history',
-      header: ['Date', 'Time', 'Faculty', 'Student', 'Purpose', 'Status', 'Academic year', 'Term', 'History role'],
+      header: ['Date', 'Start time', 'End time', 'Length (minutes)', 'Faculty', 'Student', 'Purpose', 'Status', 'Academic year', 'Term', 'Role in this consultation'],
       rows,
     }]);
-    res.setHeader('Content-Disposition', 'attachment; filename="consultation-history.csv"');
+    res.setHeader('Content-Disposition', `attachment; filename="${own ? 'consultation-history' : 'user-consultation-history'}.csv"`);
     res.type('text/csv; charset=utf-8').send(csv);
   } catch (error) {
     console.error('Consultation history export failed:', error.message);
-    res.status(500).json({ error: 'Could not export your consultation history.' });
+    res.status(500).json({ error: 'Could not export the consultation history.' });
   }
-});
+}
 
-router.get('/consultations', requireAuth(ALL_ROLES), async (req, res) => {
+async function sendConsultations(req, res) {
   try {
     const pagination = parsePagination(req.query, 20, 100);
     if (pagination.error) return res.status(400).json({ error: pagination.error });
-    const result = await loadConsultations(req.user.userId, req.query);
+    const result = await loadConsultations(viewOf(req).userId, req.query);
     if (result.error) return res.status(400).json({ error: result.error });
     const start = pagination.skip;
     res.json({
@@ -292,12 +347,18 @@ router.get('/consultations', requireAuth(ALL_ROLES), async (req, res) => {
       pages: Math.ceil(result.records.length / pagination.limit),
       statusCounts: result.statusCounts,
       academicYears: result.academicYears,
+      purposes: result.purposes,
     });
   } catch (error) {
     console.error('Consultation history load failed:', error.message);
-    res.status(500).json({ error: 'Could not load your consultation history.' });
+    res.status(500).json({ error: 'Could not load the consultation history.' });
   }
-});
+}
+
+router.get('/consultations/export.csv', requireAuth(ALL_ROLES), sendConsultationsCsv);
+router.get('/consultations', requireAuth(ALL_ROLES), sendConsultations);
+router.get('/users/:userId/consultations/export.csv', ADMIN_ONLY, checkUserParam, sendConsultationsCsv);
+router.get('/users/:userId/consultations', ADMIN_ONLY, checkUserParam, sendConsultations);
 
 router.get('/activity/export.csv', requireAuth(['ADMIN']), async (req, res) => {
   try {
@@ -305,8 +366,8 @@ router.get('/activity/export.csv', requireAuth(['ADMIN']), async (req, res) => {
     if (result.error) return res.status(400).json({ error: result.error });
     const csv = buildCsv([{
       title: 'Activity history',
-      header: ['Time', 'Actor', 'Actor role', 'Subject', 'Event type', 'Activity'],
-      rows: result.rows.map((row) => [formatManilaDateTime(row.time), row.actorName, row.actorRole, row.subjectName, row.eventType, row.description]),
+      header: ['Time', 'Done by', 'Role', 'About', 'Event type', 'Action', 'Details'],
+      rows: result.rows.map((row) => [formatManilaDateTime(row.time), row.actorName, row.actorRole, row.subjectName, row.eventType, row.description, row.detailLines.join('; ')]),
     }]);
     res.setHeader('Content-Disposition', 'attachment; filename="activity-history.csv"');
     res.type('text/csv; charset=utf-8').send(csv);

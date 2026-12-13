@@ -21,7 +21,7 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
     if (data?.code === 'ACCOUNT_DISABLED') {
       sessionStorage.setItem(
         'accountDisabledNotice',
-        data.error || 'Your account has been disabled. Please contact the administrator.',
+        data.error || 'Your account has been disabled. Please contact the System Administrator.',
       );
     }
     localStorage.clear();

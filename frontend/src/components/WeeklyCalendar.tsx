@@ -98,7 +98,7 @@ export default function WeeklyCalendar({ classes, official, added, weekStart, bo
         <HStack><Box w="12px" h="12px" bg="gray.200" borderRadius="sm" /><Text>Class</Text></HStack>
         <HStack><Box w="12px" h="12px" bg="green.200" borderRadius="sm" /><Text>Consultation Hours</Text></HStack>
         <HStack><Box w="12px" h="12px" bg="purple.200" borderRadius="sm" /><Text>Added Consultation Hours</Text></HStack>
-        {weekStart && <HStack><Box w="12px" h="12px" bg="red.200" borderRadius="sm" /><Text>Occupied (accepted request)</Text></HStack>}
+        {weekStart && <HStack><Box w="12px" h="12px" bg="red.200" borderRadius="sm" /><Text>Occupied (approved request)</Text></HStack>}
         {weekStart && <HStack><Box w="12px" h="12px" bg="blue.200" borderRadius="sm" /><Text>Completed</Text></HStack>}
       </HStack>
     </Box>

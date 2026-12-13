@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { formatDate } from './dateUtils';
+import { formatDate, formatLength, formatTimeRange } from './dateUtils';
 import NoticeCalendarPicker from './NoticeCalendarPicker';
 import type { PickedWhen } from './NoticeCalendarPicker';
 import BroadcastBanner from './BroadcastBanner';
@@ -11,8 +11,9 @@ import {
   FormLabel, Flex, VStack, Textarea, Tabs, TabList, TabPanels, Tab, TabPanel
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
+import { refreshList } from '../utils/refreshList';
 import ProfileGate from './ProfileGate';
-import { hasStarted } from './appointmentStatus';
+import { hasStarted, canCorrectMissNow } from './appointmentStatus';
 import type { AvailableWindow, RequestRow } from './appointmentStatus';
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import { useDeepLink } from '../utils/useDeepLink';
@@ -25,6 +26,8 @@ import ProfilePage from './ProfilePage';
 import PageTitle from './PageTitle';
 import type { IconName } from './NavIcon';
 import RequestList from './RequestList';
+import ApproveTogetherModal from './ApproveTogetherModal';
+import { matchLine } from '../utils/groupMates';
 import ConfirmAction from './ConfirmAction';
 import ConsultationFormsDialog from './ConsultationFormsDialog';
 import type { ConfirmConfig } from './ConfirmAction';
@@ -32,6 +35,10 @@ import { PAGE_PAD, useNavPalette } from '../utils/uiTokens';
 import { visibleDays } from '../utils/daySettings';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import ExportBar from './ExportBar';
+import HistoryToolbar from './HistoryToolbar';
+import { useTermCalendar } from '../utils/useTermCalendar.ts';
+import { newPeriod, periodRange } from '../utils/periods.ts';
+import { filterSaved, purposeOptions } from '../utils/savedLog.ts';
 import SearchableSelect from './SearchableSelect';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import ScheduleEditor from './ScheduleEditor';
@@ -175,14 +182,15 @@ function getEventPos(event: ScheduleEvent): { top: number; height: number } {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // The Dean's own consultation pages are these same pages, shown inside the Dean's portal: pass `embeddedPage` and the
-// component draws only that page (no menu, no welcome header). The Dean cannot import a schedule PDF yet (needs the adviser), so
-// `canImportSchedule` is false for the Dean. The Dean's hours must total exactly 4 hours a week, like full-time faculty
-// (Doc 3 Q1, utils/consultationHoursRule.js on the server).
+// component draws only that page (no menu, no welcome header). The Dean can import a schedule PDF, but only for the Dean's own
+// account (owner decision, Dec 12, 2026; importAccess in utils/scheduleDraft.js refuses any other). The Dean's hours must total
+// exactly 4 hours a week, like full-time faculty (Doc 3 Q1, utils/consultationHoursRule.js on the server).
 const EmbeddedFrame = ({ children }: { children?: React.ReactNode } & Record<string, unknown>) => <>{children}</>;
 
-interface FacultyDashboardProps { embeddedPage?: Page; role?: 'FACULTY' | 'DEAN'; canImportSchedule?: boolean }
+// onReportShown: the Dean's portal has its own Welcome bar, so it is told which analytics CSV goes with the screen.
+interface FacultyDashboardProps { embeddedPage?: Page; role?: 'FACULTY' | 'DEAN'; canImportSchedule?: boolean; onReportShown?: (csvPath: string | null) => void }
 
-export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canImportSchedule = true }: FacultyDashboardProps = {}) {
+export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canImportSchedule = true, onReportShown }: FacultyDashboardProps = {}) {
   const { actions: importActions } = useImportSession();
   const isDean = role === 'DEAN';
   const embedded = embeddedPage !== undefined;
@@ -195,6 +203,7 @@ export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canIm
   const credentialReviewRequired = !embedded && localStorage.getItem('credentialConfirmationRequired') === 'true';
 
   // ── UI State ─────────────────────────────────────────────────────────────────
+  const [reportCsv, setReportCsv] = useState<string | null>(null); // the CSV of the analytics period on the screen
   const facultyPages = ["status", "schedule", "requests", "log", "analytics", "profile", "hours", "history"] as const;
   const [activePage, setActivePage] = usePersistentPage<Page>(
     'faculty-dashboard-page', facultyPages, credentialReviewRequired ? 'profile' : 'schedule',
@@ -349,10 +358,15 @@ const saveConsultLogChanges = async (apt: any) => {
   const [logSection, setLogSection] = useState('');
   const [logSort, setLogSort] = useState<'desc' | 'asc'>('desc'); // order of the day groups
   const [logDay, setLogDay] = useState(''); // one chosen day ("YYYY-MM-DD"): the day requested for pending rows, the day saved for saved rows
-  const logFiltersActive = !!(logSearch || logGender || logProgram || logYear || logSection || logDay || logSort !== 'desc');
-  const logNarrowed = !!(logSearch || logGender || logProgram || logYear || logSection || logDay); // filters that leave rows out (sorting does not)
+  // Saved consultations only: the period (by scheduled date) and the Purpose. "Consultations to complete" is never shortened by these two.
+  const [savedPeriod, setSavedPeriod] = useState(() => newPeriod('all'));
+  const [savedPurpose, setSavedPurpose] = useState('');
+  const { calendar: logCalendar, failed: logCalendarFailed } = useTermCalendar(activePage === 'log');
+  const savedRange = periodRange(savedPeriod, logCalendar);
+  const logFiltersActive = savedPeriod.kind !== 'all' || !!(savedPurpose || logSearch || logGender || logProgram || logYear || logSection || logDay || logSort !== 'desc');
+  const logNarrowed = !!(savedPurpose || logSearch || logGender || logProgram || logYear || logSection || logDay); // filters that leave rows out (sorting does not)
   const [formsOpen, setFormsOpen] = useState(false);
-  const clearLogFilters = () => { setLogSearch(''); setLogGender(''); setLogProgram(''); setLogYear(''); setLogSection(''); setLogDay(''); setLogSort('desc'); };
+  const clearLogFilters = () => { setLogSearch(''); setLogGender(''); setLogProgram(''); setLogYear(''); setLogSection(''); setLogDay(''); setLogSort('desc'); setSavedPeriod(newPeriod('all')); setSavedPurpose(''); };
   const matchesLogFilters = (apt: any) => {
     const section = apt.studentSection || '';
     const c = parseCohort(section);
@@ -366,9 +380,10 @@ const saveConsultLogChanges = async (apt: any) => {
   // Pending consultations are grouped by the day the student REQUESTED; saved consultations by the day they were SAVED.
   const requestedDayOf = (a: any) => manilaDay(a.createdAt);
   const savedDayOf = (a: any) => manilaDay(a.completedAt);
-  const signOffAll = myAppointments.filter(a => a.status === 'APPROVED'); // only approved consultations can be signed off; missed ones cannot
+  const signOffAll = myAppointments.filter(a => a.status === 'APPROVED' || canCorrectMissNow(a)); // approved, or marked missed in the last 24 hours (not by the student)
   const pendingSignOff = signOffAll.filter(a => matchesLogFilters(a) && (!logDay || requestedDayOf(a) === logDay));
-  const savedLog = consultLog.filter(a => matchesLogFilters(a) && (!logDay || savedDayOf(a) === logDay));
+  const savedAnyDate = filterSaved(consultLog.filter(a => matchesLogFilters(a) && (!logDay || savedDayOf(a) === logDay)), { from: '', to: '', purpose: savedPurpose });
+  const savedLog = filterSaved(savedAnyDate, { ...savedRange, purpose: '' });
   const signOffGroups = groupByDay(pendingSignOff, requestedDayOf, a => a.createdAt || '', logSort);
   const savedGroups = groupByDay(savedLog, savedDayOf, a => a.completedAt || '', logSort);
   const dayRow = (day: string, verb: string, none: string) => (
@@ -427,35 +442,13 @@ const saveConsultLogChanges = async (apt: any) => {
 
   // ── API Functions ────────────────────────────────────────────────────────
   const fetchData = () => {
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (userId && Array.isArray(data)) setMyCurrent(data.find((f: any) => f._id === userId) || null);
-      });
-      
-    if (userId) {
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/me/${userId}`)
-        .then(res => res.json())
-        .then(data => setMyAppointments(data));
-        
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}?date=${shownMonday}`)
-        .then(res => res.json())
-        .then(data => setMySchedule(data));
-
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}?date=${shownMonday}`)
-        .then(res => res.json())
-        .then(data => setMyConsultHours(data));
-
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notices/mine`)
-        .then(res => res.json())
-        .then(data => setMyNotices(Array.isArray(data) ? data : []))
-        .catch(() => setMyNotices([]));
-
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notes/${userId}`)
-        .then(res => res.json())
-        .then(data => setPersonalEvents(Array.isArray(data) ? data : []))
-        .catch(() => setPersonalEvents([]));
-    }
+    if (!userId) return;
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`), (rows: any[]) => setMyCurrent(rows.find((f) => f._id === userId) || null));
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/me/${userId}`), setMyAppointments);
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}?date=${shownMonday}`), setMySchedule);
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}?date=${shownMonday}`), setMyConsultHours);
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notices/mine`), setMyNotices);
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notes/${userId}`), setPersonalEvents);
   };
 
   useEffect(() => {
@@ -706,16 +699,43 @@ const saveConsultLogChanges = async (apt: any) => {
         body: JSON.stringify(body)
       });
       const data = await response.json();
-      if (!response.ok) throw responseError(response, data.error || 'Could not process the appointment. Please try again.');
+      if (!response.ok) throw responseError(response, data.error || 'Could not approve the request. Please try again.');
 
-      toast({ title: newStatus === 'APPROVED' && chosenTime !== targetApt.time ? `Approved for ${formatTime(chosenTime)}` : `Appointment ${newStatus}`, status: 'success' });
+      toast({ title: newStatus === 'APPROVED' && chosenTime !== targetApt.time ? `Approved for ${formatTime(chosenTime)}` : 'Request approved', status: 'success' });
       fetchData(); 
     } catch (error: any) {
       toast({
-        title: "Scheduling Conflict Blocked", description: friendlyError(error, 'Could not process the appointment. Please try again.'),
+        title: "Could not approve the request", description: friendlyError(error, 'Could not approve the request. Please try again.'),
         status: "error", duration: 7000, isClosable: true, position: "top", 
       });
     }
+  };
+
+  // Several matching requests approved as one group session (the server checks the spots again).
+  const [togetherFor, setTogetherFor] = useState<RequestRow | null>(null);
+  const [togetherBusy, setTogetherBusy] = useState(false);
+  const approveTogether = async (apt: RequestRow, ids: string[]) => {
+    setTogetherBusy(true);
+    try {
+      const body: { ids: string[]; time?: string; duration?: number } = { ids };
+      if (!apt.groupOptions?.groupIds.length && apt.availableWindow) { body.time = startChoice(apt); body.duration = lengthChoice(apt); }
+      const response = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/approve-together`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw responseError(response, data.error || 'Could not approve the requests. Please try again.');
+      const n = data.approved.length;
+      toast({
+        title: n === 1 ? 'Request approved' : `${n} requests approved together`,
+        description: data.skipped.length ? `Not approved because the request just changed: ${data.skipped.join(', ')}.` : n === 1 ? 'The student has been notified.' : 'The students have been notified.',
+        status: data.skipped.length ? 'warning' : 'success', duration: 7000, isClosable: true,
+      });
+      setTogetherFor(null);
+      fetchData();
+    } catch (error: any) {
+      toast({ title: 'Could not approve the requests', description: friendlyError(error, 'Could not approve the requests. Please try again.'), status: 'error', duration: 7000, isClosable: true, position: 'top' });
+      fetchData(); // the list may have changed
+    } finally { setTogetherBusy(false); }
   };
 
   // Cancel an approved consultation (asks for a reason the student will see)
@@ -738,12 +758,13 @@ const saveConsultLogChanges = async (apt: any) => {
         }
       );
       const data = await response.json();
-      if (!response.ok) throw responseError(response, data.error || 'Could not cancel the consultation. Please try again.');
-      toast({ title: cancelMode === 'reject' ? 'Request declined' : 'Consultation cancelled', description: 'The student has been notified.', status: 'success' });
+      if (!response.ok) throw responseError(response, data.error || `Could not ${rejecting ? 'reject the request' : 'cancel the consultation'}. Please try again.`);
+      toast({ title: cancelMode === 'reject' ? 'Request rejected' : 'Consultation cancelled', description: 'The student has been notified.', status: 'success' });
       setCancelTarget(null);
       fetchData();
     } catch (error: any) {
-      toast({ title: 'Could not cancel', description: friendlyError(error, 'Could not cancel the consultation. Please try again.'), status: 'error' });
+      const failed = cancelMode === 'reject' ? 'Could not reject the request' : 'Could not cancel the consultation';
+      toast({ title: failed, description: friendlyError(error, `${failed}. Please try again.`), status: 'error' });
     } finally { setCancelBusy(false); }
   };
 
@@ -856,14 +877,32 @@ const saveConsultLogChanges = async (apt: any) => {
   // ─────────────────────────────────────────────────────────────────────────
   // The Approve / Reject bar the request list shows under a request that is waiting for an answer: the free time left,
   // a start and a length to choose from, then Approve or Reject. Other rows get no bar.
+  const timePickers = (apt: RequestRow) => {
+    const w = apt.availableWindow;
+    if (!w || w.minutes <= 0) return null;
+    return (
+      <HStack spacing={2} flexWrap="wrap">
+        <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Start time" placeholder="Start time" value={startChoice(apt)}
+          onChange={(v) => setApproveStart({ ...approveStart, [apt._id]: v })}
+          options={startOptions(w).map(t => ({ value: t, label: formatTime(t) }))} />
+        <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Consultation length" placeholder="Length" value={String(lengthChoice(apt))}
+          onChange={(v) => setApproveDuration({ ...approveDuration, [apt._id]: Number(v) })}
+          options={lengthOptions(apt).map(m => ({ value: String(m), label: lengthText(m) }))} />
+      </HStack>
+    );
+  };
   const answerBar = (apt: RequestRow) => {
     if (apt.status !== 'PENDING') return null;
     if (hasStarted(apt.date, apt.time)) return <Text fontSize="xs" color={mutedText}>This request expired because the requested time has started.</Text>;
     const w = apt.availableWindow;
-    const inGroup = !!(apt as any).groupId;
+    const inGroup = !!apt.groupId;
+    const match = apt.groupOptions;
+    // A new group also needs free time; a session that is already approved has its own.
+    const canGroup = match && (match.groupIds.length > 0 || (w && w.minutes > 0));
     return (
       <HStack spacing={3} flexWrap="wrap">
-        {w && w.minutes > 0 && <Text fontSize="xs" color={mutedText}>Available window: {w.label}</Text>}
+        {canGroup && <Text fontSize="xs" color={mutedText} flexBasis="100%">{matchLine(match)}</Text>}
+        {w && w.minutes > 0 && <Text fontSize="xs" color={mutedText}>Free time: {w.label}</Text>}
         {inGroup && <Text fontSize="xs" color={mutedText}>Joins the approved consultation at {formatTime(apt.time)}.</Text>}
         <HStack spacing={2} flexWrap="wrap">
           {inGroup && w && w.minutes <= 0 && (
@@ -872,14 +911,12 @@ const saveConsultLogChanges = async (apt: any) => {
           )}
           {w && w.minutes > 0 && (
             <>
-              <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Start time" placeholder="Start time" value={startChoice(apt)}
-                onChange={(v) => setApproveStart({ ...approveStart, [apt._id]: v })}
-                options={startOptions(w).map(t => ({ value: t, label: formatTime(t) }))} />
-              <SearchableSelect size="xs" maxW="110px" portal searchable={false} clearable={false} ariaLabel="Consultation length" placeholder="Length" value={String(lengthChoice(apt))}
-                onChange={(v) => setApproveDuration({ ...approveDuration, [apt._id]: Number(v) })}
-                options={lengthOptions(apt).map(m => ({ value: String(m), label: lengthText(m) }))} />
+              {timePickers(apt)}
               <ChakraButton size="xs" colorScheme="green" onClick={() => updateAppointmentStatus(apt, 'APPROVED')}>Approve</ChakraButton>
             </>
+          )}
+          {canGroup && (
+            <ChakraButton size="xs" colorScheme="green" variant="outline" onClick={() => setTogetherFor(apt)}>{match.groupIds.length ? 'Add to group session' : 'Approve together'}</ChakraButton>
           )}
           <ChakraButton size="xs" colorScheme="red" onClick={() => { setCancelReason(''); setCancelMode('reject'); setCancelTarget(apt); }}>Reject</ChakraButton>
         </HStack>
@@ -887,7 +924,7 @@ const saveConsultLogChanges = async (apt: any) => {
     );
   };
 
-  // Master Schedule has two tabs: the weekly view and Edit Schedule (class grid + Import Schedule PDF). Not for the Dean.
+  // Master Schedule has two tabs: the weekly view and Edit Schedule (class grid + Import Schedule PDF). The Dean has both, for the Dean's own schedule.
   const scheduleTabBar = canImportSchedule ? (
     <HStack spacing={2} px={{ base: 3, md: 6 }} pt={3} pb={2} borderBottom={`1px solid ${C.border}`} background={C.surface} flexShrink={0} className="no-print">
       {([['view', 'Weekly view'], ['edit', 'Edit Schedule']] as const).map(([key, label]) => (
@@ -917,7 +954,7 @@ const saveConsultLogChanges = async (apt: any) => {
         key: page, ...item, active: activePage === page, onClick: () => { if (!leaveEditorOk()) return; setActivePage(page); if (page === 'schedule') fetchData(); }, // reload so edits and imports show on the Master Schedule
       }))}
     >
-        {!embedded && <WelcomeHeader name={userName || ''} actions={activePage === 'analytics' ? <ExportBar solid csvPath="/api/analytics/me.csv" fileBase="my-analytics" /> : undefined} />}
+        {!embedded && <WelcomeHeader name={userName || ''} actions={activePage === 'analytics' ? <ExportBar solid csvPath={reportCsv} fileBase="my-analytics" /> : undefined} />}
         {!embedded && <BroadcastBanner userRole="FACULTY" />}
 
         {/* ───────────────────────────────────────────────────────────────
@@ -1016,7 +1053,7 @@ const saveConsultLogChanges = async (apt: any) => {
                           const startTime = minutesToTime(startMin);
                           const endTime = minutesToTime(Math.min(END_HOUR * 60, startMin + 60));
                           if (isSlotBlocked(di, startTime, endTime)) {
-                            toast({ title: "That slot is occupied", description: "Notes can't be added on class or consultation hours.", status: "info", duration: 4000 });
+                            toast({ title: "That time is taken", description: "Notes can't be added on class or consultation hours.", status: "info", duration: 4000 });
                             return;
                           }
                           setNoteModal({ date: isoDate, startTime, endTime, text: '', editingId: null });
@@ -1083,7 +1120,7 @@ const saveConsultLogChanges = async (apt: any) => {
               <Flex justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="16px">
                 <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
                   <span style={{ fontSize: "10px", color: C.textMid, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>Legend</span>
-                  {[{ color: C.teach, label: "Teaching Block" }, { color: C.appt, label: "Approved Appointment" }, { color: C.consult, label: "Consultation Hours" }, { color: C.note, label: "Personal Note" }].map(({ color, label }) => (
+                  {[{ color: C.teach, label: "Class" }, { color: C.appt, label: "Approved Consultation" }, { color: C.consult, label: "Consultation Hours" }, { color: C.note, label: "Personal Note" }].map(({ color, label }) => (
                     <div key={label} style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                       <div style={{ width: "10px", height: "10px", borderRadius: "3px", background: color }} />
                       <span style={{ fontSize: "11px", color: C.textMid }}>{label}</span>
@@ -1283,7 +1320,7 @@ const saveConsultLogChanges = async (apt: any) => {
               
               <Box bg={cardBg} p={6} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm" flex="1">
                 <Heading size="md" color={textColor} mb={2}>Announce a Meeting or Leave</Heading>
-                <Text fontSize="sm" color={mutedText} mb={5}>Tell students ahead of time when you will be away. Students cannot book consultations during these times. Bookings you already have stay as they are.</Text>
+                <Text fontSize="sm" color={mutedText} mb={5}>Tell students ahead of time when you will be away. Students cannot request consultation appointments during these times. Requests and appointments you already have stay as they are.</Text>
                 <VStack spacing={4} alignItems="flex-start">
                   <FormControl><FormLabel color={textColor}>What are you announcing?</FormLabel>
                     <SearchableSelect maxW="320px" searchable={false} clearable={false} ariaLabel="What are you announcing?" placeholder="Choose one" value={nType}
@@ -1323,7 +1360,7 @@ const saveConsultLogChanges = async (apt: any) => {
                   )}
                   <ChakraButton colorScheme="blue" variant="outline" w="100%" isDisabled={!noticeReady} isLoading={isPosting} onClick={() => setConfirmCfg({
                     title: 'Announce this to students?',
-                    body: `${nType === 'IN_MEETING' ? 'Meeting' : 'Leave'}: ${whenText(nType, nStartDate, nEndDate, nStartTime, nEndTime)}. Students cannot book new consultations in this time. Bookings you already have stay as they are.`,
+                    body: `${nType === 'IN_MEETING' ? 'Meeting' : 'Leave'}: ${whenText(nType, nStartDate, nEndDate, nStartTime, nEndTime)}. Students cannot request consultation appointments during this time. Requests and appointments you already have stay as they are.`,
                     confirmLabel: 'Announce', run: handlePostNotice,
                   })}>Announce to Students</ChakraButton>
 
@@ -1344,7 +1381,7 @@ const saveConsultLogChanges = async (apt: any) => {
                             </Box>
                             <ChakraButton size="xs" variant="outline" colorScheme="red" onClick={() => setConfirmCfg({
                               title: 'Cancel this announcement?',
-                              body: 'Students will be able to book that time again.',
+                              body: 'Students will be able to request that time again.',
                               confirmLabel: 'Cancel announcement', run: () => handleCancelNotice(n._id),
                             })}>Cancel</ChakraButton>
                           </Flex>
@@ -1364,7 +1401,7 @@ const saveConsultLogChanges = async (apt: any) => {
         {activePage === "requests" && (
           <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>
             {/* This page lists every request, not only the pending ones (the menu badge counts the pending ones). */}
-            <PageTitle>Appointment Requests</PageTitle>
+            <PageTitle>Consultation Appointment Requests</PageTitle>
             <BulkCancelModal isOpen={bulkOpen} onClose={() => setBulkOpen(false)} role="FACULTY" appointments={myAppointments} onDone={fetchData} />
             <Flex justify="flex-end" mb={3}>
               <ChakraButton size="sm" colorScheme="red" variant="outline" onClick={() => setBulkOpen(true)}>Cancel several…</ChakraButton>
@@ -1378,6 +1415,12 @@ const saveConsultLogChanges = async (apt: any) => {
               answerBar={answerBar}
               onChanged={fetchData}
             />
+            {togetherFor?.groupOptions && (
+              <ApproveTogetherModal apt={togetherFor} options={togetherFor.groupOptions} requests={myAppointments}
+                whenLabel={`${new Date(`${togetherFor.date}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })} · ${formatTime(togetherFor.time)}`}
+                timePickers={timePickers(togetherFor)} isSaving={togetherBusy}
+                onClose={() => setTogetherFor(null)} onApprove={(ids) => approveTogether(togetherFor, ids)} />
+            )}
           </Box>
         )}
 
@@ -1392,11 +1435,11 @@ const saveConsultLogChanges = async (apt: any) => {
           </Box>
         )}
 
-        {activePage === "history" && !embedded && <HistoryPage showScheduleAccount />}
+        {activePage === "history" && !embedded && <HistoryPage />}
 
         {activePage === "analytics" && (
           <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>
-            <FacultyAnalytics />
+            <FacultyAnalytics onShown={onReportShown || setReportCsv} />
           </Box>
         )}
 
@@ -1444,15 +1487,15 @@ const saveConsultLogChanges = async (apt: any) => {
 
             <Tabs variant="soft-rounded" size="sm" colorScheme="blue" isLazy={false} className="no-print">
               <TabList mb={4} flexWrap="wrap" gap={1}>
-                <Tab>Pending consultations ({pendingSignOff.length})</Tab>
+                <Tab>Consultations to complete ({pendingSignOff.length})</Tab>
                 <Tab>Saved consultations ({savedLog.length})</Tab>
               </TabList>
               <TabPanels>
                 <TabPanel px={0} pt={0}>
             <Box className="no-print" bg={cardBg} p={5} borderRadius="lg" borderWidth="1px" borderColor={borderColor} shadow="sm">
-              <Heading size="md" color={textColor} mb={1}>Pending consultations</Heading>
+              <Heading size="md" color={textColor} mb={1}>Consultations to complete</Heading>
               <Text color={mutedText} fontSize="sm" mb={4}>
-                Complete the consultation details in the row, then save it. It moves to Saved consultations.
+                Complete the consultation details in the row, then save it. It moves to Saved consultations. If you marked one as missed by mistake, or did not complete it on time, you have 24 hours to complete it here.
               </Text>
               <Box overflowX="auto">
                 <Table size="sm" minW="1120px" variant="simple">
@@ -1469,7 +1512,7 @@ const saveConsultLogChanges = async (apt: any) => {
                   </Thead>
                   <Tbody>
                     {pendingSignOff.length === 0 ? (
-                      <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">No pending consultations.</Td></Tr>
+                      <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">No consultations to complete.</Td></Tr>
                     ) : signOffGroups.map(g => (
                       <React.Fragment key={g.day || 'older'}>
                       {dayRow(g.day, 'Requested', 'Earlier requests')}
@@ -1482,8 +1525,10 @@ const saveConsultLogChanges = async (apt: any) => {
                           <Td color={textColor} minW="130px">{apt.studentSection || '—'}</Td>
                           <Td color={textColor} minW="110px">
                             {formatDate(apt.date)}
-                            <Text fontSize="xs" color={mutedText}>{formatTime(apt.time)}</Text>
+                            <Text fontSize="xs" color={mutedText} whiteSpace="nowrap">{formatTimeRange(apt.time, apt.duration)}</Text>
+                            <Text fontSize="xs" color={mutedText}>{formatLength(apt.duration)}</Text>
                             {!hasStarted(apt.date, apt.time) && <Badge mt={1} colorScheme="blue">Upcoming</Badge>}
+                            {canCorrectMissNow(apt) && <Badge mt={1} colorScheme="orange" whiteSpace="normal">Marked missed</Badge>}
                           </Td>
                           <Td minW="210px">
                             {/* Read-only: it is the student's Purpose of Meeting, so choosing an intervention never touches it. */}
@@ -1522,7 +1567,7 @@ const saveConsultLogChanges = async (apt: any) => {
                               if (!chosen || chosen === 'Others') { submitLogEntry(apt._id); return; }
                               setConfirmCfg({
                                 title: 'Complete and save this consultation?',
-                                body: `${apt.studentName}'s consultation on ${formatDate(apt.date)} will be saved to your Saved consultations. Afterwards only the intervention can be edited.`,
+                                body: `${apt.studentName}'s consultation on ${formatDate(apt.date)} will move to Saved consultations. Afterwards only the intervention can be edited.${canCorrectMissNow(apt) ? ' It will no longer count as missed, and the student will be notified.' : ''}`,
                                 confirmLabel: 'Complete & save', run: () => submitLogEntry(apt._id),
                               });
                             }}>
@@ -1544,6 +1589,18 @@ const saveConsultLogChanges = async (apt: any) => {
               <Text color={mutedText} fontSize="sm" mb={4}>
                 You can edit the case and action fields, then select Save Changes on the same row.
               </Text>
+              <Box mb={4} p={4} borderWidth="1px" borderColor={borderColor} borderRadius="lg">
+                <HistoryToolbar period={savedPeriod} onChange={setSavedPeriod} calendar={logCalendar} calendarFailed={logCalendarFailed}
+                  dateBasis="Saved consultations are filtered by their scheduled date. This period and Purpose do not change Consultations to complete." />
+                <Flex mt={3} align="end" gap={3} flexWrap="wrap">
+                  <Box w="260px" maxW="100%">
+                    <Text fontSize="sm" mb={1}>Purpose</Text>
+                    <SearchableSelect size="sm" value={savedPurpose} onChange={setSavedPurpose} placeholder="All Purposes" ariaLabel={`Purpose: ${savedPurpose || 'All Purposes'}`}
+                      options={purposeOptions(consultLog.map(a => a.reason)).map(p => ({ value: p, label: p }))} />
+                  </Box>
+                  <Text fontSize="sm" color={mutedText} pb={1} aria-live="polite">Showing {savedLog.length} of {consultLog.length}</Text>
+                </Flex>
+              </Box>
               <Box overflowX="auto">
                 <Table size="sm" minW="1120px" variant="simple">
                   <Thead>
@@ -1559,7 +1616,7 @@ const saveConsultLogChanges = async (apt: any) => {
                   </Thead>
                   <Tbody>
                     {savedLog.length === 0 ? (
-                      <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">No saved consultations yet.</Td></Tr>
+                      <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">{consultLog.length ? 'No saved consultations match these filters.' : 'No saved consultations yet.'}</Td></Tr>
                     ) : savedGroups.map(g => (
                       <React.Fragment key={g.day || 'older'}>
                       {dayRow(g.day, 'Saved', 'Earlier records')}
@@ -1568,7 +1625,11 @@ const saveConsultLogChanges = async (apt: any) => {
                         <Td minW="190px" color={textColor}><PersonCell name={apt.studentName} /></Td>
                         <Td minW="95px"><GenderBadge gender={apt.studentId?.gender} /></Td>
                         <Td minW="130px" color={textColor}>{apt.studentSection || '—'}</Td>
-                        <Td minW="110px" color={textColor}>{formatDate(apt.date)}</Td>
+                        <Td minW="110px" color={textColor}>
+                          {formatDate(apt.date)}
+                          <Text fontSize="xs" color={mutedText} whiteSpace="nowrap">{formatTimeRange(apt.time, apt.duration)}</Text>
+                          <Text fontSize="xs" color={mutedText}>{formatLength(apt.duration)}</Text>
+                        </Td>
                         <Td minW="210px">
                           <Text fontSize="sm" color={textColor} whiteSpace="pre-wrap" overflowWrap="anywhere">{apt.casePresented || apt.reason || '—'}</Text>
                         </Td>
@@ -1613,8 +1674,9 @@ const saveConsultLogChanges = async (apt: any) => {
               </TabPanels>
             </Tabs>
 
-            {/* Only the saved consultations that match the filters above go on the forms. */}
-            <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} facultyName={userName || ''} entries={savedLog}
+            {/* Only the saved consultations that match the filters above go on the forms. The dialog has its own period; it opens on the one chosen here. */}
+            <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} facultyName={userName || ''} entries={savedAnyDate}
+              startPeriod={savedRange.from || savedRange.to ? savedPeriod : undefined}
               note={logNarrowed ? 'Only saved consultations that match the filters on this page are included.' : ''} />
           </Box>
         )}

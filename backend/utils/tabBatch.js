@@ -134,7 +134,7 @@ function planTabBatch(current = {}, ops = [], ctx = {}) {
     if (e.type === 'added' && e.before) {
       const after = e.deleted ? null : e.data;
       if (open.find(a => covers(e.before, a) && (!after || !fullyInside(after, a)))) {
-        errors.push({ ...refOf(e), message: 'Students have upcoming requests in these added hours. Decline or cancel them first.' });
+        errors.push({ ...refOf(e), message: 'Students have upcoming requests in these added hours. Reject or cancel them first.' });
       }
     }
   }

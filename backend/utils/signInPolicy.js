@@ -12,14 +12,14 @@ function decideSignIn({ payload, allowedDomains, adminEmails, existingUser, rost
   }
   const domain = email.split('@')[1];
   if (!allowedDomains.length || !allowedDomains.includes(domain)) {
-    return { action: 'DENY', error: 'Please sign in with your school Google account.' };
+    return { action: 'DENY', error: 'Please log in with your school Google account.' };
   }
   if (existingUser) {
     if (['ARCHIVED', 'RESTRICTED'].includes(existingUser.accountStatus)) {
-      return { action: 'DENY', error: 'This account has been disabled. Please contact the administrator.' };
+      return { action: 'DENY', error: 'This account has been disabled. Please contact the System Administrator.' };
     }
     if (existingUser.accountStatus === 'PENDING_APPROVAL') {
-      return { action: 'DENY', error: 'This account is not active. Please contact the administrator.' };
+      return { action: 'DENY', error: 'This account is not active. Please contact the System Administrator.' };
     }
     // An address listed in ADMIN_EMAILS is always an Admin, even if the account was created earlier as something else.
     if (adminEmails.includes(email) && existingUser.role !== 'ADMIN') return { action: 'LOGIN', promoteTo: 'ADMIN' };
@@ -62,7 +62,7 @@ function audienceMismatch(audience, role, isNewAccount = false) {
   }
   if (audience === 'STAFF' && !isStaff) {
     return isNewAccount
-      ? 'This email is not registered as faculty or staff. Please contact the System Administrator to create your account or assist your log in credentials. Students: go back and choose Student.'
+      ? 'This email is not registered as faculty or staff. Please contact the System Administrator to create your account. Students: go back and choose Student.'
       : 'This is a student account. Please go back and choose Student.';
   }
   return null;
@@ -73,7 +73,7 @@ function audienceMismatch(audience, role, isNewAccount = false) {
 function loginNeedsAccount(audience, action, role) {
   if (audience !== 'LOGIN') return null;
   if (action === 'CREATE' && role === 'STUDENT') {
-    return 'No account was found for this email. New students: close this and choose Sign up. Faculty: please contact the System Administrator to create your account.';
+    return 'No account was found for this email. Please contact the System Administrator to create your account.';
   }
   return null;
 }

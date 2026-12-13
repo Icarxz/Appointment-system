@@ -64,3 +64,14 @@ test('checkRestore blocks restoring an old class that now covers an approved app
   assert.strictEqual(checkRestore(snap, []).ok, true);
   assert.strictEqual(checkRestore(snap, [{ date: '2026-11-16', time: '10:30', duration: 60 }]).ok, false);
 });
+
+test('a failed import says what happened in plain words, never the database text', async () => {
+  const broken = async () => { throw new Error('connect ECONNREFUSED 10.0.0.5:27017'); };
+  const { error } = console; console.error = () => {};
+  try {
+    const reading = await applyImport({ facultyId: 'f', ...input() }, { store: { ...memStore(), load: broken }, enforceBase: false });
+    assert.deepStrictEqual([reading.ok, reading.message], [false, 'The new schedule could not be applied. The previous schedule was not changed.']);
+    const saving = await applyImport({ facultyId: 'f', ...input() }, { store: { ...memStore(), insert: broken }, enforceBase: false });
+    assert.deepStrictEqual([saving.ok, saving.message], [false, 'Could not save the new schedule. The previous schedule was not changed.']);
+  } finally { console.error = error; }
+});

@@ -10,6 +10,7 @@ import NavIcon from './NavIcon';
 import type { IconName } from './NavIcon';
 import NotificationBell from './NotificationBell';
 import LogoutConfirm from './LogoutConfirm';
+import { recordLogOut } from '../utils/recordLogOut';
 import { SIDEBAR_WIDTH, useNavPalette } from '../utils/uiTokens';
 
 export interface NavItem {
@@ -152,7 +153,7 @@ export default function DashboardShell({ portalLabel, userName, nav, onOpenProfi
           <span aria-hidden>{C.dk ? '☀' : '☾'}</span> {C.dk ? 'Light' : 'Dark'}
         </button>
         <button onClick={() => setLogoutOpen(true)} style={{ ...btnBase, flex: 1, padding: '9px 10px', minHeight: isMobile ? '44px' : undefined, borderRadius: '8px', border: '1px solid rgba(248,113,113,0.45)', background: 'transparent', color: '#fca5a5', fontSize: '12px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-          <NavIcon name="logout" size={14} /> Logout
+          <NavIcon name="logout" size={14} /> Log out
         </button>
       </div>
     </div>
@@ -191,6 +192,7 @@ export default function DashboardShell({ portalLabel, userName, nav, onOpenProfi
 
       {extras}
       <LogoutConfirm isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} onConfirm={() => {
+        recordLogOut(import.meta.env.VITE_API_URL);
         window.dispatchEvent(new Event('ccis-logout'));
         localStorage.clear();
         navigate('/');

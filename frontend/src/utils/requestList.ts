@@ -68,6 +68,14 @@ export function applyFilters<T extends ListItem>(
     (!f.action || actionsOf(a).includes(f.action)));
 }
 
+/**
+ * The period of the list, by scheduled date ('' = open). It shortens the answered requests only: a request that
+ * still waits for an answer stays on the list whatever the period, so nobody misses one (owner decision, Dec 13, 2026).
+ */
+export function filterByPeriod<T extends ListItem>(items: T[], { from, to }: { from: string; to: string }): T[] {
+  return items.filter(a => a.status === 'PENDING' || ((!from || a.date >= from) && (!to || a.date <= to)));
+}
+
 /** The day a request was submitted, in Manila time ("YYYY-MM-DD"). '' for old records without createdAt. */
 export const requestedDay = (a: ListItem): string =>
   a.createdAt ? new Date(a.createdAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) : '';
@@ -114,13 +122,15 @@ export function groupByDate<T extends ListItem>(items: T[]): { date: string; ite
   return groups;
 }
 
-/** Consecutive items submitted on the same day become one group (the input must already be sorted). day is '' for old records. */
-export function groupByRequestedDay<T extends ListItem>(items: T[]): { day: string; items: T[] }[] {
-  const groups: { day: string; items: T[] }[] = [];
+/** Consecutive items submitted on the same day become one group (the input must already be sorted). day is '' for old records.
+ * One day can give two groups, one with waiting and one with answered requests, so the day alone is not a key: with the
+ * same key twice, React leaves old rows on the screen when the list is filtered. */
+export function groupByRequestedDay<T extends ListItem>(items: T[]): { key: string; day: string; items: T[] }[] {
+  const groups: { key: string; day: string; items: T[] }[] = [];
   for (const it of items) {
     const day = requestedDay(it);
     const last = groups[groups.length - 1];
-    if (last && last.day === day) last.items.push(it); else groups.push({ day, items: [it] });
+    if (last && last.day === day) last.items.push(it); else groups.push({ key: `${day}-${it._id}`, day, items: [it] });
   }
   return groups;
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { cohortConfig, FACULTY_POSITIONS } from '../data/cohortConfig';
 import { PROGRAMS, PROGRAM_OPTIONS, facultyProgram } from '../utils/programs';
-import { formatDate, formatDateTime } from './dateUtils';
+import { formatDate, formatDateTime, formatLength, formatTimeRange } from './dateUtils';
 import BroadcastBanner from './BroadcastBanner';
 import OnboardingModal from './OnboardingModal';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
@@ -12,6 +12,7 @@ import {
   Modal, ModalOverlay, ModalContent, ModalHeader, ModalCloseButton, ModalBody, ModalFooter, useDisclosure
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
+import { refreshList } from '../utils/refreshList';
 import { BOOKING_LEAD_HOURS, facultyStatusColor, facultyStatusLabel, facultyStatusOf, facultyStatusUntil, noticeWhenText } from './appointmentStatus';
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import { useDeepLink } from '../utils/useDeepLink';
@@ -125,14 +126,8 @@ export default function StudentDashboard() {
   const readOnlyFieldBg = useColorModeValue('gray.50', 'whiteAlpha.100'); // hooks must run on every render, never inside conditional JSX
 
   const fetchData = () => {
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`)
-      .then(res => res.json())
-      .then(data => setFaculty(data));
-    if (userId) {
-      authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/student/${userId}`)
-        .then(res => res.json())
-        .then(data => setMyRequests(data));
-    }
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`), setFaculty);
+    if (userId) refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/student/${userId}`), setMyRequests);
   };
 
   const formatTime = (timeStr: string) => {
@@ -364,7 +359,7 @@ export default function StudentDashboard() {
       // Catches the backend error and displays it loudly at the top of the screen
       toast({ 
         title: 'Could not send your request', 
-        description: friendlyError(error, 'Your request was not sent. Please try again.'),
+        description: friendlyError(error, 'Your request was not sent. Please try again.', [429]), // 429 here is the weekly limit
         status: 'error', 
         duration: 6000, // Stays visible long enough for the student to read it
         isClosable: true,
@@ -394,10 +389,10 @@ export default function StudentDashboard() {
         fetchData();
       } else {
         const data = await response.json().catch(() => ({}));
-        toast({ title: 'Could not cancel', description: data.error || 'Please try again.', status: 'error' });
+        toast({ title: 'Could not cancel', description: friendlyError(responseError(response, data.error), 'Please try again.'), status: 'error' });
       }
     } catch (error) {
-      toast({ title: 'Could not cancel', description: 'Network error. Please try again.', status: 'error' });
+      toast({ title: 'Could not cancel', description: friendlyError(error, 'Please try again.'), status: 'error' });
     } finally { setCancelBusy(false); }
   };
 
@@ -420,10 +415,10 @@ export default function StudentDashboard() {
         setMissTarget(null);
         fetchData();
       } else {
-        toast({ title: 'Could not report', description: data.error || 'Please try again.', status: 'error' });
+        toast({ title: 'Could not report', description: friendlyError(responseError(response, data.error), 'Please try again.'), status: 'error' });
       }
     } catch (error) {
-      toast({ title: 'Could not report', description: 'Network error. Please try again.', status: 'error' });
+      toast({ title: 'Could not report', description: friendlyError(error, 'Please try again.'), status: 'error' });
     } finally { setMissBusy(false); }
   };
 
@@ -778,7 +773,12 @@ export default function StudentDashboard() {
               </Box>
               <Box>
                 <Text fontSize="xs" fontWeight="700" color={mutedText} textTransform="uppercase">Date</Text>
-                <Text color={textColor}>{formatDate(summaryApt?.date)} {summaryApt ? `at ${formatTime(summaryApt.time)}` : ''}</Text>
+                <Text color={textColor}>{formatDate(summaryApt?.date)}{summaryApt ? `, ${formatTimeRange(summaryApt.time, summaryApt.duration)}` : ''}</Text>
+                <Text fontSize="sm" color={mutedText}>{formatLength(summaryApt?.duration)}</Text>
+              </Box>
+              <Box>
+                <Text fontSize="xs" fontWeight="700" color={mutedText} textTransform="uppercase">Purpose</Text>
+                <Text color={textColor}>{summaryApt?.reason || '—'}</Text>
               </Box>
               <Box>
                 <Text fontSize="xs" fontWeight="700" color={mutedText} textTransform="uppercase">Case Presented</Text>

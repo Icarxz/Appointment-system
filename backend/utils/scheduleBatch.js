@@ -186,7 +186,7 @@ function planBatch(current = {}, ops = [], ctx = {}) {
     if (e.type === 'added' && e.before) {
       const after = e.deleted ? null : live(e.data, semAfter);
       const stranded = open.find(a => covers(live(e.before, semBefore), a) && (!after || !fullyInside(after, a)));
-      if (stranded) errors.push({ ...ref, message: 'Students have upcoming requests in these added hours. Decline or cancel them first.' });
+      if (stranded) errors.push({ ...ref, message: 'Students have upcoming requests in these added hours. Reject or cancel them first.' });
     }
   }
 

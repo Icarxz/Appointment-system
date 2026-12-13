@@ -13,12 +13,16 @@ const SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv']);
 
 // Every key a faculty name can be found by. "Carl M. Spence" gives carlmspence (all parts), carlspence (middle initial dropped)
 // and spencecarl (last name first). A name with a single word gives just that word.
-export function facultyKeys(name: string): string[] {
+function nameParts(name: string) {
   const parts = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/,/g, ' ').split(/\s+/).map(p => p.replace(/[^a-z0-9]/g, '')).filter(Boolean)
     .filter(p => !TITLES.has(p));
   const core = parts.filter(p => !SUFFIXES.has(p));
-  const noInitials = core.filter(p => p.length > 1);
+  return { parts, core, noInitials: core.filter(p => p.length > 1) };
+}
+
+export function facultyKeys(name: string): string[] {
+  const { parts, core, noInitials } = nameParts(name);
   const keys = new Set<string>();
   const add = (list: string[]) => { const k = list.join(''); if (k) keys.add(k); };
   add(parts); add(core); add(noInitials);
@@ -27,6 +31,8 @@ export function facultyKeys(name: string): string[] {
     add([first, last]);                                  // Carl Percy
     add([last, ...noInitials.slice(0, -1)]);             // Percy Carl Spence
     add([last, first]);                                  // Percy Carl
+    // A surname of two or more words written first: "DELA CRUZ, JUAN" for Juan Dela Cruz.
+    for (let n = 1; n < noInitials.length; n++) add([...noInitials.slice(n), ...noInitials.slice(0, n)]);
     // A schedule file is often named with only the given names ("Carl Spence.pdf" for Carl Spence Percy): the leading words of the name, on word
     // boundaries, two words or more. If two accounts share them the file is "ambiguous" and the admin picks, so it is never chosen silently.
     for (let n = 2; n < noInitials.length; n++) add(noInitials.slice(0, n));
@@ -61,6 +67,15 @@ export function matchFacultyByFilename(fileName: string, faculty: FacultyLite[])
   if (!key) return { key, status: 'unmatched', candidates: [] };
   const candidates = faculty.filter(f => facultyKeys(f.name).includes(key));
   return { key, status: candidates.length === 1 ? 'matched' : candidates.length > 1 ? 'ambiguous' : 'unmatched', candidates };
+}
+
+// A faculty member or Dean importing their own schedule: does the file name show their name? The surname alone counts too,
+// since there is no other account to tell apart here. Used to ask for a confirmation, never to block.
+export function fileNameShowsName(fileName: string, name: string): boolean {
+  const key = filenameKey(fileName);
+  if (!key) return false;
+  const { noInitials } = nameParts(name);
+  return facultyKeys(name).includes(key) || (noInitials.length > 1 && key === noInitials[noInitials.length - 1]);
 }
 
 export function needsNameConfirmation(fileName: string, chosenFacultyId: string, faculty: FacultyLite[]): boolean {

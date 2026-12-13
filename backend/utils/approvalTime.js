@@ -18,7 +18,7 @@ const clock = (t) => { const [h, m] = t.split(':').map(Number); return `${((h + 
 
 function planApproval({ window, apt, body = {} }) {
   if (!window || !(window.minutes > 0)) {
-    return { ok: false, status: 409, error: 'There is no free time left for this request. Decline it, or free up time first.' };
+    return { ok: false, status: 409, error: 'There is no free time left for this request. Reject it, or free up time first.' };
   }
   const winStart = timeToMinutes(window.start), winEnd = timeToMinutes(window.end);
   const wantsTime = body.time !== undefined && body.time !== null && body.time !== '';

@@ -23,6 +23,9 @@ test('fromOcrDraft: rejects things that are not a draft', () => {
   assert.ok(fromOcrDraft({ status: 'FAILED', classes: [], consultationHours: [] }).error);
   // the real OCR sends FAILED with no row lists at all: the message must say the PDF was not recognised, not complain about the shape
   assert.match(fromOcrDraft({ status: 'FAILED', error: 'template not recognised' }).error, /could not be read as a Faculty Individual Load/);
+  // the reader's own reason is technical (it can name a folder on the server), so it is not shown
+  assert.strictEqual(fromOcrDraft({ status: 'FAILED', error: "Failed to open file '/tmp/sched-ocr-01TtZl/upload.pdf' as type pdf." }).error,
+    'This PDF could not be read as a Faculty Individual Load form. Upload the scanned one-page form.');
 });
 
 test('fromOcrDraft: the real Percy draft becomes 14 classes + 2 consultation blocks with stable ids and its sheet details', () => {

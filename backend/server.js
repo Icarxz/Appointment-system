@@ -11,9 +11,12 @@ const startAddedHoursExpiry = require('./jobs/addedHoursExpiry');
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const { TRUSTED_PROXIES } = require('./utils/trustedProxies');
+const { errorHandler } = require('./utils/errorReply');
 
 // Initialize the Express app
 const app = express();
+app.set('trust proxy', TRUSTED_PROXIES); // so the request limits count each visitor, not Render's own address
 
 // Middleware
 // Only the frontend URL(s) listed in .env may call this API from a browser.
@@ -93,3 +96,7 @@ mongoose.connect(process.env.MONGO_URI)
 app.get('/', (req, res) => {
   res.send('Faculty Attendance API is running...');
 });
+
+app.use(errorHandler); // keep this last: it answers the errors that no route caught
+
+module.exports = app; // for routes/loginLimit.test.js, which replaces the database connection first

@@ -1,10 +1,11 @@
 import { useEffect, useState, useMemo } from 'react';
-import { formatDate, formatDateTime } from './dateUtils';
+import { formatDate, formatDateTime, formatLength, formatTimeRange } from './dateUtils';
 import {
   Box, Heading, Table, Thead, Tbody, Tr, Th, Td,
   Badge, Text, Button as ChakraButton, Flex, Input, useColorModeValue
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
+import { refreshList } from '../utils/refreshList';
 import ProfileGate from './ProfileGate';
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import { useDeepLink } from '../utils/useDeepLink';
@@ -19,6 +20,10 @@ import { PROGRAM_OPTIONS, facultyProgram } from '../utils/programs';
 import SearchableSelect from './SearchableSelect';
 import WelcomeHeader from './WelcomeHeader';
 import ExportBar from './ExportBar';
+import HistoryToolbar from './HistoryToolbar';
+import { newPeriod, periodRange } from '../utils/periods.ts';
+import { useTermCalendar } from '../utils/useTermCalendar.ts';
+import { filterSaved } from '../utils/savedLog.ts';
 import { PAGE_PAD, useNavPalette } from '../utils/uiTokens';
 import { facultyStatusColor, facultyStatusLabel, facultyStatusOf, facultyStatusUntil } from './appointmentStatus';
 import HistoryPage from './HistoryPage';
@@ -51,6 +56,7 @@ export default function DeanDashboard() {
   const credentialReviewRequired = localStorage.getItem('credentialConfirmationRequired') === 'true';
 
   // Unified Page State
+  const [reportCsv, setReportCsv] = useState<string | null>(null); // the CSV of the analytics period on the screen
   const deanPages = ['roster', 'reports', 'records', 'requests', 'settings', 'analytics', 'profile', 'schedule', 'log', 'hours', 'status', 'history'] as const;
   const [activePage, setActivePage] = usePersistentPage<DeanPage>(
     'dean-dashboard-page', deanPages, credentialReviewRequired ? 'profile' : 'reports',
@@ -58,6 +64,7 @@ export default function DeanDashboard() {
   );
   // Executive Broadcast is hidden for now (Nov 9): its page and menu item are removed here; DeanBroadcastPanel.tsx is kept.
   // Notification links: ?page= switches page, ?apt= opens that appointment's details
+  const [detailsId, setDetailsId] = useState<string | null>(null); // the record whose View Details panel is open
   const { aptId, closeApt } = useDeepLink(credentialReviewRequired ? ['profile'] as const : deanPages, setActivePage);
   useEffect(() => { if (credentialReviewRequired) closeApt(); }, [credentialReviewRequired, closeApt]);
   // Doc 2: consultation hours are edited in Master Schedule > Edit Schedule now; the old page opens Master Schedule.
@@ -83,6 +90,10 @@ export default function DeanDashboard() {
   const [recordsFaculty, setRecordsFaculty] = useState('');
   const [recordsCase, setRecordsCase] = useState('');
   const [recordsSort, setRecordsSort] = useState<'desc' | 'asc'>('desc'); // by date signed off
+  const [recordsPeriod, setRecordsPeriod] = useState(() => newPeriod('all')); // by consultation date
+  const { calendar: recordsCalendar, failed: recordsCalendarFailed } = useTermCalendar(activePage === 'records');
+  const recordsRange = periodRange(recordsPeriod, recordsCalendar);
+  const { from: recordsFrom, to: recordsTo } = recordsRange;
   const [rosterPosition, setRosterPosition] = useState('');
   const [rosterProgram, setRosterProgram] = useState('');
   const [rosterStatus, setRosterStatus] = useState('');
@@ -91,14 +102,10 @@ export default function DeanDashboard() {
 
   const fetchData = () => {
     // Phase 1 Analytics: Pull live board data
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`)
-      .then((res) => res.json())
-      .then((data) => setFacultyRoster(data));
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`), setFacultyRoster);
     // Reports & Analytics / Consultation Records: dean is allowed on this
     // route (STAFF = FACULTY/ADMIN/DEAN on the backend), same data Admin uses.
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/all`)
-      .then((res) => res.json())
-      .then((data) => setAppointments(Array.isArray(data) ? data : []));
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/all`), setAppointments);
   };
 
   useEffect(() => {
@@ -119,14 +126,14 @@ export default function DeanDashboard() {
 
   const filteredRecords = useMemo(() => {
     const q = recordsSearch.trim().toLowerCase();
-    const list = consultationRecords.filter((r: any) =>
+    const list = filterSaved(consultationRecords, { from: recordsFrom, to: recordsTo, purpose: '' }).filter((r: any) =>
       (!q || r.studentName?.toLowerCase().includes(q) || r.facultyId?.name?.toLowerCase().includes(q) || r.reason?.toLowerCase().includes(q)) &&
       (!recordsFaculty || r.facultyId?._id === recordsFaculty) &&
       (!recordsCase || r.casePresented === recordsCase)
     );
     const time = (r: any) => new Date(r.completedAt || 0).getTime();
     return [...list].sort((a: any, b: any) => recordsSort === 'asc' ? time(a) - time(b) : time(b) - time(a));
-  }, [consultationRecords, recordsSearch, recordsFaculty, recordsCase, recordsSort]);
+  }, [consultationRecords, recordsSearch, recordsFaculty, recordsCase, recordsSort, recordsFrom, recordsTo]);
 
   // Requests waiting for the Dean's own answer (for the menu badge). `appointments` already holds every appointment.
   const pendingCount = useMemo(
@@ -187,9 +194,9 @@ export default function DeanDashboard() {
         { key: 'profile', section: 'Account', icon: 'user', label: 'My Profile', active: activePage === 'profile', onClick: () => setActivePage('profile') },
       ]}
     >
-      <WelcomeHeader name={userName || ''} actions={activePage === 'reports' ? <ExportBar solid csvPath="/api/analytics/report.csv" fileBase="ccis-sync-report" /> : activePage === 'analytics' && accepts ? <ExportBar solid csvPath="/api/analytics/me.csv" fileBase="my-analytics" /> : undefined} />
+      <WelcomeHeader name={userName || ''} actions={activePage === 'reports' ? <ExportBar solid csvPath={reportCsv} fileBase="ccis-sync-report" /> : activePage === 'analytics' && accepts ? <ExportBar solid csvPath={reportCsv} fileBase="my-analytics" /> : undefined} />
       {CONSULTATION_PAGES.includes(activePage) && accepts ? (
-        <FacultyDashboard key={activePage} embeddedPage={activePage as any} role="DEAN" />
+        <FacultyDashboard key={activePage} embeddedPage={activePage as any} role="DEAN" onReportShown={setReportCsv} />
       ) : (
       <Box flex="1" minH={0} overflowY="auto" p={PAGE_PAD}>
         {activePage !== 'reports' && <PageTitle>{PAGE_TITLES[activePage]}</PageTitle>}
@@ -209,29 +216,25 @@ export default function DeanDashboard() {
 
         {activePage === 'reports' && (
           <Box id="print-area">
-            <Box sx={{ display: 'none', '@media print': { display: 'block' } }} mb={4}>
-              <Heading size="md" color={C.text}>Reports & Analytics</Heading>
-              <Text fontSize="sm" color={C.textMid}>Generated {formatDateTime(new Date())}</Text>
-            </Box>
-
-            <AnalyticsReport />
+            {/* The report prints its own title, date and period. */}
+            <AnalyticsReport onShown={setReportCsv} />
           </Box>
         )}
 
         {activePage === 'records' && (
           <Box id="print-area" bg={C.surface} p={6} borderRadius="lg" borderWidth="1px" borderColor={C.border} shadow="sm">
             <Flex mb={4} align="center" justify="space-between" gap={3} flexWrap="wrap" className="no-print">
-              <Text color={C.textMid} fontSize="sm">Saved consultations of faculty.</Text>
+              <Text color={C.textMid} fontSize="sm">Completed consultations saved by faculty members.</Text>
               <ChakraButton colorScheme="blue" size="sm" onClick={() => window.print()}>Print / Save as PDF</ChakraButton>
             </Flex>
 
             <FilterPanel
               shown={filteredRecords.length} total={consultationRecords.length} noun="records"
-              canClear={!!(recordsFaculty || recordsCase || recordsSearch || recordsSort !== 'desc')}
-              onClear={() => { setRecordsFaculty(''); setRecordsCase(''); setRecordsSearch(''); setRecordsSort('desc'); }}
+              canClear={!!(recordsFaculty || recordsCase || recordsSearch || recordsSort !== 'desc' || recordsPeriod.kind !== 'all')}
+              onClear={() => { setRecordsFaculty(''); setRecordsCase(''); setRecordsSearch(''); setRecordsSort('desc'); setRecordsPeriod(newPeriod('all')); }}
             >
-              <FilterField label="Faculty">
-                <SearchableSelect placeholder="All faculty" value={recordsFaculty} onChange={setRecordsFaculty} maxW="100%" options={[...new Map(consultationRecords.filter(r => r.facultyId?._id).map(r => [r.facultyId._id, { value: r.facultyId._id, label: r.facultyId.name || 'Unknown' }])).values()]} />
+              <FilterField label="Faculty Member">
+                <SearchableSelect placeholder="All faculty members" value={recordsFaculty} onChange={setRecordsFaculty} maxW="100%" options={[...new Map(consultationRecords.filter(r => r.facultyId?._id).map(r => [r.facultyId._id, { value: r.facultyId._id, label: r.facultyId.name || 'Unknown' }])).values()]} />
               </FilterField>
               <FilterField label="Case presented">
                 <SearchableSelect placeholder="All cases" value={recordsCase} onChange={setRecordsCase} maxW="100%" options={[...new Set(consultationRecords.map(r => r.casePresented).filter(Boolean))].sort().map(value => ({ value, label: value }))} />
@@ -242,7 +245,7 @@ export default function DeanDashboard() {
               </FilterField>
               <FilterField label="Search">
                 <Input
-                  placeholder="Student, faculty or reason..."
+                  placeholder="Student, faculty or Purpose..."
                   aria-label="Search consultation records"
                   value={recordsSearch}
                   onChange={(e) => setRecordsSearch(e.target.value)}
@@ -251,15 +254,21 @@ export default function DeanDashboard() {
               </FilterField>
             </FilterPanel>
 
+            <Box mb={4} p={4} borderWidth="1px" borderColor={C.border} borderRadius="lg" className="no-print">
+              <HistoryToolbar period={recordsPeriod} onChange={setRecordsPeriod} calendar={recordsCalendar} calendarFailed={recordsCalendarFailed}
+                dateBasis="Records are filtered by the consultation date." />
+            </Box>
+
             <Box sx={{ display: 'none', '@media print': { display: 'block' } }} mb={4}>
               <Heading size="md" color={C.text}>Consultation Records</Heading>
-              <Text fontSize="sm" color={C.textMid}>Generated {formatDateTime(new Date())}</Text>
+              <Text fontSize="sm" color={C.textMid}>{recordsRange.label} · Generated {formatDateTime(new Date())}</Text>
             </Box>
 
             <ScrollTable>
               <Table variant="simple" size="md">
                 <Thead>
                   <Tr>
+                    <Th color={C.textMid} whiteSpace="nowrap">Consultation Date</Th>
                     <Th
                       color={C.textMid} cursor="pointer" userSelect="none" whiteSpace="nowrap"
                       onClick={() => setRecordsSort(s => s === 'desc' ? 'asc' : 'desc')}
@@ -268,17 +277,23 @@ export default function DeanDashboard() {
                       Date Signed Off {recordsSort === 'desc' ? '↓' : '↑'}
                     </Th>
                     <Th color={C.textMid}>Student</Th>
-                    <Th color={C.textMid}>Faculty</Th>
+                    <Th color={C.textMid}>Faculty Member</Th>
                     <Th color={C.textMid}>Case Presented</Th>
                     <Th color={C.textMid}>Intervention Taken</Th>
                   </Tr>
                 </Thead>
                 <Tbody>
                   {filteredRecords.length === 0 && (
-                    <Tr><Td colSpan={5}><Text color={C.textMid} py={6} textAlign="center">No completed consultations found.</Text></Td></Tr>
+                    <Tr><Td colSpan={6}><Text color={C.textMid} py={6} textAlign="center">No completed consultations found.</Text></Td></Tr>
                   )}
                   {filteredRecords.map((r: any) => (
                     <Tr key={r._id} _hover={{ bg: hoverBg }}>
+                      <Td color={C.text} whiteSpace="nowrap">
+                        {r.date ? formatDate(r.date) : ''}
+                        <Text fontSize="sm">{formatTimeRange(r.time, r.duration)}</Text>
+                        <Text fontSize="xs" color={C.textMid}>{formatLength(r.duration)}</Text>
+                        <ChakraButton className="no-print" size="xs" variant="outline" mt={2} onClick={() => setDetailsId(r._id)}>View Details</ChakraButton>
+                      </Td>
                       <Td color={C.text} whiteSpace="nowrap">{r.completedAt ? formatDate(r.completedAt) : ''}</Td>
                       <Td color={C.text}><PersonCell name={r.studentName || 'Unknown'} sub={r.studentSection} /></Td>
                       <Td color={C.text}>{r.facultyId?.name || 'Unknown'}</Td>
@@ -300,7 +315,7 @@ export default function DeanDashboard() {
             </Flex>
 
             <FilterPanel
-              shown={filteredRoster.length} total={facultyRoster.length} noun="faculty"
+              shown={filteredRoster.length} total={facultyRoster.length} noun="faculty members"
               canClear={!!(rosterGender || rosterPosition || rosterProgram || rosterStatus || rosterSearch)}
               onClear={() => { setRosterGender(''); setRosterPosition(''); setRosterProgram(''); setRosterStatus(''); setRosterSearch(''); }}
             >
@@ -332,7 +347,7 @@ export default function DeanDashboard() {
                 <Thead><Tr><Th color={C.textMid}>Name</Th><Th color={C.textMid}>Position</Th><Th color={C.textMid}>Gender</Th><Th color={C.textMid}>Status</Th><Th color={C.textMid}>Location</Th></Tr></Thead>
                 <Tbody>
                   {filteredRoster.length === 0 && (
-                    <Tr><Td colSpan={5}><Text color={C.textMid} py={6} textAlign="center">No faculty match these filters.</Text></Td></Tr>
+                    <Tr><Td colSpan={5}><Text color={C.textMid} py={6} textAlign="center">No faculty members match these filters.</Text></Td></Tr>
                   )}
                   {filteredRoster.map((prof) => (
                     <Tr key={prof._id} _hover={{ bg: hoverBg }}>
@@ -361,12 +376,12 @@ export default function DeanDashboard() {
         )}
 
         {activePage === 'profile' && <ProfilePage />}
-        {activePage === 'history' && <HistoryPage showScheduleAccount />}
+        {activePage === 'history' && <HistoryPage />}
 
       </Box>
       )}
     </DashboardShell>
-    <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : aptId} onClose={closeApt} />
+    <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} />
     </>
   );
 }

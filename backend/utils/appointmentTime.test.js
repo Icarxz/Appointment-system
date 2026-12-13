@@ -87,6 +87,13 @@ test('only missed statuses can be corrected; older records use updatedAt', () =>
   assert.strictEqual(t.canCorrectMiss({ status: 'MISSED (FACULTY)' }, now), false); // no date at all: not correctable
 });
 
+test('a miss the student reported is never corrected by the faculty member', () => {
+  const now = new Date('2026-11-03T12:00:00+08:00').getTime();
+  const missed = { status: 'MISSED (FACULTY)', missedAt: new Date(now - 3600000) };
+  assert.strictEqual(t.canCorrectMiss({ ...missed, missedBy: 'STUDENT' }, now), false);
+  assert.strictEqual(t.canCorrectMiss({ ...missed, missedBy: 'SYSTEM' }, now), true);
+});
+
 // ---- "Did this take place?" reminder ----
 test('the outcome reminder is due 1 hour after the slot ends, once', () => {
   const approved = { status: 'APPROVED', date: '2026-11-03', time: '10:00', duration: 60 }; // ends 11:00

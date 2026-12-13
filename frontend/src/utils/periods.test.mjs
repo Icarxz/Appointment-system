@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { periodRange, shiftPeriod, canShift, termOn, semesterList } from './periods.ts';
+import { PERIOD_KINDS, periodRange, shiftPeriod, canShift, termOn, semesterList } from './periods.ts';
 
 // Shape of GET /api/terms/calendar
 const calendar = [
@@ -78,4 +78,57 @@ test('termOn: Admin term first, then the default it overrides, then nothing (sam
   assert.equal(termOn('2026-08-05', calendar).source, 'default');
   assert.equal(termOn('2025-07-15', calendar), null);
   assert.deepEqual(semesterList(calendar).map((t) => t.startDate), ['2025-08-01', '2026-01-01', '2026-05-04', '2026-08-10', '2027-01-01']);
+});
+
+const admin = (academicYear, name, startDate, endDate) => ({ academicYear, name, startDate, endDate, source: 'admin', overridden: false });
+
+test('academic year: August to July, and the May to July break belongs to the year that is ending', () => {
+  const range = { from: '2025-08-01', to: '2026-07-31', label: 'Academic year 2025-2026' };
+  assert.deepEqual(periodRange(p('academicYear', '2025-09-15'), calendar), range);
+  assert.deepEqual(periodRange(p('academicYear', '2026-02-15'), calendar), range);
+  assert.deepEqual(periodRange(p('academicYear', '2026-07-31'), calendar), range);
+  assert.equal(periodRange(p('academicYear', '2026-08-01'), calendar).label, 'Academic year 2026-2027');
+});
+
+test('academic year: the same dates when the term calendar is not loaded', () => {
+  assert.deepEqual(periodRange(p('academicYear', '2026-12-12'), []), { from: '2026-08-01', to: '2027-07-31', label: 'Academic year 2026-2027' });
+});
+
+test('academic year: follows the Admin terms that cross August 1', () => {
+  // The new year starts early: July 20
+  const early = [...calendar.filter((t) => t.source === 'default'), admin('2026-2027', 'First Semester', '2026-07-20', '2026-12-18')];
+  assert.equal(periodRange(p('academicYear', '2026-07-19'), early).to, '2026-07-19');
+  assert.equal(periodRange(p('academicYear', '2026-07-20'), early).from, '2026-07-20');
+  // The old year's Summer ends late: August 8
+  const late = [...calendar.filter((t) => t.source === 'default'), admin('2025-2026', 'Summer', '2026-06-01', '2026-08-08')];
+  assert.deepEqual(periodRange(p('academicYear', '2026-08-08'), late), { from: '2025-08-01', to: '2026-08-08', label: 'Academic year 2025-2026' });
+  assert.equal(periodRange(p('academicYear', '2026-08-09'), late).from, '2026-08-09');
+});
+
+test('academic year: every day is in exactly one year, the year the server gives that day', () => {
+  const calendars = [calendar, [],
+    [...calendar, admin('2027-2028', 'First Semester', '2027-07-12', '2027-12-10')],
+    [...calendar, admin('2026-2027', 'Summer', '2027-06-01', '2027-08-14')]];
+  calendars.forEach((terms) => {
+    for (let t = Date.UTC(2025, 7, 1); t <= Date.UTC(2028, 6, 31); t += 86400000) {
+      const day = new Date(t).toISOString().slice(0, 10);
+      const range = periodRange(p('academicYear', day), terms);
+      assert.ok(range.from <= day && day <= range.to, `${day} is outside ${range.from} to ${range.to}`);
+      const term = termOn(day, terms);
+      if (term) assert.equal(range.label, `Academic year ${term.academicYear}`, day);
+    }
+  });
+});
+
+test('academic year: steps one year at a time', () => {
+  const now = p('academicYear', '2026-12-12');
+  assert.equal(canShift(now, -1, calendar), true);
+  assert.equal(periodRange(shiftPeriod(now, -1, calendar), calendar).label, 'Academic year 2025-2026');
+  assert.equal(periodRange(shiftPeriod(now, 1, calendar), calendar).label, 'Academic year 2027-2028');
+  // from a day after New Year too
+  assert.equal(periodRange(shiftPeriod(p('academicYear', '2027-03-01'), -1, calendar), calendar).label, 'Academic year 2025-2026');
+});
+
+test('the period choices include Academic year, after Semester', () => {
+  assert.deepEqual(PERIOD_KINDS.map((k) => k.label), ['All dates', 'Week', 'Month', 'Year', 'Semester', 'Academic year', 'Custom']);
 });

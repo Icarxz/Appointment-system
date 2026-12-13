@@ -49,8 +49,8 @@ const startConsultationReminder = () => {
           if (!apt.reminderSent) {
             await notify(apt.facultyId._id, {
               type: 'CONSULTATION_UPCOMING',
-              title: `Upcoming consultation in ${REMINDER_MINUTES} minutes`,
-              message: `${apt.studentName} (${apt.studentSection}) — ${fmtTime(apt.time)} today. Purpose: ${apt.reason}`,
+              title: `Consultation appointment in ${REMINDER_MINUTES} minutes`,
+              message: `With ${apt.studentName} (${apt.studentSection}) at ${fmtTime(apt.time)} today. Purpose: ${apt.reason}`,
               appointmentId: apt._id,
             });
             apt.reminderSent = true;
@@ -63,8 +63,8 @@ const startConsultationReminder = () => {
             const studentId = await resolveStudentId(apt);
             await notify(studentId, {
               type: 'CONSULTATION_UPCOMING',
-              title: `Your consultation starts in ${REMINDER_MINUTES} minutes`,
-              message: `With ${apt.facultyId.name} — ${fmtTime(apt.time)} today. Purpose: ${apt.reason}`,
+              title: `Your consultation appointment starts in ${REMINDER_MINUTES} minutes`,
+              message: `With ${apt.facultyId.name} at ${fmtTime(apt.time)} today. Purpose: ${apt.reason}`,
               appointmentId: apt._id,
             });
           }

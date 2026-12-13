@@ -19,7 +19,7 @@ export const FACULTY_CANCEL_REASONS: CancelReasonOption[] = [
   { label: 'Official University Duties', hint: 'e.g., Administrative meeting, committee assignment, faculty assembly' },
   { label: 'Emergency Leave / Personal Leave', hint: 'e.g., Sick leave, emergency personal leave' },
   { label: 'Teaching Overload / Class Extension', hint: 'e.g., Extended class discussion, makeup class' },
-  { label: 'Slot Unavailable / Fully Booked', hint: 'If the slot was accidentally double-booked or clashed with a fixed consultation limit' },
+  { label: 'Time Not Available / Already Full', hint: 'e.g., The time was given to another student, or a consultation limit was reached' },
 ];
 
 // Reasons for marking a consultation as missed (the other person sees the reason, as with a cancellation).

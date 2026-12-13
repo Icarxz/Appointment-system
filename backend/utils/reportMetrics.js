@@ -8,6 +8,7 @@
 //  - Missed rate = missed / (completed + missed).
 const { collapsePurposes, weekRange, bucketWeekly, shiftIso } = require('./analyticsHelpers');
 const { isProfileComplete } = require('./signInPolicy');
+const { ALL_DATES, isAllDates, inPeriod, chartBuckets, countInBuckets, chartDays } = require('./reportPeriod');
 
 // Must match STUDENT_APPEAL_REASONS in frontend/src/components/CancelReasonPicker.tsx.
 const STUDENT_APPEAL_REASONS = [
@@ -74,7 +75,9 @@ function outcomeCounts(appointments) {
 }
 
 // total, last 4 weeks and the 4 weeks before that, for one kind of appointment.
-function windowCounts(appointments, todayIso, pred) {
+// Inside a chosen period only the total: "last 4 weeks" is counted from today, not from the period.
+function windowCounts(appointments, todayIso, pred, period = ALL_DATES) {
+  if (!isAllDates(period)) return { total: appointments.filter(pred).length, last4: null, prev4: null };
   const start4 = shiftIso(todayIso, -27);
   const startPrev = shiftIso(todayIso, -55);
   const endPrev = shiftIso(todayIso, -28);
@@ -201,6 +204,35 @@ function weeklyCreatedSeries(appointments, todayIso, weeks = 8) {
   return bucketWeekly(range, [...perDate.entries()].map(([_id, count]) => ({ _id, count })));
 }
 
+// The line charts of a report. all: every loaded appointment; a request can be sent in the period for a date outside it.
+// All dates: the last 8 weeks. A chosen period: the whole period (see chartBuckets). Requests sent and missed
+// consultations stop at today, because nothing can be there yet; approved consultations can be later.
+function periodCharts(all, period, todayIso) {
+  if (isAllDates(period)) {
+    return {
+      chartUnit: 'week',
+      weekly: weeklySeries(all, todayIso),
+      weeklyCreated: weeklyCreatedSeries(all, todayIso),
+      weeklyMissed: weeklySeries(all, todayIso, (a) => isMissed(a.status)),
+    };
+  }
+  const datesOf = (pred) => all.filter((a) => pred(a) && inPeriod(a.date, period)).map((a) => a.date);
+  const scheduled = datesOf(isCounted);
+  const created = all.map((a) => manilaDateOf(a.createdAt)).filter((day) => inPeriod(day, period));
+  const days = chartDays(period, [...scheduled, ...created]);
+  const { unit, keys } = days ? chartBuckets(days.from, days.to) : { unit: 'week', keys: [] };
+  const untilToday = { keys: keys.filter((k) => k.key <= todayIso) };
+  return {
+    chartUnit: unit,
+    weekly: countInBuckets({ keys }, scheduled),
+    weeklyCreated: countInBuckets(untilToday, created),
+    weeklyMissed: countInBuckets(untilToday, datesOf((a) => isMissed(a.status))),
+  };
+}
+
+// The appointments a report counts: those with their consultation date in the period.
+const appointmentsIn = (all, period) => (isAllDates(period) ? all : all.filter((a) => inPeriod(a.date, period)));
+
 // Last N calendar months ending with the current one: [{ label: "Oct '26", value }]
 function monthlySeries(appointments, todayIso, months = 6) {
   const [y, mo] = todayIso.split('-').map(Number);
@@ -278,8 +310,10 @@ function buildAccountHealth(users) {
   return { byRole, profile };
 }
 
-// Everything the shared Admin/Dean report needs.
-function buildSharedReport({ appointments, users, hoursRows = [], todayIso, includeAccountHealth = false }) {
+// Everything the shared Admin/Dean report needs. period: { from, to }, by consultation date; none = all dates.
+// The registered students, gender and account health are about the accounts of today, so the period does not change them.
+function buildSharedReport({ appointments: all, users, hoursRows = [], todayIso, period = ALL_DATES, includeAccountHealth = false }) {
+  const appointments = appointmentsIn(all, period);
   const faculty = users.filter((u) => u.role === 'FACULTY' && u.accountStatus === 'ACTIVE');
   const facultyName = new Map(faculty.map((f) => [String(f._id), f.name]));
   const nameOfFaculty = (a, key) => facultyName.get(key) || 'Unknown faculty';
@@ -294,18 +328,17 @@ function buildSharedReport({ appointments, users, hoursRows = [], todayIso, incl
 
   const on = (pred) => appointments.filter((a) => pred(a.status));
   const report = {
+    period,
     kpis: {
-      requests: windowCounts(appointments, todayIso, isCounted),
-      completed: windowCounts(appointments, todayIso, (a) => a.status === 'COMPLETED'),
-      missed: { ...windowCounts(appointments, todayIso, (a) => isMissed(a.status)), student: counts.missedStudent, faculty: counts.missedFaculty },
+      requests: windowCounts(appointments, todayIso, isCounted, period),
+      completed: windowCounts(appointments, todayIso, (a) => a.status === 'COMPLETED', period),
+      missed: { ...windowCounts(appointments, todayIso, (a) => isMissed(a.status), period), student: counts.missedStudent, faculty: counts.missedFaculty },
       completionRate: counts.completionRate,
       missedRate: counts.missedRate,
       activeFaculty: faculty.length,
     },
     outcomes: counts,
-    weekly: weeklySeries(appointments, todayIso),
-    weeklyCreated: weeklyCreatedSeries(appointments, todayIso),
-    weeklyMissed: weeklySeries(appointments, todayIso, (a) => isMissed(a.status)),
+    ...periodCharts(all, period, todayIso),
     facultyLoad,
     purposes: collapsePurposes(purposeRows(appointments), 6),
     heatmap: buildHeatmap(appointments, hoursRows),
@@ -333,6 +366,6 @@ function buildSharedReport({ appointments, users, hoursRows = [], todayIso, incl
 module.exports = {
   isCounted, isMissed, isMissedStudent, isMissedFaculty, isCancelledStudent, isCancelledFaculty, studentKey, studentName,
   STUDENT_APPEAL_REASONS, parseCohort, outcomeCounts, windowCounts, actorList, buildHeatmap,
-  buildAppealRows, buildAppealSummary, buildCohortRows, purposeRows, weeklySeries, weeklyCreatedSeries, manilaDateOf, monthlySeries,
+  buildAppealRows, buildAppealSummary, buildCohortRows, purposeRows, weeklySeries, weeklyCreatedSeries, manilaDateOf, monthlySeries, periodCharts, appointmentsIn,
   buildFacultyOutcomeRows, buildStudentOutcomeRows, buildGender, buildAccountHealth, buildSharedReport,
 };

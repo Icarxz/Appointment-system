@@ -205,7 +205,7 @@ async function sendApprovedEmail(to, { verifyLink, loginLink }) {
   return sendMail({
     to,
     subject: 'Your account has been approved',
-    html: `<p>Good news — an administrator has approved your account.</p>
+    html: `<p>Good news: the System Administrator has approved your account.</p>
            ${next}`
   });
 }
