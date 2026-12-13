@@ -10,6 +10,9 @@ import { authFetch } from './authFetch';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import { fileNameShowsName } from '../utils/facultyMatch';
+import ScheduleChangeList from './ScheduleChangeList';
+import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleChanges';
+import type { TabsInfo } from '../utils/scheduleTabs';
 import {
   acceptedIssueMessage, blockingIssueMessage, IMPORT_BLOCKING_ACTION, IMPORT_WARNING_ACTION, parsedWarningDisplay,
 } from '../utils/scheduleImportMessages';
@@ -25,7 +28,7 @@ const API = import.meta.env.VITE_API_URL;
 
 interface HistoryItem { id: string; status: string; effectivityDate: string; term: string; academicYear: string; confirmedAt: string; failureReason: string; classBlocks: number; consultationBlocks: number; scheduleName?: string | null }
 interface TabChoice { _id: string; name: string }
-interface TabList { sets: TabChoice[]; inUse: string[]; today: { setId: string } }
+interface TabList { sets: TabChoice[]; inUse: string[]; today: { setId: string }; alternate: TabsInfo['alternate'] }
 
 interface Props { facultyId: string; facultyName: string; mode: 'admin' | 'faculty'; isOpen: boolean }
 
@@ -46,6 +49,15 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
 
   // The person's schedule tabs for "Which schedule?" (single import only; the bulk import fills the schedule in use on
   // each effectivity date). The first choice is the schedule in use today.
+
+  // "Effective from" (comment 4): the effectivity date, or today when that date has passed (the import is applied right away).
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+  const dateChosen = /^\d{4}-\d{2}-\d{2}$/.test(effDate);
+  const startsOn = effDate > today ? effDate : today;
+  const scheduleTabs = single && chosen ? tabs : null; // the bulk import fills the schedule in use on the date
+  const effective = dateChosen
+    ? effectiveText({ date: effectiveDate(scheduleTabs, chosen?._id || '', startsOn), today, from: startsOn, name: chosen?.name || '' })
+    : '';
   const { setScheduleSetId } = actions;
   const hasDraft = Boolean(parsed);
   useEffect(() => {
@@ -80,12 +92,13 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   const check = actions.check;
   const confirm = actions.confirm;
   const askConfirm = () => {
-    const future = /^\d{4}-\d{2}-\d{2}$/.test(effDate) && effDate > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    const future = dateChosen && effDate > today;
+    const summary = <Text mt={3}><b>What changed:</b> {changeSummary(report?.changes || [])}<br /><b>Effective from:</b> {effective}</Text>;
     setConfirmCfg({
       title: future ? 'Start this schedule on a later date?' : 'Replace the current schedule?',
       body: future
-        ? <>The new schedule for <b>{facultyName}</b>{chosen ? <> goes into <b>{chosen.name}</b> and</> : ''} will start on <b>{effDate}</b>. Until then the current schedule stays. It is checked again on that day.</>
-        : <>This replaces all of <b>{facultyName}</b>'s classes and official consultation hours{chosen ? <> in <b>{chosen.name}</b></> : ''} with the {classes.length} class(es) and {hours.length} consultation block(s) shown here. The old schedule is kept in the import history and can be undone. Appointments are not changed.{chosen && !chosenInUse ? <> {chosen.name} is on standby, so students keep seeing {inUseNames || 'the active schedule'}.</> : ''}</>,
+        ? <>The new schedule for <b>{facultyName}</b>{chosen ? <> goes into <b>{chosen.name}</b></> : ' starts'} on <b>{effDate}</b>. Until then the current schedule stays. It is checked again on that day.{summary}</>
+        : <>This replaces all of <b>{facultyName}</b>'s classes and official consultation hours{chosen ? <> in <b>{chosen.name}</b></> : ''} with the {classes.length} class(es) and {hours.length} consultation block(s) shown here. The old schedule is kept in the import history and can be undone. Appointments are not changed.{chosen && !chosenInUse ? <> {chosen.name} is on standby, so students keep seeing {inUseNames || 'the active schedule'}.</> : ''}{summary}</>,
       confirmLabel: future ? 'Schedule it' : 'Replace schedule', run: confirm,
     });
   };
@@ -263,6 +276,17 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                     </Alert>
                   ))}
                 </VStack>
+              )}
+
+              {report?.changes ? (
+                <Box borderWidth="1px" borderRadius="md" p={3} role="group" aria-label="What changed">
+                  <Text fontWeight={700} mb={2}>What changed{chosen && single ? ` in ${chosen.name}` : ''}</Text>
+                  <ScheduleChangeList changes={report.changes} effective={effective || 'the effectivity date you choose before you confirm'}
+                    emptyText="Nothing changed: this PDF has the same classes and consultation hours as the current schedule." />
+                  {dateChosen && effDate < today && <Text fontSize="xs" color={muted}>The effectivity date, {effDate}, has passed, so the schedule takes effect when you confirm it.</Text>}
+                </Box>
+              ) : (
+                <Text fontSize="sm" color={muted}>Select Check schedule to see what this import changes.</Text>
               )}
 
               {report?.ok && (

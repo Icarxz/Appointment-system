@@ -6,6 +6,7 @@
 // CSV match what the table shows.
 const { describeEvent, eventDetailLines } = require('./eventDescription');
 const { eventGroup } = require('./eventGroups');
+const { changeLines, staffDetails } = require('./scheduleChanges');
 
 const NEWEST_FIRST = { $sort: { occurredAt: -1, _id: -1 } };
 
@@ -44,7 +45,7 @@ function activityPipeline(filter, pagination) {
 // people: Map of user id (string) -> { name, role }, for every id in event.people.
 // Besides the text, a row says what the Admin can open from it (docs/history-nav-plan.md 3.4):
 // appointmentId -> the appointment details; group SCHEDULE -> the subject's calendar at that moment;
-// detailLines -> the facts of an account or term event, shown in place; subjects -> each person's own history.
+// detailLines -> the facts of an account or term event, or what a schedule change did, shown in place; subjects -> each person's own history.
 function activityRow(event, people) {
   const actor = event.actorId && typeof event.actorId === 'object' ? event.actorId : null;
   const details = event.details || {};
@@ -66,7 +67,8 @@ function activityRow(event, people) {
     group,
     appointmentId: details.appointmentId ? String(details.appointmentId) : null,
     hasSnapshot: Boolean(event.hasSnapshot),
-    detailLines: group === 'ACCOUNT' || isTerm ? eventDetailLines(event) : [],
+    detailLines: group === 'ACCOUNT' || isTerm ? eventDetailLines(event)
+      : group === 'SCHEDULE' ? changeLines(event.eventType, staffDetails(details)) : [],
   };
 }
 

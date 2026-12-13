@@ -319,11 +319,12 @@ export default function AdminHistoryPage() {
     setTermMessage('');
   };
 
+  const toggleFacts = (row: ActivityRow) => setOpenFacts((key) => (key === rowKey(row) ? '' : rowKey(row)));
   const openRow = (row: ActivityRow) => {
     const action = rowAction(row);
     if (action === 'details') setDetailsId(row.appointmentId);
     else if (action === 'calendar') setCalendarRow(row);
-    else if (action === 'facts') setOpenFacts((key) => (key === rowKey(row) ? '' : rowKey(row)));
+    else if (action === 'facts') toggleFacts(row);
   };
   const actionLabel = (row: ActivityRow) => {
     const action = rowAction(row);
@@ -397,7 +398,9 @@ export default function AdminHistoryPage() {
                   <Tbody>
                     {activity.rows.map((row, index) => {
                       const action = rowAction(row);
-                      const factsOpen = action === 'facts' && openFacts === rowKey(row);
+                      // A schedule change opens the calendar and, from its own button, what changed.
+                      const whatChanged = action === 'calendar' && row.detailLines.length > 0;
+                      const factsOpen = (action === 'facts' || whatChanged) && openFacts === rowKey(row);
                       return (
                         <Fragment key={`${row.time}-${row.eventType}-${index}`}>
                           <Tr borderColor={tableBorder}>
@@ -417,6 +420,11 @@ export default function AdminHistoryPage() {
                                   {action === 'details' ? 'View details' : action === 'calendar' ? 'View calendar' : factsOpen ? 'Hide details' : 'Show details'}
                                 </Text>
                               )}
+                              {whatChanged && (
+                                <Button variant="link" size="xs" colorScheme="blue" aria-expanded={factsOpen} onClick={() => toggleFacts(row)}>
+                                  {factsOpen ? 'Hide what changed' : 'Show what changed'}
+                                </Button>
+                              )}
                             </Td>
                             <Td>
                               {row.subjects.length ? (
@@ -433,7 +441,7 @@ export default function AdminHistoryPage() {
                             <Tr>
                               <Td colSpan={4} bg={factsBg}>
                                 <VStack align="start" spacing={0} fontSize="sm">
-                                  {row.detailLines.map((line) => <Text key={line}>{line}</Text>)}
+                                  {row.detailLines.map((line, i) => <Text key={i}>{line}</Text>)}
                                 </VStack>
                               </Td>
                             </Tr>

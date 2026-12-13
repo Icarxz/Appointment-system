@@ -20,7 +20,8 @@ const { notify, fmtDate } = require('../utils/notify');
 const { fingerprint, replaceSchedule } = require('../utils/scheduleSwap');
 const { checkEffectivityDate, revalidate, applyImport, checkRestore } = require('../utils/scheduleImportService');
 const { activeImportsFilter } = require('../utils/scheduleStore');
-const { importTarget, appointmentsForTab } = require('../utils/importTab');
+const { importTarget, appointmentsForTab, effectiveDateFor } = require('../utils/importTab');
+const { changesBetween } = require('../utils/scheduleChanges');
 const ScheduleSet = require('../models/ScheduleSet');
 const { importSemesterFor, editableSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { isValidDateString } = require('../utils/termCalendar');
@@ -105,6 +106,7 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
     const current = await tab.store.load(facultyId);
     res.json({ ...report, classes: rows.classes, consultationHours: rows.consultationHours, metadata: rows.metadata, workload: rows.workload,
       scheduleSetId: tab.setId || null, scheduleName: tab.name,
+      changes: changesBetween(current, { classes: rows.classes.map(toScheduleRecord), hours: rows.consultationHours }), // "What changed" in the review
       scheduleFingerprint: fingerprint(current.classes, current.hours) }); // the confirm step sends this back to prove the schedule did not change meanwhile
   } catch (error) {
     res.status(500).json({ error: 'Server error while checking the schedule draft.' });
@@ -170,10 +172,12 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
       };
 
       if (!when.startsNow) { // future date: stage it; the daily job applies it on that date (and checks it again then)
+        const scheduleChanges = changesBetween(await store.load(facultyId), { classes: record.classes, hours: record.consultationHours });
+        const effectiveFrom = await effectiveDateFor(facultyId, store.setId, effectivityDate);
         const staged = await ScheduleImport.create({ ...record, status: 'SCHEDULED' });
         await appendHistoryEvent({
           userId: facultyId, eventType: 'SCHEDULE_IMPORT_STAGED', actorId: req.user.userId, actorRole: req.user.role,
-          details: { importId: staged._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, term: record.term, academicYear: record.academicYear, confirmedBy: req.user.userId, confirmedByRole: req.user.role },
+          details: { importId: staged._id, effectivityDate, effectiveFrom, scheduleChanges, scheduleSetId: store.setId || null, scheduleName: tab.name, term: record.term, academicYear: record.academicYear, confirmedBy: req.user.userId, confirmedByRole: req.user.role },
         });
         await notify([facultyId], { type: 'SCHEDULE_IMPORT', title: 'A new class schedule is coming', message: `A new class schedule${forTab} will take effect on ${fmtDate(effectivityDate)}.`, page: 'schedule' });
         return res.json({ status: 'SCHEDULED', importId: staged._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, warnings: check.warnings });
@@ -194,7 +198,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
       const done = await ScheduleImport.create({ ...record, status: 'ACTIVE', previousSnapshot: { classes: toRows(applied.snapshot.classes), hours: toRows(applied.snapshot.hours) }, activatedAt: new Date() });
       await appendScheduleEvent({
         userId: facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorId: req.user.userId, actorRole: req.user.role,
-        details: { importId: done._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, term: record.term, academicYear: record.academicYear, classBlocks: done.classes.length, consultationBlocks: done.consultationHours.length, confirmedBy: req.user.userId, confirmedByRole: req.user.role },
+        details: { importId: done._id, effectivityDate, effectiveFrom: await effectiveDateFor(facultyId, store.setId, today), scheduleChanges: changesBetween(applied.snapshot, { classes: done.classes, hours: done.consultationHours }), scheduleSetId: store.setId || null, scheduleName: tab.name, term: record.term, academicYear: record.academicYear, classBlocks: done.classes.length, consultationBlocks: done.consultationHours.length, confirmedBy: req.user.userId, confirmedByRole: req.user.role },
       });
       if (String(req.user.userId) !== String(facultyId)) await notify([facultyId], { type: 'SCHEDULE_IMPORT', title: 'Class schedule updated', message: `Your class schedule and official consultation hours${forTab} were replaced from your Faculty Individual Load.`, page: 'schedule' });
       return res.json({ status: 'ACTIVE', importId: done._id, effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name, counts: applied.counts, warnings: check.warnings });
@@ -274,7 +278,10 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
       await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ROLLED_BACK' } });
       await appendScheduleEvent({
         userId: facultyId, eventType: 'SCHEDULE_IMPORT_ROLLED_BACK', actorId: req.user.userId, actorRole: req.user.role,
-        details: { importId: imp._id, effectivityDate: imp.effectivityDate },
+        details: {
+          importId: imp._id, effectivityDate: imp.effectivityDate, scheduleSetId: store.setId || null, scheduleName: tab.name,
+          effectiveFrom: await effectiveDateFor(facultyId, store.setId, manilaNow().dateStr), scheduleChanges: changesBetween(cur, imp.previousSnapshot),
+        },
       });
       res.json({ status: 'ROLLED_BACK' });
     });

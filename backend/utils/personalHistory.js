@@ -2,6 +2,7 @@ const { buildCsv } = require('./csvExport');
 const { formatManilaDateTime, manilaNow } = require('./manilaTime');
 const { ACTIVITY_GROUPS } = require('./eventGroups');
 const { endTimeOf } = require('./timeMath');
+const { changeLines, staffDetails } = require('./scheduleChanges');
 
 const personalAppointmentFilter = (userId) => ({
   $or: [{ studentId: userId }, { facultyId: userId }],
@@ -11,9 +12,10 @@ const personalAppointmentFilter = (userId) => ({
 const personalHistoryFilter = (userId) => ({ userId, eventType: { $nin: ACTIVITY_GROUPS.LOGIN } });
 
 function personalHistoryCsv(history, { own = true } = {}) {
-  const events = (history.events || []).map(event => [
-    formatManilaDateTime(event.occurredAt), event.eventType, event.actorRole, JSON.stringify(event.details || {}),
-  ]);
+  const events = (history.events || []).map(event => {
+    const { scheduleChanges, hoursChanged, ...details } = event.details || {}; // written out in words in the last column
+    return [formatManilaDateTime(event.occurredAt), event.eventType, event.actorRole, JSON.stringify(details), changeLines(event.eventType, event.details).join('; ')];
+  });
   const appointments = (history.appointments || []).map(appointment => [
     formatManilaDateTime(appointment.createdAt), 'APPOINTMENT', appointment.date, appointment.time,
     endTimeOf(appointment.time, appointment.duration), appointment.duration || 60, appointment.status,
@@ -54,7 +56,7 @@ function personalHistoryCsv(history, { own = true } = {}) {
   const title = (text) => (own ? `My ${text}` : text.charAt(0).toUpperCase() + text.slice(1));
   return buildCsv([
     { title: 'Account', header: ['Item', 'Timestamp'], rows: [['First activated', formatManilaDateTime(history.activatedAt)]] },
-    { title: title('account and schedule events'), header: ['Timestamp', 'Event', 'Actor role', 'Details'], rows: events },
+    { title: title('account and schedule events'), header: ['Timestamp', 'Event', 'Actor role', 'Details', 'What changed'], rows: events },
     { title: title('appointments and consultations'), header: ['Created', 'Type', 'Date', 'Start time', 'End time', 'Length (minutes)', 'Status', 'Purpose', 'Case presented', 'Intervention', 'Remarks'], rows: appointments },
     { title: title('status and notices'), header: ['Start', 'Planned end', 'Kind', 'Status', 'State', 'Ended or cancelled', 'Reason', 'Make-up'], rows: statuses },
     { title: title('current schedule'), header: ['Type', 'Day of week', 'Start', 'End', 'Subject', 'Room'], rows: [...classes, ...consultationHours, ...addedHours] },
@@ -94,13 +96,14 @@ function historyForSelf(history) {
 
 // Someone's history as the Admin sees it (Phase 3 per-user view): consultation hours are shown to the
 // faculty member themselves only (Doc 3), so they are left out, also from each import and from the
-// details of the hours events (the event itself stays, so the change is still on record). Classes stay.
+// details of the hours events and the "What changed" lists (the event itself stays, so the change is still on record). Classes stay.
 const HOURS_EVENTS = new Set(['ADDED_CONSULTATION_HOURS', 'ADDED_CONSULTATION_HOURS_REMOVED', 'CONSULTATION_HOURS_REPLACED']);
 function historyForStaff(history) {
   const schedule = history.schedule || {};
   return {
     ...history,
-    events: (history.events || []).map((event) => (HOURS_EVENTS.has(event.eventType) ? { ...event, details: {} } : event)),
+    events: (history.events || []).map((event) => (
+      HOURS_EVENTS.has(event.eventType) ? { ...event, details: {} } : { ...event, details: staffDetails(event.details) })),
     schedule: {
       ...schedule,
       consultationHours: [],

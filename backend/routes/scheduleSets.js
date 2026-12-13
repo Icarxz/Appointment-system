@@ -30,6 +30,7 @@ const { ensureScheduleSets, loadTabContexts } = require('../utils/scheduleSetSto
 const { makeTabSchedule, setsInUse, cleanName, nameKey, nameError, nextSlot, anchorFor } = require('../utils/scheduleSets');
 const { onDatesUsingTab } = require('../utils/tabReads');
 const { planTabBatch } = require('../utils/tabBatch');
+const { changesFromWrites, firstUse, shortDate } = require('../utils/scheduleChanges');
 const { checkSwitch, checkDelete } = require('../utils/tabSwitch');
 const { tabAddedNotice, tabRenamedNotice, tabDeletedNotice } = require('../utils/tabNotices');
 
@@ -211,9 +212,13 @@ router.post('/schedule-sets/:id/batch', requireAuth(EDITORS), async (req, res) =
 
     const counts = { created: plan.writes.create.length, updated: plan.writes.update.length, removed: plan.writes.delete.length };
     if (counts.created + counts.updated + counts.removed > 0) {
-      await appendScheduleEvent({ userId: owner._id, eventType: 'SCHEDULE_BATCH_SAVED', ...appendActor(req), details: { scheduleSetId: id, scheduleName: set.name, ...counts } });
+      const effectiveFrom = firstUse(tabs.schedule, id, day); // null: on standby until it is set active
+      await appendScheduleEvent({
+        userId: owner._id, eventType: 'SCHEDULE_BATCH_SAVED', ...appendActor(req),
+        details: { scheduleSetId: id, scheduleName: set.name, ...counts, effectiveFrom, scheduleChanges: changesFromWrites(plan.writes) },
+      });
       if (hasSignedIn(owner) && !isOwner) {
-        await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your class schedule was changed', message: `${counts.created} added, ${counts.updated} changed, ${counts.removed} removed in ${set.name}.`, page: 'schedule' });
+        await notify(owner._id, { type: 'SCHEDULE_CHANGED', title: 'Your class schedule was changed', message: `${counts.created} added, ${counts.updated} changed, ${counts.removed} removed in ${set.name}. Effective ${effectiveFrom ? `from ${shortDate(effectiveFrom)}` : `when ${set.name} is set active`}.`, page: 'schedule' });
       }
     }
     res.json({ message: 'Schedule saved.', setId: id, version: claimed.version, idMap: plan.idMap, entries: plan.result, counts });

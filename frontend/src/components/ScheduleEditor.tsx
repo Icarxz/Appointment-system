@@ -18,13 +18,17 @@ import type { EditorEntry, SemesterEdit, ServerError, Working } from '../utils/s
 import { affectedLine, draftDecision, draftKey, firstWeekOf, readDraft, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTabs';
 import { canChange, editorIntro, lockedHoursText } from '../utils/scheduleAdmin';
+import { changesFromEdit, effectiveDate, effectiveText } from '../utils/scheduleChanges';
+import ConfirmAction from './ConfirmAction';
+import type { ConfirmConfig } from './ConfirmAction';
+import ScheduleChangeList from './ScheduleChangeList';
 
 // Master Schedule > Edit Schedule (CCIS SYNC Doc 2, schedule tabs from Doc 4).
 // Up to 4 schedule tabs ("Schedule 1" ... by default, renameable). One tab is active (students see it), or two
 // alternate weekly (Set A / Set B, Doc 4 step 4); the others are on standby. Each tab is one weekly grid for classes
 // AND consultation hours, with no Set A / Set B inside it.
-// Every change (add, edit, delete, drag, resize) stays PENDING until "Save Changes", which saves each changed tab in
-// one request (POST /api/faculty/schedule-sets/:id/batch, all or nothing per tab).
+// Every change (add, edit, delete, drag, resize) stays PENDING until "Save Changes", which first lists what changed and from
+// when it takes effect (comment 4), then saves each changed tab in one request (POST /api/faculty/schedule-sets/:id/batch, all or nothing per tab).
 //   - The modal BLOCKS an overlap (inline error, it stays open). The calendar ALLOWS one while dragging: the blocks turn
 //     red and Save is disabled until it is fixed. This difference is on purpose (rearranging needs a temporary overlap).
 //   - A drag or resize that would be invalid (outside 7:00 AM - 7:00 PM, a consultation on a weekend, ...) snaps back.
@@ -121,6 +125,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false); // a tab action (add, rename, Set active, delete, Alternate weekly) is running
   const [draftNote, setDraftNote] = useState('');
+  const [confirmCfg, setConfirmCfg] = useState<ConfirmConfig | null>(null); // "Save these changes?" with what changed
 
   const q = `facultyId=${encodeURIComponent(facultyId)}`;
   const ownerName = facultyName || 'the faculty member';
@@ -433,9 +438,32 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
       if (saved.length) general.unshift(`Saved: ${saved.map(nameOf).join(', ')}.`);
       setProblem({ general, byKey, stale });
     } else {
-      toast({ title: 'Schedule saved', description: asAdmin ? `${ownerName}'s weekly view now shows these changes.` : 'Your weekly view now shows these changes.', status: 'success', duration: 3000 });
+      // The weekly view shows this week, so a schedule on standby (or the other alternating one) is not in it yet.
+      const view = asAdmin ? `${ownerName}'s weekly view` : 'Your weekly view';
+      const shown = !tabs || saved.includes(tabs.today.setId);
+      toast({ title: 'Schedule saved', description: shown ? `${view} now shows these changes.` : `${view} shows these changes once that schedule is in use.`, status: 'success', duration: 3000 });
     }
     setSaving(false);
+  };
+
+  const askSave = () => {
+    if (!canSave) return;
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    const changed = Object.entries(edits).filter(([k]) => pendingByTab[k] > 0);
+    setConfirmCfg({
+      title: 'Save these changes?',
+      body: (
+        <Box maxH="55vh" overflowY="auto" tabIndex={0} role="group" aria-label="What changed">
+          {changed.map(([id, e]) => (
+            <Box key={id} mb={3}>
+              <ScheduleChangeList heading={nameOf(id)} changes={changesFromEdit(e)}
+                effective={effectiveText({ date: effectiveDate(tabs, id, day), today: day, from: day, name: nameOf(id) })} />
+            </Box>
+          ))}
+        </Box>
+      ),
+      confirmLabel: 'Save changes', cancelLabel: 'Keep editing', run: () => void save(),
+    });
   };
 
   // ---- tabs: add, rename, Set active, delete --------------------------------------------------------------------
@@ -694,11 +722,13 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
             <HStack>
               {problem?.stale && <Button size="sm" variant="outline" onClick={reload}>Reload schedule (drops your changes)</Button>}
               <Button size="sm" variant="ghost" onClick={discard} isDisabled={saving || !dirty}>Discard Changes</Button>
-              <Button size="sm" colorScheme="blue" onClick={() => void save()} isLoading={saving} loadingText="Saving" isDisabled={!canSave}>Save Changes</Button>
+              <Button size="sm" colorScheme="blue" onClick={askSave} isLoading={saving} loadingText="Saving" isDisabled={!canSave}>Save Changes</Button>
             </HStack>
           </Flex>
         </Box>
       )}
+
+      <ConfirmAction config={confirmCfg} onClose={() => setConfirmCfg(null)} />
 
       {/* Tab dialogs: add, rename, Set active, delete */}
       <Modal isOpen={!!dialog && dialog.kind !== 'affected'} onClose={() => { if (!busy) setDialog(null); }} isCentered>

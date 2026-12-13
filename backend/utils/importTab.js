@@ -12,6 +12,7 @@ const { loadTabContexts } = require('./scheduleSetStore');
 const { storeFor } = require('./scheduleStore');
 const { onDatesUsingTab } = require('./tabReads');
 const { loadDatedSchedule } = require('./scheduleResolver');
+const { firstUse } = require('./scheduleChanges');
 
 const given = (v) => v !== undefined && v !== null && v !== '';
 
@@ -49,4 +50,9 @@ async function appointmentsForTab(facultyId, setId, appointments) {
   return onDatesUsingTab(appointments, await loadDatedSchedule(facultyId), setId);
 }
 
-module.exports = { pickImportTab, importTarget, appointmentsForTab };
+// The first day, from a date on, that uses this tab: when an import into it takes effect (null while it is on standby).
+async function effectiveDateFor(facultyId, setId, from) {
+  return firstUse(await loadDatedSchedule(facultyId), setId, from);
+}
+
+module.exports = { pickImportTab, importTarget, appointmentsForTab, effectiveDateFor };

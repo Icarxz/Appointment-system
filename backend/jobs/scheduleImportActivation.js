@@ -5,8 +5,10 @@ const User = require('../models/User');
 const { notify, fmtDate } = require('../utils/notify');
 const { manilaNow } = require('../utils/manilaTime');
 const { revalidate, applyImport } = require('../utils/scheduleImportService');
+const { toScheduleRecord } = require('../utils/scheduleDraft');
 const { activeImportsFilter } = require('../utils/scheduleStore');
-const { importTarget, appointmentsForTab } = require('../utils/importTab');
+const { importTarget, appointmentsForTab, effectiveDateFor } = require('../utils/importTab');
+const { changesBetween } = require('../utils/scheduleChanges');
 const ScheduleSet = require('../models/ScheduleSet');
 const { importSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { appendHistoryEvent } = require('../utils/historyEvents');
@@ -57,6 +59,9 @@ async function activateDueImports() {
           userId: imp.facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', actorRole: 'SYSTEM',
           details: {
             importId: imp._id, effectivityDate: imp.effectivityDate, term: imp.term, academicYear: imp.academicYear,
+            scheduleSetId: store.setId || null, scheduleName: tab.name,
+            effectiveFrom: await effectiveDateFor(imp.facultyId, store.setId, today),
+            scheduleChanges: changesBetween(r.snapshot, { classes: check.rows.classes.map(toScheduleRecord), hours: check.rows.consultationHours }),
             classBlocks: imp.classes.length, consultationBlocks: imp.consultationHours.length,
             confirmedBy: imp.uploadedBy, confirmedByRole: imp.uploaderRole,
           },
