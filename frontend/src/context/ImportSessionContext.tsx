@@ -7,6 +7,7 @@ import { authFetch } from '../components/authFetch';
 import { matchFacultyByFilename, needsNameConfirmation, type FacultyLite, type FileMatch } from '../utils/facultyMatch';
 import { ImportSessionContext } from './ImportSessionContextCore';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import type { ScheduleChange } from '../utils/scheduleChanges';
 
 // The PDF import answers these statuses with a sentence written for the user: reading the PDF (busy, too many uploads,
 // took too long, could not be read) and applying the schedule (500: whether the old schedule was changed or not).
@@ -40,6 +41,8 @@ export interface ImportIssue {
 }
 
 export interface ImportReport {
+  /** What the import would change in the schedule it fills (comment 4). */
+  changes?: ScheduleChange[];
   scheduleFingerprint?: string;
   ok: boolean;
   errors: ImportIssue[];

@@ -1,5 +1,7 @@
 import AppointmentDetailsDrawer from './AppointmentDetailsDrawer';
 import FacultyScheduleModal from './FacultyScheduleModal';
+import { EventChangeList } from './ScheduleChangeList';
+import { eventChanges } from '../utils/scheduleChanges';
 import ExportBar from './ExportBar';
 import HistoryToolbar from './HistoryToolbar';
 import SearchableSelect from './SearchableSelect';
@@ -453,21 +455,27 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
               ))}
           </HistoryCard>
           <HistoryCard>
-            <Heading size="sm" color={heading} mb={3}>Manual schedule changes</Heading>
+            <Heading size="sm" color={heading} mb={3}>Schedule changes</Heading>
             {!scheduleEvents.length
-              ? <Text color={muted}>{from || to ? 'No schedule changes in this period.' : 'No manual schedule changes recorded.'}</Text>
-              : scheduleEvents.map((event) => (
+              ? <Text color={muted}>{from || to ? 'No schedule changes in this period.' : 'No schedule changes recorded.'}</Text>
+              : scheduleEvents.map((event) => {
+                const info = eventChanges(event); // what changed and from when (kept since comment 4)
                 // The schedule right after this change, from the week it was made (approximate for changes made before snapshots).
-                <ClickRow key={event._id} label={`View the schedule after: ${event.description}`}
-                  onOpen={() => setCalendarView({
-                    title: `Schedule after this change: ${event.description}`,
-                    initialWeek: manilaDay(event.occurredAt),
-                    initialWeekLabel: 'Week of the change',
-                    history: { asOf: event.occurredAt },
-                  })}>
-                  {event.description} · {displayTimestamp(event.occurredAt)}
-                </ClickRow>
-              ))}
+                return (
+                  <Box key={event._id}>
+                    <ClickRow label={`View the schedule after: ${event.description}`}
+                      onOpen={() => setCalendarView({
+                        title: `Schedule after this change: ${event.description}`,
+                        initialWeek: manilaDay(event.occurredAt),
+                        initialWeekLabel: 'Week of the change',
+                        history: { asOf: event.occurredAt },
+                      })}>
+                      {event.description} · {displayTimestamp(event.occurredAt)}
+                    </ClickRow>
+                    {info && <EventChangeList info={info} />}
+                  </Box>
+                );
+              })}
           </HistoryCard>
         </VStack>
       )}
