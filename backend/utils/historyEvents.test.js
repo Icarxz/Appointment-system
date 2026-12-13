@@ -91,3 +91,10 @@ test('personal history CSV includes schedule and appointment history and guards 
   assert.match(csv, /CS2/);
   assert.match(csv, /'=2\+2/);
 });
+
+test('the personal history CSV gives the start, end and length of each consultation', () => {
+  const csv = personalHistoryCsv({ appointments: [{ date: '2026-12-17', time: '10:30', duration: 45, status: 'COMPLETED' }, { date: '2026-12-18', time: '09:00', status: 'COMPLETED' }] });
+  assert.match(csv, /Start time.*End time.*Length \(minutes\)/);
+  assert.match(csv, /2026-12-17.*10:30.*11:15.*45/);
+  assert.match(csv, /2026-12-18.*09:00.*10:00.*60/); // an old record without a length
+});

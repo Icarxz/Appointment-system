@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { formatDate } from './dateUtils';
+import { formatDate, formatLength, formatTimeRange } from './dateUtils';
 import NoticeCalendarPicker from './NoticeCalendarPicker';
 import type { PickedWhen } from './NoticeCalendarPicker';
 import BroadcastBanner from './BroadcastBanner';
@@ -1525,7 +1525,8 @@ const saveConsultLogChanges = async (apt: any) => {
                           <Td color={textColor} minW="130px">{apt.studentSection || '—'}</Td>
                           <Td color={textColor} minW="110px">
                             {formatDate(apt.date)}
-                            <Text fontSize="xs" color={mutedText}>{formatTime(apt.time)}</Text>
+                            <Text fontSize="xs" color={mutedText} whiteSpace="nowrap">{formatTimeRange(apt.time, apt.duration)}</Text>
+                            <Text fontSize="xs" color={mutedText}>{formatLength(apt.duration)}</Text>
                             {!hasStarted(apt.date, apt.time) && <Badge mt={1} colorScheme="blue">Upcoming</Badge>}
                             {canCorrectMissNow(apt) && <Badge mt={1} colorScheme="orange" whiteSpace="normal">Marked missed</Badge>}
                           </Td>
@@ -1624,7 +1625,11 @@ const saveConsultLogChanges = async (apt: any) => {
                         <Td minW="190px" color={textColor}><PersonCell name={apt.studentName} /></Td>
                         <Td minW="95px"><GenderBadge gender={apt.studentId?.gender} /></Td>
                         <Td minW="130px" color={textColor}>{apt.studentSection || '—'}</Td>
-                        <Td minW="110px" color={textColor}>{formatDate(apt.date)}</Td>
+                        <Td minW="110px" color={textColor}>
+                          {formatDate(apt.date)}
+                          <Text fontSize="xs" color={mutedText} whiteSpace="nowrap">{formatTimeRange(apt.time, apt.duration)}</Text>
+                          <Text fontSize="xs" color={mutedText}>{formatLength(apt.duration)}</Text>
+                        </Td>
                         <Td minW="210px">
                           <Text fontSize="sm" color={textColor} whiteSpace="pre-wrap" overflowWrap="anywhere">{apt.casePresented || apt.reason || '—'}</Text>
                         </Td>

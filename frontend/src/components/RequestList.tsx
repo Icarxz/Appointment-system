@@ -4,7 +4,7 @@ import {
   Badge, Box, Button, Flex, Grid, Heading, HStack, IconButton, Menu, MenuButton, MenuItem, MenuList, Text,
 } from '@chakra-ui/react';
 import { RepeatIcon } from '@chakra-ui/icons';
-import { formatTime } from './dateUtils';
+import { formatLength, formatTimeRange } from './dateUtils';
 import AppealControls from './AppealControls';
 import { statusColor, statusLabel, isBeforeCutoff, hasStarted, canMarkMissedNow, canCorrectMissNow, reasonLine, CANCEL_CUTOFF_HOURS } from './appointmentStatus';
 import { useNavPalette } from '../utils/uiTokens';
@@ -68,6 +68,8 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
 
   const isStudent = role === 'STUDENT';
   const isAdmin = role === 'ADMIN';
+  // A row goes on one line only where all its columns fit; the Admin's has one more. Below that it is a two-column card.
+  const oneLine = isAdmin ? 'xl' : 'lg';
   const purposeLabel = 'Purpose'; // same word for everyone (the student picks a "Purpose of Meeting" when booking)
   const personKey = isStudent || isAdmin ? professorKey : studentKey; // the one person filter: a student filters by professor, the Admin too
   const actionsOf = (a: ListItem): NextAction[] => (isAdmin ? [] : isStudent ? nextActions(a, canCancelNow, (x) => canMarkMissedNow(x.date, x.time)) : facultyNextActions(a, { canCancel: canCancelNow(a), started: hasStarted(a.date, a.time), missOpen: canMarkMissedNow(a.date, a.time) }));
@@ -94,7 +96,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   );
 
   const field = (label: string, value: ReactNode, span = false) => (
-    <Box minW={0} gridColumn={span ? { base: '1 / -1', md: 'auto' } : undefined}>
+    <Box minW={0} gridColumn={span ? { base: '1 / -1', [oneLine]: 'auto' } : undefined}>
       <Text fontSize="sm" fontWeight="700" color={C.text}>{label}</Text>
       {value}
     </Box>
@@ -113,14 +115,15 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
     return (
       <Box key={apt._id} bg={C.surface} borderWidth="1px" borderColor={C.border} borderRadius="lg" px={4} py={3}>
         <Grid
-          gap={3} alignItems="center"
-          templateColumns={{ base: 'repeat(2, minmax(0, 1fr))', md: isAdmin
-            ? '100px minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(150px, 1.2fr) max-content'
-            : '100px minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(150px, 1.3fr) max-content' }}
+          gap={3} alignItems={{ base: 'start', [oneLine]: 'center' }}
+          templateColumns={{ base: 'repeat(2, minmax(0, 1fr))', [oneLine]: isAdmin
+            ? '9.75rem minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(150px, 1.2fr) max-content'
+            : '9.75rem minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(150px, 1.3fr) max-content' }}
         >
           {field('Time', (
             <>
-              <Text fontSize="sm" color={C.text}>{formatTime(apt.time)}</Text>
+              <Text fontSize="sm" color={C.text} whiteSpace={{ [oneLine]: 'nowrap' }}>{formatTimeRange(apt.time, apt.duration)}</Text>
+              <Text fontSize="xs" color={C.textMid}>{formatLength(apt.duration)}</Text>
               <Text fontSize="xs" color={C.textMid}>{dayHeading(apt.date)}</Text>
             </>
           ))}
@@ -149,7 +152,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
               {!isAdmin && <AppealControls apt={apt} role={role as 'STUDENT' | 'FACULTY'} onChanged={onChanged} />}
             </Box>
           ), true)}
-          <HStack spacing={2} justify={{ base: 'flex-start', md: 'flex-end' }} gridColumn={{ base: '1 / -1', md: 'auto' }}>
+          <HStack spacing={2} justify={{ base: 'flex-start', [oneLine]: 'flex-end' }} gridColumn={{ base: '1 / -1', [oneLine]: 'auto' }}>
             <Button size="sm" variant="outline" onClick={() => onViewDetails(apt._id)}>View Details</Button>
             {isAdmin ? null : menuItems.length > 0 ? (
               <Menu placement="bottom-end">

@@ -5,15 +5,10 @@ import {
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
 import CancelReasonPicker, { STUDENT_CANCEL_REASONS, FACULTY_CANCEL_REASONS } from './CancelReasonPicker';
-import { formatDate } from './dateUtils';
+import { formatDate, formatTimeRange } from './dateUtils';
 import { hasStarted, isBeforeCutoff, CANCEL_CUTOFF_HOURS } from './appointmentStatus';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import { TERMS } from '../utils/terms';
-
-const fmtTime = (t: string) => {
-  const [h, m] = (t || '00:00').split(':').map(Number);
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
-};
 
 interface Props {
   isOpen: boolean;
@@ -87,7 +82,7 @@ export default function BulkCancelModal({ isOpen, onClose, role, appointments, o
                       <Checkbox isDisabled={!ok} isChecked={!!picked[a._id]} onChange={(e) => setPicked({ ...picked, [a._id]: e.target.checked })} />
                       <VStack align="start" spacing={0} flex="1">
                         <Text fontSize="sm" fontWeight="600" color={text}>{who(a)}</Text>
-                        <Text fontSize="xs" color={muted}>{formatDate(a.date)} at {fmtTime(a.time)} · {a.status === 'PENDING' ? (role === 'FACULTY' ? 'Waiting for your answer (will be rejected)' : 'Waiting for Faculty Approval') : 'Approved'}</Text>
+                        <Text fontSize="xs" color={muted}>{formatDate(a.date)}, {formatTimeRange(a.time, a.duration)} · {a.status === 'PENDING' ? (role === 'FACULTY' ? 'Waiting for your answer (will be rejected)' : 'Waiting for Faculty Approval') : 'Approved'}</Text>
                       </VStack>
                       {!ok && <Text fontSize="xs" color={muted}>Within {CANCEL_CUTOFF_HOURS} hour</Text>}
                     </Flex>
