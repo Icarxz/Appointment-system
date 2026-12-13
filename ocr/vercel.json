@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"],
+  "outputDirectory": "public",
+  "functions": { "api/read.py": { "maxDuration": 120, "excludeFiles": "{fixtures/**,public/**,README.md,check_sheets.py,test_read.py}" } }
+}

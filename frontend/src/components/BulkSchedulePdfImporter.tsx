@@ -155,7 +155,7 @@ export default function BulkSchedulePdfImporter() {
           <ModalBody pb={6}>
             <VStack align="stretch" spacing={4}>
               <Alert status="info" borderRadius="md"><AlertIcon />
-                <Text fontSize="sm">Choose up to {MAX_FILES} Faculty Individual Load PDFs (10 MB each) named after the faculty member, for example <b>Carl Spence.pdf</b> or <b>CARL_SPENCE.pdf</b>. The file name picks the account, and the files are read one at a time. You can review each file, or check them all and submit the ready ones together. Nothing is saved until you confirm.</Text>
+                <Text fontSize="sm">Choose up to {MAX_FILES} Faculty Individual Load PDFs (4.5 MB each) named after the faculty member, for example <b>Carl Spence.pdf</b> or <b>CARL_SPENCE.pdf</b>. The file name picks the account, and the files are read one at a time. You can review each file, or check them all and submit the ready ones together. Nothing is saved until you confirm.</Text>
               </Alert>
               <Input type="file" multiple accept="application/pdf,.pdf" pt={1} aria-label="Schedule PDFs" isDisabled={batchBusy}
                 onChange={e => { void actions.addFiles(Array.from(e.target.files || [])); e.target.value = ''; }} />

@@ -1,0 +1,6 @@
+# The online reader (Vercel). On a laptop: pip install -r ocr/requirements.txt, no Tesseract program needed.
+numpy==2.4.4
+opencv-python-headless==5.0.0.93
+pillow==12.2.0
+pymupdf==2.1
+tesserocr==2.13.0

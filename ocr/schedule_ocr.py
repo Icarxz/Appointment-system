@@ -18,7 +18,10 @@ from datetime import datetime
 
 import cv2
 import numpy as np
-import pytesseract
+try:
+    import tess_engine as pytesseract                # tesserocr: Tesseract inside a pip package, nothing else to install (the online reader)
+except ImportError:
+    import pytesseract
 
 PARSER_VERSION = 'vaa-fm-061/0.1.0'
 SHEET_DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
