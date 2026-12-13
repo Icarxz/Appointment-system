@@ -6,7 +6,8 @@ It does not touch MongoDB and never activates a schedule.
 
     python3 ocr/schedule_ocr.py sheet.pdf --debug-dir out/ > draft.json   # out/detected-cells.png shows what was read
 
-Needs: Python 3, `opencv-python`, `numpy`, `pytesseract`, the `tesseract` binary, and `pdftoppm` (poppler) or PyMuPDF.
+Needs: Python 3 and `pip install -r ocr/requirements.txt` (Tesseract is inside `tesserocr`, used through `tess_engine.py`). Without `tesserocr` it falls
+back to `pytesseract` and the `tesseract` program. Online it is the Vercel function `api/read.py` (tests: `python -m unittest discover -s ocr`).
 `ocr/fixtures/percy.extracted.json` is the real output for the Percy sheet; `backend/utils/scheduleOcr.test.js` compares it with
 `demoSchedules.js` (`node --test backend/utils/scheduleOcr.test.js`). The scanned PDF itself is not committed (it carries signatures).
 
@@ -38,4 +39,4 @@ Measured on three more sheets by eye (Saylo, Niego, Egualan; expected values in 
 Known limits (measured on SIX samples): on Percy's sheet the signature covers the name, so the read is garbled (~64% confidence) and flagged;
 `IICT` vs `ICT` rooms can be misread, so `ICT` rooms get `room-prefix-check`; only page 1 and only this form is supported;
 Saturday/Sunday columns and 6:30 PM blocks are handled by the grid but untested with real data.
-Deployment (Python worker vs Node alternative) is still an open decision in the plan.
+Deployment: a Vercel Python function, see docs/DEPLOYMENT.md.

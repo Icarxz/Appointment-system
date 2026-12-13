@@ -1,0 +1,5 @@
+# fixtures hold real names and schedules: never upload them
+fixtures
+README.md
+check_sheets.py
+test_read.py

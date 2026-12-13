@@ -153,7 +153,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
           ) : !parsed ? (
             <VStack align="stretch" spacing={3}>
               <Alert status="info" borderRadius="md"><AlertIcon />
-                <Text fontSize="sm">Upload the scanned Faculty Individual Load form (PDF, up to 10 MB). It is read automatically, then you correct and check it here. Nothing is saved or changed yet.</Text>
+                <Text fontSize="sm">Upload the scanned Faculty Individual Load form (PDF, up to 4.5 MB). It is read automatically, then you correct and check it here. Nothing is saved or changed yet.</Text>
               </Alert>
               <Input type="file" accept="application/pdf,.pdf" pt={1} isDisabled={reading} onChange={e => { pickPdf(e.target.files?.[0]); e.target.value = ''; }} aria-label="Schedule PDF" />
               {reading && <HStack><Spinner size="sm" /><Text fontSize="sm" color={muted}>Reading the PDF. This can take up to a minute.</Text></HStack>}
@@ -161,7 +161,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                 <Alert status="error" borderRadius="md" role="alert">
                   <AlertIcon />
                   <VStack align="start" spacing={0}>
-                    <Text fontSize="sm" fontWeight="700">{IMPORT_BLOCKING_ACTION}</Text>
+                    <Text fontSize="sm" fontWeight="700">The PDF was not read.</Text>
                     <Text fontSize="sm">{uploadError}</Text>
                   </VStack>
                 </Alert>

@@ -96,7 +96,7 @@ Measured against the scans by eye, with both renderers: day+time exact 20/20, 19
 - No printed faculty name could be read on any of the sheets (a signature runs through it): the identity checkbox is the only guard against a wrong-faculty upload.
 
 ## Open decisions (need a human)
-1. **Where does OCR run?** It needs Python, OpenCV, Tesseract and poppler. Most free Node hosts do not have them. Options: a small
+1. **Where does OCR run?** Decided Dec 13, 2026: on Vercel as a Python function, no Docker (`ocr/api/read.py`, see DEPLOYMENT.md). Before that: it needs Python, OpenCV, Tesseract and poppler. Most free Node hosts do not have them. Options: a small
    Docker worker (Render / Railway / a VM), or run OCR on a school machine. Until decided, `/preview` answers `OCR_UNAVAILABLE`
    and the UI says so plainly. Set `OCR_PYTHON` (default `python3`) and optionally `OCR_SCRIPT`, `OCR_TIMEOUT_MS`.
 2. **Four-hour rule vs faculty with no consultation hours** (part-timers, deans). Ask the adviser.

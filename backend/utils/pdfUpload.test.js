@@ -16,7 +16,7 @@ test('rejects empty, non-buffer, wrong type, truncated and oversized files', () 
   assert.match(checkPdf(Buffer.from('MZ not a pdf')).error, /not a PDF/);
   assert.match(checkPdf(Buffer.from('%PDF-1.4\nno ending')).error, /incomplete/);
   const big = Buffer.concat([pdf(), Buffer.alloc(MAX_PDF_BYTES)]);
-  assert.match(checkPdf(big).error, /10 MB/);
+  assert.match(checkPdf(big).error, /4\.5 MB/);
 });
 test('page guard counts /Page but not /Pages', () => {
   assert.ok(checkPdf(pdf('/Type /Pages /Type /Page')).ok);

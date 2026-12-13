@@ -240,7 +240,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
   const histories = useRef<Record<string, Promise<{ status: string; effectivityDate: string }[]>>>({});
   const callbacksRef = useRef<ImportSessionCallbacks>({});
 
-  const MAX_BYTES = 10 * 1024 * 1024;
+  const MAX_BYTES = 4500000; // same limit as backend/utils/pdfUpload.js
   const MAX_FILES = 10;
   const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -381,7 +381,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     const generation = ++draftGenerationRef.current;
     setUploadErrorState('');
     if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { setUploadErrorState('Choose a PDF file.'); return; }
-    if (file.size > MAX_BYTES) { setUploadErrorState('That PDF is larger than 10 MB.'); return; }
+    if (file.size > MAX_BYTES) { setUploadErrorState('That PDF is larger than 4.5 MB.'); return; }
     setReading(true);
     try {
       const res = await authFetch(`${API}/api/schedule-import/preview?facultyId=${encodeURIComponent(facultyId)}`, {
@@ -516,7 +516,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
     for (const file of incoming) {
       if (list.length >= MAX_FILES) { issues.push(`Only ${MAX_FILES} files at a time. The rest were left out.`); break; }
       if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { issues.push(`${file.name}: not a PDF.`); continue; }
-      if (file.size > MAX_BYTES) { issues.push(`${file.name}: larger than 10 MB.`); continue; }
+      if (file.size > MAX_BYTES) { issues.push(`${file.name}: larger than 4.5 MB.`); continue; }
       if (list.some(i => i.file.name === file.name && i.file.size === file.size)) { issues.push(`${file.name}: already in the list.`); continue; }
       const match = matchFacultyByFilename(file.name, facultyListRef.current);
       const auto = match.status === 'matched';

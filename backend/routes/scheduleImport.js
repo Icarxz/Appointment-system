@@ -61,7 +61,7 @@ router.post('/preview', requireAuth(ALLOWED), previewLimiter, express.raw({ type
     res.json({ ...rows, fileHash: check.hash });
   } catch (error) {
     if (error instanceof OcrError) return res.status(OCR_STATUS[error.code] || 502).json({ error: error.message, code: error.code });
-    if (error && error.type === 'entity.too.large') return res.status(413).json({ error: 'That PDF is larger than 10 MB.' });
+    if (error && error.type === 'entity.too.large') return res.status(413).json({ error: 'That PDF is larger than 4.5 MB.' });
     res.status(500).json({ error: 'Server error while reading the PDF.' });
   }
 });
