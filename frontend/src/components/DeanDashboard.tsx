@@ -20,6 +20,10 @@ import { PROGRAM_OPTIONS, facultyProgram } from '../utils/programs';
 import SearchableSelect from './SearchableSelect';
 import WelcomeHeader from './WelcomeHeader';
 import ExportBar from './ExportBar';
+import HistoryToolbar from './HistoryToolbar';
+import { newPeriod, periodRange } from '../utils/periods.ts';
+import { useTermCalendar } from '../utils/useTermCalendar.ts';
+import { filterSaved } from '../utils/savedLog.ts';
 import { PAGE_PAD, useNavPalette } from '../utils/uiTokens';
 import { facultyStatusColor, facultyStatusLabel, facultyStatusOf, facultyStatusUntil } from './appointmentStatus';
 import HistoryPage from './HistoryPage';
@@ -85,6 +89,10 @@ export default function DeanDashboard() {
   const [recordsFaculty, setRecordsFaculty] = useState('');
   const [recordsCase, setRecordsCase] = useState('');
   const [recordsSort, setRecordsSort] = useState<'desc' | 'asc'>('desc'); // by date signed off
+  const [recordsPeriod, setRecordsPeriod] = useState(() => newPeriod('all')); // by consultation date
+  const { calendar: recordsCalendar, failed: recordsCalendarFailed } = useTermCalendar(activePage === 'records');
+  const recordsRange = periodRange(recordsPeriod, recordsCalendar);
+  const { from: recordsFrom, to: recordsTo } = recordsRange;
   const [rosterPosition, setRosterPosition] = useState('');
   const [rosterProgram, setRosterProgram] = useState('');
   const [rosterStatus, setRosterStatus] = useState('');
@@ -117,14 +125,14 @@ export default function DeanDashboard() {
 
   const filteredRecords = useMemo(() => {
     const q = recordsSearch.trim().toLowerCase();
-    const list = consultationRecords.filter((r: any) =>
+    const list = filterSaved(consultationRecords, { from: recordsFrom, to: recordsTo, purpose: '' }).filter((r: any) =>
       (!q || r.studentName?.toLowerCase().includes(q) || r.facultyId?.name?.toLowerCase().includes(q) || r.reason?.toLowerCase().includes(q)) &&
       (!recordsFaculty || r.facultyId?._id === recordsFaculty) &&
       (!recordsCase || r.casePresented === recordsCase)
     );
     const time = (r: any) => new Date(r.completedAt || 0).getTime();
     return [...list].sort((a: any, b: any) => recordsSort === 'asc' ? time(a) - time(b) : time(b) - time(a));
-  }, [consultationRecords, recordsSearch, recordsFaculty, recordsCase, recordsSort]);
+  }, [consultationRecords, recordsSearch, recordsFaculty, recordsCase, recordsSort, recordsFrom, recordsTo]);
 
   // Requests waiting for the Dean's own answer (for the menu badge). `appointments` already holds every appointment.
   const pendingCount = useMemo(
@@ -221,8 +229,8 @@ export default function DeanDashboard() {
 
             <FilterPanel
               shown={filteredRecords.length} total={consultationRecords.length} noun="records"
-              canClear={!!(recordsFaculty || recordsCase || recordsSearch || recordsSort !== 'desc')}
-              onClear={() => { setRecordsFaculty(''); setRecordsCase(''); setRecordsSearch(''); setRecordsSort('desc'); }}
+              canClear={!!(recordsFaculty || recordsCase || recordsSearch || recordsSort !== 'desc' || recordsPeriod.kind !== 'all')}
+              onClear={() => { setRecordsFaculty(''); setRecordsCase(''); setRecordsSearch(''); setRecordsSort('desc'); setRecordsPeriod(newPeriod('all')); }}
             >
               <FilterField label="Faculty Member">
                 <SearchableSelect placeholder="All faculty members" value={recordsFaculty} onChange={setRecordsFaculty} maxW="100%" options={[...new Map(consultationRecords.filter(r => r.facultyId?._id).map(r => [r.facultyId._id, { value: r.facultyId._id, label: r.facultyId.name || 'Unknown' }])).values()]} />
@@ -245,15 +253,21 @@ export default function DeanDashboard() {
               </FilterField>
             </FilterPanel>
 
+            <Box mb={4} p={4} borderWidth="1px" borderColor={C.border} borderRadius="lg" className="no-print">
+              <HistoryToolbar period={recordsPeriod} onChange={setRecordsPeriod} calendar={recordsCalendar} calendarFailed={recordsCalendarFailed}
+                dateBasis="Records are filtered by the consultation date." />
+            </Box>
+
             <Box sx={{ display: 'none', '@media print': { display: 'block' } }} mb={4}>
               <Heading size="md" color={C.text}>Consultation Records</Heading>
-              <Text fontSize="sm" color={C.textMid}>Generated {formatDateTime(new Date())}</Text>
+              <Text fontSize="sm" color={C.textMid}>{recordsRange.label} · Generated {formatDateTime(new Date())}</Text>
             </Box>
 
             <ScrollTable>
               <Table variant="simple" size="md">
                 <Thead>
                   <Tr>
+                    <Th color={C.textMid} whiteSpace="nowrap">Consultation Date</Th>
                     <Th
                       color={C.textMid} cursor="pointer" userSelect="none" whiteSpace="nowrap"
                       onClick={() => setRecordsSort(s => s === 'desc' ? 'asc' : 'desc')}
@@ -269,10 +283,11 @@ export default function DeanDashboard() {
                 </Thead>
                 <Tbody>
                   {filteredRecords.length === 0 && (
-                    <Tr><Td colSpan={5}><Text color={C.textMid} py={6} textAlign="center">No completed consultations found.</Text></Td></Tr>
+                    <Tr><Td colSpan={6}><Text color={C.textMid} py={6} textAlign="center">No completed consultations found.</Text></Td></Tr>
                   )}
                   {filteredRecords.map((r: any) => (
                     <Tr key={r._id} _hover={{ bg: hoverBg }}>
+                      <Td color={C.text} whiteSpace="nowrap">{r.date ? formatDate(r.date) : ''}</Td>
                       <Td color={C.text} whiteSpace="nowrap">{r.completedAt ? formatDate(r.completedAt) : ''}</Td>
                       <Td color={C.text}><PersonCell name={r.studentName || 'Unknown'} sub={r.studentSection} /></Td>
                       <Td color={C.text}>{r.facultyId?.name || 'Unknown'}</Td>

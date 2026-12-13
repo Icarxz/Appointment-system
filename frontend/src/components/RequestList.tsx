@@ -9,9 +9,12 @@ import AppealControls from './AppealControls';
 import { statusColor, statusLabel, isBeforeCutoff, hasStarted, canMarkMissedNow, canCorrectMissNow, reasonLine, CANCEL_CUTOFF_HOURS } from './appointmentStatus';
 import { useNavPalette } from '../utils/uiTokens';
 import SearchableSelect from './SearchableSelect';
+import HistoryToolbar from './HistoryToolbar';
+import { newPeriod, periodRange } from '../utils/periods.ts';
+import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { GENDER_OPTIONS, matchesGender } from './PeopleUi';
 import {
-  NEXT_ACTION_LABELS, NO_FILTERS, applyFilters, distinct, facultyNextActions, groupByRequestedDay, nextActions, paginate,
+  NEXT_ACTION_LABELS, NO_FILTERS, applyFilters, distinct, facultyNextActions, filterByPeriod, groupByRequestedDay, nextActions, paginate,
   professorKey, sortPendingFirst, studentKey,
 } from '../utils/requestList';
 import type { Filters, ListItem, NextAction } from '../utils/requestList';
@@ -58,7 +61,10 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   const [page, setPage] = useState(1);
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc'); // order of the list by date requested
   const [gender, setGender] = useState('');                       // faculty list only: the student's gender
-  useEffect(() => { setPage(1); }, [filters, sortDir, gender]);
+  const [period, setPeriod] = useState(() => newPeriod('all'));
+  const { calendar, failed: calendarFailed } = useTermCalendar();
+  const { from, to } = periodRange(period, calendar);
+  useEffect(() => { setPage(1); }, [filters, sortDir, gender, from, to]);
 
   const isStudent = role === 'STUDENT';
   const isAdmin = role === 'ADMIN';
@@ -72,11 +78,11 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   const statuses = distinct(requests.map(a => a.status));
 
   // Pending requests stay on top (the one waiting longest first); answered ones follow below.
-  const ordered = sortPendingFirst(applyFilters(requests as ListItem[], filters, actionsOf, personKey), sortDir === 'asc') as any[];
+  const ordered = sortPendingFirst(applyFilters(filterByPeriod(requests as ListItem[], { from, to }), filters, actionsOf, personKey), sortDir === 'asc') as any[];
   const shown = role === 'FACULTY' && gender ? ordered.filter(a => matchesGender(a.studentId?.gender, gender)) : ordered;
   const paged = paginate(shown, page, PAGE_SIZE);
-  const groups = groupByRequestedDay(paged.rows as ListItem[]) as { day: string; items: any[] }[];
-  const filtering = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS) || !!gender || sortDir !== 'desc';
+  const groups = groupByRequestedDay(paged.rows as ListItem[]) as { key: string; day: string; items: any[] }[];
+  const filtering = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS) || !!gender || sortDir !== 'desc' || period.kind !== 'all';
   const filterCount = (isAdmin ? 3 : 4) + 1 + (role === 'FACULTY' ? 1 : 0); // + Sort by date, + Gender (faculty)
   const set = (patch: Partial<Filters>) => setFilters(f => ({ ...f, ...patch }));
 
@@ -193,8 +199,12 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
           ))}
         </Grid>
         <IconButton aria-label="Clear filters" title="Clear filters" icon={<RepeatIcon />} variant="outline" bg={C.surface} borderColor={C.border}
-          isDisabled={!filtering} onClick={() => { setFilters(NO_FILTERS); setGender(''); setSortDir('desc'); }} />
+          isDisabled={!filtering} onClick={() => { setFilters(NO_FILTERS); setGender(''); setSortDir('desc'); setPeriod(newPeriod('all')); }} />
       </Flex>
+      <Box mb={5}>
+        <HistoryToolbar period={period} onChange={setPeriod} calendar={calendar} calendarFailed={calendarFailed}
+          dateBasis={`The period follows the scheduled date. Requests still waiting for ${role === 'FACULTY' ? 'your' : 'an'} answer always stay on the list.`} />
+      </Box>
 
       {requests.length === 0 && <Text textAlign="center" py={10} color={C.textMid}>{isStudent ? 'You have no requests yet.' : isAdmin ? 'No consultation appointments yet.' : 'No requests yet.'}</Text>}
       {requests.length > 0 && shown.length === 0 && (
@@ -202,7 +212,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
       )}
 
       {groups.map(g => (
-        <Box key={g.day || 'older'} mb={5}>
+        <Box key={g.key} mb={5}>
           <Heading as="h3" size="sm" color={C.text} mb={2}>{g.day ? `Requested ${dayHeading(g.day)}` : 'Earlier requests'}</Heading>
           <Flex direction="column" gap={2}>{g.items.map(row)}</Flex>
         </Box>

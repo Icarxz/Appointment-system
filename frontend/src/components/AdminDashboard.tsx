@@ -24,6 +24,10 @@ import ProfileGate from './ProfileGate';
 import DashboardShell from './DashboardShell';
 import PageTitle from './PageTitle';
 import ExportBar from './ExportBar';
+import HistoryToolbar from './HistoryToolbar';
+import { newPeriod, periodRange } from '../utils/periods.ts';
+import { useTermCalendar } from '../utils/useTermCalendar.ts';
+import { filterSaved } from '../utils/savedLog.ts';
 import ScrollTable from './ScrollTable';
 import SearchableSelect from './SearchableSelect';
 import RequestList from './RequestList';
@@ -190,6 +194,10 @@ export default function AdminDashboard() {
   const [recordsFaculty, setRecordsFaculty] = useState('');
   const [recordsCase, setRecordsCase] = useState('');
   const [recordsSort, setRecordsSort] = useState<'desc' | 'asc'>('desc'); // by date signed off
+  const [recordsPeriod, setRecordsPeriod] = useState(() => newPeriod('all')); // by consultation date
+  const { calendar: recordsCalendar, failed: recordsCalendarFailed } = useTermCalendar(activePage === 'records');
+  const recordsRange = periodRange(recordsPeriod, recordsCalendar);
+  const { from: recordsFrom, to: recordsTo } = recordsRange;
   const [detailsId, setDetailsId] = useState<string | null>(null); // the appointment whose View Details panel is open
   const [facultyPositionFilter, setFacultyPositionFilter] = useState('');
   const [facultyProgramFilter, setFacultyProgramFilter] = useState('');
@@ -197,14 +205,14 @@ export default function AdminDashboard() {
   const [facultyStatusFilter, setFacultyStatusFilter] = useState('');
   const filteredRecords = React.useMemo(() => {
     const q = recordsSearch.trim().toLowerCase();
-    const list = consultationRecords.filter(r =>
+    const list = filterSaved(consultationRecords, { from: recordsFrom, to: recordsTo, purpose: '' }).filter(r =>
       (!q || r.studentName?.toLowerCase().includes(q) || r.facultyId?.name?.toLowerCase().includes(q) || r.reason?.toLowerCase().includes(q)) &&
       (!recordsFaculty || r.facultyId?._id === recordsFaculty) &&
       (!recordsCase || r.casePresented === recordsCase)
     );
     const time = (r: any) => new Date(r.completedAt || 0).getTime();
     return [...list].sort((a, b) => recordsSort === 'asc' ? time(a) - time(b) : time(b) - time(a));
-  }, [consultationRecords, recordsSearch, recordsFaculty, recordsCase, recordsSort]);
+  }, [consultationRecords, recordsSearch, recordsFaculty, recordsCase, recordsSort, recordsFrom, recordsTo]);
 
   // The printable form of the chosen faculty: the same data the faculty's own form uses (GET /consultation-log/:id, oldest first).
   const [printLog, setPrintLog] = useState<{ facultyId: string; rows: any[] } | null>(null);
@@ -1097,8 +1105,8 @@ export default function AdminDashboard() {
 
             <FilterPanel
               shown={filteredRecords.length} total={consultationRecords.length} noun="records"
-              canClear={!!(recordsFaculty || recordsCase || recordsSearch || recordsSort !== 'desc')}
-              onClear={() => { setRecordsFaculty(''); setRecordsCase(''); setRecordsSearch(''); setRecordsSort('desc'); }}
+              canClear={!!(recordsFaculty || recordsCase || recordsSearch || recordsSort !== 'desc' || recordsPeriod.kind !== 'all')}
+              onClear={() => { setRecordsFaculty(''); setRecordsCase(''); setRecordsSearch(''); setRecordsSort('desc'); setRecordsPeriod(newPeriod('all')); }}
             >
               <FilterField label="Faculty Member">
                 <SearchableSelect placeholder="All faculty members" value={recordsFaculty} onChange={setRecordsFaculty} maxW="100%"
@@ -1121,6 +1129,11 @@ export default function AdminDashboard() {
                 />
               </FilterField>
             </FilterPanel>
+
+            <Box mb={4} p={4} borderWidth="1px" borderColor={borderColor} borderRadius="lg" className="no-print">
+              <HistoryToolbar period={recordsPeriod} onChange={setRecordsPeriod} calendar={recordsCalendar} calendarFailed={recordsCalendarFailed}
+                dateBasis="Records are filtered by the consultation date." />
+            </Box>
 
             <ScrollTable><Table variant="simple" size="md">
               <Thead>
@@ -1156,6 +1169,7 @@ export default function AdminDashboard() {
             {/* The whole saved log of that faculty member, so the forms match the faculty's own print. */}
             {printReady && printLog && (
               <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} entries={printLog.rows}
+                startPeriod={recordsFrom || recordsTo ? recordsPeriod : undefined}
                 facultyName={facultyList.find(f => f._id === recordsFaculty)?.name || filteredRecords.find(r => r.facultyId?._id === recordsFaculty)?.facultyId?.name || ''} />
             )}
           </Box>
