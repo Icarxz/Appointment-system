@@ -7,6 +7,7 @@ import HistoryToolbar from './HistoryToolbar';
 import ConsultationPrintForm from './ConsultationPrintForm';
 import type { ConsultationEntry } from './ConsultationPrintForm';
 import { newPeriod, periodRange } from '../utils/periods.ts';
+import type { Period } from '../utils/periods.ts';
 import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { MAX_FORMS, buildWeeklyForms, termLine } from '../utils/consultationForms.ts';
 import type { WeeklyForm } from '../utils/consultationForms.ts';
@@ -28,15 +29,21 @@ function printWeeklyForms() {
   window.print();
 }
 
-export default function ConsultationFormsDialog({ isOpen, onClose, facultyName, entries, note = '' }: {
+export default function ConsultationFormsDialog({ isOpen, onClose, facultyName, entries, note = '', startPeriod }: {
   isOpen: boolean;
   onClose: () => void;
   facultyName: string;
   entries: ConsultationEntry[];
   note?: string; // e.g. "Only consultations that match the filters on this page are included."
+  startPeriod?: Period; // the period chosen on the page: the dialog opens on it
 }) {
   const { calendar, failed: calendarFailed } = useTermCalendar();
   const [period, setPeriod] = useState(() => newPeriod('week'));
+  const [wasOpen, setWasOpen] = useState(false);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen && startPeriod) setPeriod(startPeriod);
+  }
   const [includeEmpty, setIncludeEmpty] = useState(false);
   const [printForms, setPrintForms] = useState<WeeklyForm<ConsultationEntry>[]>([]);
   const muted = useColorModeValue('gray.600', 'gray.300');
