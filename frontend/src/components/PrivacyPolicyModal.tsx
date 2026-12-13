@@ -30,6 +30,7 @@ export default function PrivacyPolicyModal({ isOpen, onClose }: { isOpen: boolea
                   <Text>• Consultation records: your requests (date, time and Purpose), the answer to each request, any reason given when a consultation is rejected, cancelled or missed, and, for completed consultations, the case presented, the action taken and any remarks.</Text>
                   <Text>• Faculty availability: class schedules, consultation hours, status, location, leave and meeting notices with their reasons, and personal calendar notes.</Text>
                   <Text>• Notifications, and a history of activity on your account, such as changes to your details, schedule and consultations.</Text>
+                  <Text>• The times you log in and log out. A log out is recorded only when you choose Log out, not when you close the browser.</Text>
                 </VStack>
               </Box>
 
@@ -48,7 +49,7 @@ export default function PrivacyPolicyModal({ isOpen, onClose }: { isOpen: boolea
                 <VStack align="stretch" spacing={1} pl={3}>
                   <Text>• Students see their own requests and consultation records. They also see each faculty member's name, gender, position, program, status, notices and their reasons, consultation hours, and the times that are taken by classes or other consultations. Student pages do not show class subjects, rooms, a faculty member's location, personal calendar notes, or the names of other students.</Text>
                   <Text>• Faculty members see the requests made to them, with the student's name, section, gender and Purpose, and the records of those consultations. Personal calendar notes are shown only to the faculty member who wrote them.</Text>
-                  <Text>• The System Administrator creates and manages accounts and can see accounts, schedules, consultation records, reports and the activity history. The Dean can see accounts, schedules, consultation records and reports for the college. Both can see a faculty member's location.</Text>
+                  <Text>• The System Administrator creates and manages accounts and can see accounts, schedules, consultation records, reports and the activity history. The Dean can see accounts, schedules, consultation records and reports for the college. Both can see a faculty member's location. Only the System Administrator can see the times you log in and log out.</Text>
                   <Text>• We do not sell your information. We use outside services to run CCIS Sync, and they handle your information for that purpose: Google (log in), MongoDB Atlas (database), Render and Vercel (hosting), and Brevo or Gmail (sending email).</Text>
                 </VStack>
               </Box>
@@ -90,7 +91,7 @@ export default function PrivacyPolicyModal({ isOpen, onClose }: { isOpen: boolea
               </Box>
 
               <Text fontSize="xs" color="gray.500">
-                By ticking the Privacy Policy box when you complete your profile or confirm your account details,
+                By checking the Privacy Policy box when you complete your profile or confirm your account details,
                 you confirm that you have read this policy and consent to the collection and use of your
                 information as described.
               </Text>
