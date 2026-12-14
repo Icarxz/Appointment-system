@@ -6,6 +6,12 @@ import { DAY_SHORT } from './daySettings.ts';
 export const IMPORT_CHECK_LINE = 'Please double-check the subject names and times before saving.';
 export const IMPORT_BLOCKING_ACTION = 'Fix this before you can continue.';
 
+/** Why a chosen file cannot be uploaded, or '' when it can. Same size limit as backend/utils/pdfUpload.js. */
+export function pdfFileProblem(file: Pick<File, 'name' | 'type' | 'size'>): string {
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return 'Choose a PDF file.';
+  return file.size > 4500000 ? 'That PDF is larger than 4.5 MB.' : '';
+}
+
 function rowTime(row?: ImportRow): string {
   if (!row) return 'this time';
   return `${DAY_SHORT[row.dayOfWeek] || 'Unknown day'} ${row.startTime} to ${row.endTime}`;
@@ -41,6 +47,9 @@ export function blockingIssueMessage(issue: ImportIssue, row?: ImportRow): strin
       return `Move or remove the consultation block at ${rowTime(row)}; it overlaps another consultation block.`;
     case 'CONSULT_CLASS_OVERLAP':
       return `Move or remove the consultation block at ${rowTime(row)}; it overlaps a class.`;
+    case 'NEW_SCHEDULE_NAME':
+    case 'NEW_SCHEDULE_LIMIT':
+      return issue.message;
     case 'CONSULT_TOTAL':
       return 'Adjust consultation hours to total exactly 4 hours per week.';
     default:

@@ -86,3 +86,41 @@ export function draftDecision(draft: TabDraft | null, tab: { version: number; in
 export function firstWeekOf(info: TabsInfo): 'this' | 'next' {
   return info.alternate.enabled && info.today.weekSet === 'B' ? 'next' : 'this';
 }
+
+// --- Import from PDF (Doc 8) --------------------------------------------------------------------------------------------
+// A PDF can become a new schedule (Add schedule > Import from PDF) or replace what is in one (Import PDF into this schedule).
+// The same name rules as the server: backend/utils/scheduleSets.js.
+
+export const MAX_TAB_NAME = 30;
+const nameKey = (name: string): string => name.replace(/\s+/g, ' ').trim().toLowerCase();
+/** "Name", or "Name (2)", "Name (3)", ... when it is taken. */
+const untaken = (name: string, taken: string[]): string => {
+  const keys = new Set(taken.map(nameKey));
+  let result = name;
+  for (let n = 2; keys.has(nameKey(result)); n++) result = `${name} (${n})`;
+  return result;
+};
+
+/** The name of the lowest free place ("Schedule 2"), or '' when every place is used. */
+export function freeSlotName(sets: Pick<TabInfo, 'slot' | 'name'>[], max: number): string {
+  for (let slot = 1; slot <= max; slot++) {
+    if (!sets.some(s => s.slot === slot)) return untaken(`Schedule ${slot}`, sets.map(s => s.name));
+  }
+  return '';
+}
+
+/** The name a new schedule gets from its PDF, e.g. "Second Semester 2025-2026"; without a term on the form, the free place. */
+export function suggestedName(form: { term: string; academicYear: string }, taken: string[], freeName: string): string {
+  const term = (form.term || '').replace(/\s+/g, ' ').trim();
+  if (!term) return freeName;
+  const fits = (name: string) => name.length <= MAX_TAB_NAME;
+  return [`${term} ${(form.academicYear || '').trim()}`.trim(), term].filter(fits).map(name => untaken(name, taken)).find(fits) || freeName;
+}
+
+/** Where an import goes, as the server reads it. A new schedule has only a name here: the server creates it when the import
+ *  is applied, so a discarded import leaves nothing behind. newScheduleName null: the import fills an existing schedule. */
+export function importTargetBody(target: { kind: 'single' | 'bulk'; newScheduleName: string | null; scheduleSetId: string }): { newSchedule?: { name: string }; scheduleSetId?: string } {
+  if (target.kind !== 'single') return {};
+  if (target.newScheduleName !== null) return { newSchedule: { name: target.newScheduleName.trim() } };
+  return target.scheduleSetId ? { scheduleSetId: target.scheduleSetId } : {};
+}

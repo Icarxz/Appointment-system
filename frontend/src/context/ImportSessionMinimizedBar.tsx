@@ -48,9 +48,10 @@ export default function ImportSessionMinimizedBar() {
     status = state.reading ? 'Schedule import: reading PDF'
       : state.outcome ? 'Schedule import: complete'
         : state.parsed ? (state.report ? 'Schedule import: checked, ready to confirm' : 'Schedule import: draft ready to review')
-          : 'Schedule import: choose a PDF';
+          : state.uploadError ? 'Schedule import: the PDF was not read. Open it to see why.'
+            : 'Schedule import: choose a PDF';
     progress = state.outcome ? 100 : state.reading ? 35 : state.report ? 85 : state.parsed ? 60 : 0;
-    progressLabel = state.outcome ? 'Complete' : state.reading ? 'Reading PDF' : state.parsed ? 'Draft ready' : 'Waiting for PDF';
+    progressLabel = state.outcome ? 'Complete' : state.reading ? 'Reading PDF' : state.parsed ? 'Draft ready' : state.uploadError ? 'Not read' : 'Waiting for PDF';
   }
 
   return (

@@ -15,13 +15,16 @@ import {
   changeCount, conflictPairs, diffToOps, errorsByKey, fromServer, newTempId, overlapsWith, totalsProblem, weeklyHoursProblem,
 } from '../utils/scheduleEditorState';
 import type { EditorEntry, SemesterEdit, ServerError, Working } from '../utils/scheduleEditorState';
-import { affectedLine, draftDecision, draftKey, firstWeekOf, readDraft, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
+import { affectedLine, draftDecision, draftKey, firstWeekOf, freeSlotName, readDraft, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTabs';
 import { canChange, editorIntro, lockedHoursText } from '../utils/scheduleAdmin';
 import { changesFromEdit, effectiveDate, effectiveText } from '../utils/scheduleChanges';
 import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
 import ScheduleChangeList from './ScheduleChangeList';
+import { useImportSession } from '../context/ImportSessionContextCore';
+import { fileNameShowsName } from '../utils/facultyMatch';
+import { pdfFileProblem } from '../utils/scheduleImportMessages';
 
 // Master Schedule > Edit Schedule (CCIS SYNC Doc 2, schedule tabs from Doc 4).
 // Up to 4 schedule tabs ("Schedule 1" ... by default, renameable). One tab is active (students see it), or two
@@ -43,6 +46,9 @@ import ScheduleChangeList from './ScheduleChangeList';
 // Keyboard: every block is a button; Enter opens the modal, where day and times can be changed.
 // Doc 3: added hours can be "Every week" or "This week only" (a date this week, in the schedule in use this week) and
 // may be on Saturday or Sunday.
+// Import from PDF (Doc 8, the only two ways in): Add schedule > Import from PDF makes a new schedule, created only when the
+// import is applied; "Import PDF into this schedule" replaces what is in the open one. The PDF is read in the background
+// (context/ImportSessionContext.tsx), and the editor loads the result when there is nothing unsaved in it.
 // Admin (asAdmin): the same editor for any faculty member or Dean. The Admin manages the tabs and changes classes;
 // consultation hours and added hours are shown but locked (only their owner changes them; the server refuses too).
 
@@ -79,7 +85,7 @@ type Rows = Parameters<typeof fromServer>[0];
 interface TabResponse extends Rows { setId: string; name: string; version: number; inUse: boolean; oneTimeWindow?: DateWindow | null; error?: string }
 type TabsResponse = TabsInfo & { error?: string; message?: string; setId?: string; code?: string; appointments?: AffectedAppointment[] };
 type Dialog =
-  | { kind: 'add'; name: string; copyFrom: string; error: string }
+  | { kind: 'add'; name: string; from: string; file: File | null; error: string }   // from: '' blank, 'pdf', or the id of the schedule to copy
   | { kind: 'rename'; id: string; name: string; error: string }
   | { kind: 'delete'; id: string; error: string }
   | { kind: 'activate'; id: string; error: string }
@@ -94,10 +100,13 @@ interface Props {
   onDirtyChange?: (dirty: boolean) => void;
   /** The Admin edits someone else's schedule: tabs and classes; consultation hours are read only. */
   asAdmin?: boolean;
+  /** A PDF import was applied to one of these schedules. */
+  onImported?: () => void;
 }
 
-export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyChange, asAdmin = false }: Props) {
+export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyChange, asAdmin = false, onImported }: Props) {
   const toast = useToast();
+  const { state: { applied }, actions: importActions } = useImportSession();
   const border = useColorModeValue('#dde3ec', '#1e3048');
   const muted = useColorModeValue('#6b7fa0', '#7a93b0');
   const text = useColorModeValue('#0f2240', '#e8f0fe');
@@ -223,6 +232,18 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   const lockedSoft = activeDirty || busy || saving;  // Add schedule, rename (drafts of standby schedules survive them)
 
   useEffect(() => { onDirtyChange?.(activeDirty); }, [activeDirty, onDirtyChange]);
+
+  // An import changed a schedule: load it, and open it. Unsaved changes are never dropped for this: it waits until they are
+  // saved or discarded. (Saving over the imported schedule is refused by the server: its version changed.)
+  const seenImport = useRef(applied.count);
+  useEffect(() => {
+    if (applied.count === seenImport.current || locked) return;
+    seenImport.current = applied.count;
+    if (applied.facultyId !== facultyId) return;
+    fetchTabs().then(info => showTabs(info, applied.setId))
+      .catch(e => setLoadError(friendlyError(e, 'Could not load your schedules. Please try again.')));
+  }, [applied, locked, facultyId, fetchTabs, showTabs]);
+
   useEffect(() => {
     if (!activeDirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
@@ -502,15 +523,37 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
     else setDialog({ kind: 'alternateOff', keepSetId: tabs.today.setId || tabs.alternate.setAId, error: '' });
   };
 
-  const freeSlotName = (sets: TabInfo[]): string => {
-    for (let slot = 1; slot <= (tabs?.maxSets || 4); slot++) if (!sets.some(s => s.slot === slot)) return `Schedule ${slot}`;
-    return 'Schedule';
+  const freeName = tabs ? freeSlotName(tabs.sets, tabs.maxSets) : '';
+
+  // ---- import from PDF (Doc 8) ----------------------------------------------------------------------------------
+  const importMode = asAdmin ? 'admin' : 'faculty';
+  const importFromPdf = (name: string, file: File) => {
+    const start = () => {
+      const started = importActions.begin('single', importMode, facultyId, facultyName, {
+        callbacks: { onApplied: onImported }, file, newSchedule: { name, taken: tabs?.sets.map(s => s.name) || [], freeName },
+      });
+      if (started) setDialog(null);
+    };
+    // The same question as in the import window (owner decision, Dec 12, 2026); the Admin is never asked.
+    if (asAdmin || fileNameShowsName(file.name, facultyName)) { start(); return; }
+    setConfirmCfg({
+      title: 'Is this your schedule?',
+      body: <>The file name <b>{file.name}</b> does not show your name ({facultyName}). Import it only if it is your own schedule.</>,
+      confirmLabel: 'Yes, it is mine', cancelLabel: 'Choose another file', run: start,
+    });
   };
+  const importInto = (tab: TabInfo) => importActions.begin('single', importMode, facultyId, facultyName, {
+    callbacks: { onApplied: onImported }, scheduleSet: { id: tab._id, name: tab.name },
+  });
 
   const runDialog = async () => {
     if (!dialog || dialog.kind === 'affected') return;
+    if (dialog.kind === 'add' && dialog.from === 'pdf') {
+      if (dialog.file) importFromPdf(dialog.name.trim(), dialog.file);
+      return;
+    }
     let r: Awaited<ReturnType<typeof tabRequest>>;
-    if (dialog.kind === 'add') r = await tabRequest('', 'POST', { name: dialog.name.trim() || undefined, copyFromId: dialog.copyFrom || undefined });
+    if (dialog.kind === 'add') r = await tabRequest('', 'POST', { name: dialog.name.trim() || undefined, copyFromId: dialog.from || undefined });
     else if (dialog.kind === 'rename') r = await tabRequest(`/${dialog.id}`, 'PUT', { name: dialog.name });
     else if (dialog.kind === 'delete') r = await tabRequest(`/${dialog.id}`, 'DELETE');
     else if (dialog.kind === 'activate') r = await tabRequest(`/${dialog.id}/activate`, 'POST');
@@ -568,12 +611,13 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
       {/* Schedule tabs (Doc 4): up to 4; "+ Add schedule" is hidden at 4. Double-click a tab to rename it. */}
       {tabs && (
         <Flex gap={2} mb={2} wrap="wrap" align="center">
-          <ButtonGroup size="sm" isAttached variant="outline" role="tablist" aria-label="Schedules">
+          {/* Long names scroll in their own row on a phone, not the whole page. */}
+          <ButtonGroup size="sm" isAttached variant="outline" role="tablist" aria-label="Schedules" maxW="100%" overflowX="auto">
             {tabs.sets.map(s => {
               const badge = tabBadge(tabs, s._id);
               const open = s._id === selectedId;
               return (
-                <Button key={s._id} role="tab" aria-selected={open} variant={open ? 'solid' : 'outline'} colorScheme="blue"
+                <Button key={s._id} role="tab" flexShrink={0} aria-selected={open} variant={open ? 'solid' : 'outline'} colorScheme="blue"
                   title={`${s.name}${badge ? ` (${badge})` : ' (standby)'}. Double-click to rename.`}
                   onClick={() => setSelectedId(s._id)}
                   onDoubleClick={() => { if (!lockedSoft) setDialog({ kind: 'rename', id: s._id, name: s.name, error: '' }); }}>
@@ -586,7 +630,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
           {tabs.sets.length < tabs.maxSets && (
             <Button size="sm" variant="outline" colorScheme="blue" isDisabled={lockedSoft}
               title={activeDirty ? 'Save or discard your changes to the schedule in use first.' : undefined}
-              onClick={() => setDialog({ kind: 'add', name: '', copyFrom: '', error: '' })}>+ Add schedule</Button>
+              onClick={() => setDialog({ kind: 'add', name: '', from: '', file: null, error: '' })}>+ Add schedule</Button>
           )}
         </Flex>
       )}
@@ -594,6 +638,9 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
         <Flex gap={2} mb={2} wrap="wrap" align="center">
           <Button size="xs" variant="ghost" leftIcon={<EditIcon />} isDisabled={lockedSoft} aria-label={`Rename ${selectedTab.name}`}
             onClick={() => setDialog({ kind: 'rename', id: selectedTab._id, name: selectedTab.name, error: '' })}>Rename</Button>
+          <Button size="xs" variant="outline" colorScheme="blue" isDisabled={locked}
+            title="Upload the scanned Faculty Individual Load form. You check it first; nothing changes until you confirm."
+            onClick={() => importInto(selectedTab)}>Import PDF into this schedule</Button>
           {!selectedInUse && (
             <>
               <Button size="xs" colorScheme="green" variant="outline" isDisabled={locked}
@@ -604,8 +651,8 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
           )}
           {dirty && (
             <Text fontSize="xs" color={muted}>
-              {activeDirty ? 'Save or discard your changes to add, rename, set active or delete a schedule, or to change Alternate weekly.'
-                : 'Save or discard your changes to set a schedule active, delete one, or change Alternate weekly.'}
+              {activeDirty ? 'Save or discard your changes to add, rename, set active or delete a schedule, to import a PDF, or to change Alternate weekly.'
+                : 'Save or discard your changes to set a schedule active, delete one, import a PDF into one, or change Alternate weekly.'}
             </Text>
           )}
         </Flex>
@@ -739,25 +786,35 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
               <ModalHeader>Add schedule</ModalHeader>
               <ModalCloseButton />
               <ModalBody>
-                <FormControl mb={3} isInvalid={!!dialog.error}>
+                <FormControl mb={3} isInvalid={!!dialog.error && dialog.from !== 'pdf'}>
                   <FormLabel>Name</FormLabel>
-                  <Input value={dialog.name} maxLength={30} placeholder={freeSlotName(tabs.sets)} autoFocus
+                  <Input value={dialog.name} maxLength={30} placeholder={dialog.from === 'pdf' ? 'From the PDF' : freeName} autoFocus
                     onChange={e => setDialog({ ...dialog, name: e.target.value, error: '' })} />
-                  <FormHelperText>Leave it empty to use “{freeSlotName(tabs.sets)}”. You can rename it later.</FormHelperText>
+                  <FormHelperText>{dialog.from === 'pdf' ? 'Leave it empty to use the term and academic year on the PDF. You can change it before you confirm.' : `Leave it empty to use “${freeName}”. You can rename it later.`}</FormHelperText>
                 </FormControl>
                 <FormControl isInvalid={!!dialog.error}>
                   <FormLabel>Start from</FormLabel>
-                  <Select value={dialog.copyFrom} onChange={e => setDialog({ ...dialog, copyFrom: e.target.value, error: '' })}>
+                  <Select value={dialog.from} onChange={e => setDialog({ ...dialog, from: e.target.value, file: null, error: '' })}>
                     <option value="">Start blank</option>
                     {tabs.sets.map(s => <option key={s._id} value={s._id}>Copy from {s.name}</option>)}
+                    <option value="pdf">Import from PDF</option>
                   </Select>
-                  <FormHelperText>A copy takes the classes, consultation hours and weekly added hours. The new schedule is on standby until you set it active.</FormHelperText>
+                  {dialog.from === 'pdf' && (
+                    <Input type="file" accept="application/pdf,.pdf" pt={1} mt={3} aria-label="Schedule PDF" onChange={e => {
+                      const file = e.target.files?.[0] || null;
+                      const error = file ? pdfFileProblem(file) : '';
+                      setDialog({ ...dialog, file: error ? null : file, error });
+                    }} />
+                  )}
+                  <FormHelperText>{dialog.from === 'pdf'
+                    ? 'Choose the scanned Faculty Individual Load form (PDF, up to 4.5 MB). It is read in the background, then you check it. The schedule is added only when you confirm, and it is on standby until you set it active.'
+                    : 'A copy takes the classes, consultation hours and weekly added hours. The new schedule is on standby until you set it active.'}</FormHelperText>
                   {dialog.error && <FormErrorMessage>{dialog.error}</FormErrorMessage>}
                 </FormControl>
               </ModalBody>
               <ModalFooter>
                 <Button variant="ghost" mr={3} onClick={() => setDialog(null)} isDisabled={busy}>Cancel</Button>
-                <Button colorScheme="blue" onClick={() => void runDialog()} isLoading={busy}>Add schedule</Button>
+                <Button colorScheme="blue" onClick={() => void runDialog()} isLoading={busy} isDisabled={dialog.from === 'pdf' && !dialog.file}>{dialog.from === 'pdf' ? 'Read PDF' : 'Add schedule'}</Button>
               </ModalFooter>
             </>
           )}

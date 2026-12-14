@@ -40,7 +40,6 @@ import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { newPeriod, periodRange } from '../utils/periods.ts';
 import { filterSaved, purposeOptions } from '../utils/savedLog.ts';
 import SearchableSelect from './SearchableSelect';
-import { useImportSession } from '../context/ImportSessionContextCore';
 import ScheduleEditor from './ScheduleEditor';
 import { cohortConfig } from '../data/cohortConfig';
 import { dayHeading, groupByDay, manilaDay } from '../utils/logDays';
@@ -191,7 +190,6 @@ const EmbeddedFrame = ({ children }: { children?: React.ReactNode } & Record<str
 interface FacultyDashboardProps { embeddedPage?: Page; role?: 'FACULTY' | 'DEAN'; canImportSchedule?: boolean; onReportShown?: (csvPath: string | null) => void }
 
 export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canImportSchedule = true, onReportShown }: FacultyDashboardProps = {}) {
-  const { actions: importActions } = useImportSession();
   const isDean = role === 'DEAN';
   const embedded = embeddedPage !== undefined;
   const Frame: React.ComponentType<any> = embedded ? EmbeddedFrame : DashboardShell;
@@ -924,7 +922,7 @@ const saveConsultLogChanges = async (apt: any) => {
     );
   };
 
-  // Master Schedule has two tabs: the weekly view and Edit Schedule (class grid + Import Schedule PDF). The Dean has both, for the Dean's own schedule.
+  // Master Schedule has two tabs: the weekly view and Edit Schedule (ScheduleEditor.tsx, which also imports schedule PDFs). The Dean has both, for the Dean's own schedule.
   const scheduleTabBar = canImportSchedule ? (
     <HStack spacing={2} px={{ base: 3, md: 6 }} pt={3} pb={2} borderBottom={`1px solid ${C.border}`} background={C.surface} flexShrink={0} className="no-print">
       {([['view', 'Weekly view'], ['edit', 'Edit Schedule']] as const).map(([key, label]) => (
@@ -1255,11 +1253,10 @@ const saveConsultLogChanges = async (apt: any) => {
               <Flex justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={3} mb={4}>
                 <Box>
                   <Heading size="md" color={textColor}>Edit Schedule</Heading>
-                  <Text fontSize="sm" color={mutedText}>Add, edit, or remove class schedules and consultation hours. Your weekly view updates after you save. You can also import your classes from your scanned Faculty Load PDF.</Text>
+                  <Text fontSize="sm" color={mutedText}>Add, edit, or remove class schedules and consultation hours. Your weekly view updates after you save.</Text>
                 </Box>
-                <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'faculty', userId, userName || '', { callbacks: { onApplied: fetchData } })} title="Upload your scanned Faculty Load PDF, review it, then confirm to replace your class schedule.">Import Schedule PDF</ChakraButton>
               </Flex>
-              <ScheduleEditor facultyId={userId} facultyName={userName || ''} role={isDean ? 'DEAN' : 'FACULTY'} onDirtyChange={setEditorDirty} />
+              <ScheduleEditor facultyId={userId} facultyName={userName || ''} role={isDean ? 'DEAN' : 'FACULTY'} onDirtyChange={setEditorDirty} onImported={fetchData} />
             </Box>
           </Box>
         )}

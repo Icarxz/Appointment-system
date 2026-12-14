@@ -68,7 +68,7 @@ Use real browsers, a phone too. Test with accounts for each role.
 4. Faculty (second account): the request shows up (alerts bell); approve with a time; the student sees it.
 5. Faculty: Master Schedule shows classes; Consultation Log and Analytics open; Print / Save as PDF works.
 6. Dean: Reports and Records open; Executive Broadcast is hidden. Admin: Provision Account, Class Schedules, Appointments (read-only).
-7. Admin > Class Schedules > Import Schedule PDF: a scanned form is read in under a minute ("not available right now" means `OCR_URL` is not set or the reader is down); the draft-JSON fallback loads
+7. Admin > Class Schedules > choose a faculty member > Add schedule > Import from PDF: a scanned form is read in under a minute ("not available right now" means `OCR_URL` is not set or the reader is down); the draft-JSON fallback loads (Import PDF into this schedule)
    `ocr/fixtures/percy.extracted.json`, Check schedule passes after ticking the name box, Confirm replaces the classes, Show import history > Undo restores them.
 8. Wait 20 minutes with no traffic, open the site: first load is slow (cold start) but works. Open Render logs and confirm no crash loop.
 
