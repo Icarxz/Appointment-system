@@ -14,7 +14,7 @@ import ScheduleChangeList from './ScheduleChangeList';
 import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleChanges';
 import type { TabsInfo } from '../utils/scheduleTabs';
 import {
-  acceptedIssueMessage, blockingIssueMessage, IMPORT_BLOCKING_ACTION, IMPORT_WARNING_ACTION, parsedWarningDisplay,
+  blockingIssueMessage, detailsNote, IMPORT_BLOCKING_ACTION, IMPORT_CHECK_LINE, pagesNote, pendingRequestsNote, skippedText,
 } from '../utils/scheduleImportMessages';
 
 const API = import.meta.env.VITE_API_URL;
@@ -42,6 +42,11 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   const [confirmCfg, setConfirmCfg] = useState<ConfirmConfig | null>(null);
   const [history, setHistory] = useState<HistoryItem[] | null>(null);
   const [tabs, setTabs] = useState<TabList | null>(null);
+  const [showSkipped, setShowSkipped] = useState(false);
+  const skipped = parsed?.skipped || [];
+  const details = parsed ? detailsNote(parsed.metadata, parsed.warnings) : '';
+  const unreadPages = pagesNote(parsed?.warnings || []);
+  const pendingRequests = pendingRequestsNote(report?.warnings || [], classes);
   const single = state.kind === 'single';
   const chosen = tabs?.sets.find(s => s._id === state.scheduleSetId) || null;
   const chosenInUse = Boolean(chosen && tabs?.inUse.includes(chosen._id));
@@ -193,26 +198,25 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                 </Button>
               )}
               <Box fontSize="sm" color={muted}>
-                {[parsed.metadata.term, parsed.metadata.academicYear && `AY ${parsed.metadata.academicYear}`, parsed.metadata.effectivityDate && `effective ${parsed.metadata.effectivityDate}`].filter(Boolean).join(' · ') || 'Term, year and effectivity date were not read: enter them when confirming.'}
+                {[parsed.metadata.term, parsed.metadata.academicYear && `AY ${parsed.metadata.academicYear}`, parsed.metadata.effectivityDate && `effective ${parsed.metadata.effectivityDate}`].filter(Boolean).join(' · ') || 'The term, academic year and effectivity date were not read from the PDF.'}
               </Box>
-              {parsed.warnings.map((warning, index) => {
-                const display = parsedWarningDisplay(warning);
-                return (
-                  <Alert key={index} status="warning" borderRadius="md" py={2}>
-                    <AlertIcon />
-                    <VStack align="start" spacing={1}>
-                      <Text fontSize="sm" fontWeight="700">{IMPORT_WARNING_ACTION}</Text>
-                      <Text fontSize="sm">{display.message}</Text>
-                      {display.skippedDetails && (
-                        <details>
-                          <summary>Show what was skipped</summary>
-                          <Text fontSize="sm" mt={1}>{display.skippedDetails}</Text>
-                        </details>
-                      )}
-                    </VStack>
-                  </Alert>
-                );
-              })}
+              {/* Yellow says one thing only: check the words and the times (owner, Dec 15, 2026). Other news has its own line. */}
+              <Alert status="warning" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{IMPORT_CHECK_LINE}</Text></Alert>
+              {unreadPages && <Alert status="info" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{unreadPages}</Text></Alert>}
+              {skipped.length > 0 && (
+                <Box fontSize="sm">
+                  <HStack spacing={2}>
+                    <Text>{skippedText(skipped.length)}</Text>
+                    <Button size="sm" variant="link" colorScheme="blue" aria-expanded={showSkipped} onClick={() => setShowSkipped(v => !v)}>{showSkipped ? 'Hide' : 'Show'}</Button>
+                  </HStack>
+                  {showSkipped && (
+                    <Box mt={1} color={muted}>
+                      <Box as="ul" pl={5}>{skipped.map((entry, index) => <li key={index}>{entry}</li>)}</Box>
+                      <Text mt={1}>If one of these is a class, click its time on the calendar to add it.</Text>
+                    </Box>
+                  )}
+                </Box>
+              )}
 
               <ScheduleDraftCalendar />
 
@@ -255,7 +259,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
               {report && (
                 <VStack align="stretch" spacing={2}>
                   {report.ok
-                    ? <Alert status="success" borderRadius="md"><AlertIcon /><Text fontSize="sm"><b>Ready to confirm.</b> No blocking problems{report.warnings.length ? `, ${report.warnings.length} warning(s) to look at` : ''}. Nothing has been changed yet: set the effectivity date and press Confirm.</Text></Alert>
+                    ? <Alert status="success" borderRadius="md"><AlertIcon /><Text fontSize="sm"><b>Ready to confirm.</b> Nothing has been changed yet: set the effectivity date and press Confirm.</Text></Alert>
                     : <Alert status="error" borderRadius="md"><AlertIcon /><VStack align="start" spacing={0}><Text fontSize="sm" fontWeight="700">{IMPORT_BLOCKING_ACTION}</Text><Text fontSize="sm">{report.errors.length} issue(s) need to be fixed before confirming.</Text></VStack></Alert>}
                   {report.errors.filter(issue => !issue.ref).map((issue, index) => (
                     <Alert key={index} status="error" variant="left-accent" py={2}>
@@ -266,15 +270,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                       </VStack>
                     </Alert>
                   ))}
-                  {report.warnings.filter(warning => !warning.ref).map((warning, index) => (
-                    <Alert key={index} status="warning" variant="left-accent" py={2}>
-                      <AlertIcon />
-                      <VStack align="start" spacing={0}>
-                        <Text fontSize="sm" fontWeight="700">{IMPORT_WARNING_ACTION}</Text>
-                        <Text fontSize="sm">{acceptedIssueMessage(warning)}</Text>
-                      </VStack>
-                    </Alert>
-                  ))}
+                  {pendingRequests && <Alert status="info" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{pendingRequests}</Text></Alert>}
                 </VStack>
               )}
 
@@ -295,13 +291,13 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                     <Text fontSize="sm" fontWeight={600} mb={1}>Effectivity date</Text>
                     <Input type="date" size="sm" value={effDate} onChange={e => actions.setEffDate(e.target.value)} aria-label="Effectivity date" maxW="190px" />
                   </Box>
-                  <Text fontSize="xs" color={muted} flex="1" minW="220px">Today or earlier: applied right away. A later date: kept until that day, then checked again and applied.{!parsed?.metadata.effectivityDate && ' The date was not read from the document: enter it.'}</Text>
+                  <Text fontSize="xs" color={muted} flex="1" minW="220px">Today or earlier: applied right away. A later date: kept until that day, then checked again and applied.{details && <Text as="span" display="block" mt={1}>{details}</Text>}</Text>
                   <Button colorScheme="green" onClick={askConfirm} isDisabled={!effDate} isLoading={confirming}>Confirm schedule</Button>
                 </HStack>
               )}
 
-              <HStack justify="space-between">
-                <HStack>
+              <HStack justify="space-between" wrap="wrap">
+                <HStack wrap="wrap">
                   {state.kind === 'bulk' && <Button variant="ghost" onClick={actions.backToList}>Back to list</Button>}
                   <Button variant="ghost" onClick={discard}>Cancel / Discard</Button>
                   <Button variant="ghost" onClick={close}>Minimize</Button>

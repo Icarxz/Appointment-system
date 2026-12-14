@@ -9,6 +9,7 @@ import type { ConfirmConfig } from './ConfirmAction';
 import type { ImportFile } from '../context/ImportSessionContext';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import { needsNameConfirmation } from '../utils/facultyMatch';
+import { fileNotes, IMPORT_CHECK_LINE } from '../utils/scheduleImportMessages';
 
 const MAX_FILES = 10;
 
@@ -100,13 +101,6 @@ export default function BulkSchedulePdfImporter() {
     if (selectedFacultyId && i.importState === 'pending' && flags.perFaculty[selectedFacultyId] > 1) {
       return { status: 'warning', message: `Several PDFs are assigned to ${nameOf(selectedFacultyId)}. Review them before submitting.` };
     }
-    const hasReviewFlags = !!i.data && [
-      ...i.data.classes,
-      ...i.data.consultationHours,
-    ].some(row => row.needsReview);
-    if (i.data?.warnings.length || hasReviewFlags || i.batchCheck?.report?.warnings.length) {
-      return { status: 'warning', message: 'Some schedule details need a double-check before submitting.' };
-    }
     return null;
   };
 
@@ -177,6 +171,9 @@ export default function BulkSchedulePdfImporter() {
                 </HStack>
               )}
 
+              {items.some(i => i.importState === 'pending' && i.data) && (
+                <Alert status="warning" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{IMPORT_CHECK_LINE}</Text></Alert>
+              )}
               {items.length > 0 && (
                 <TableContainer>
                   <Table size="sm">
@@ -188,6 +185,9 @@ export default function BulkSchedulePdfImporter() {
                         const nameMismatch = !!pendingChoice || (!!selectedFacultyId
                           && needsNameConfirmation(i.file.name, selectedFacultyId, facultyList) && !i.nameOverrideConfirmed);
                         const itemNotice = notice(i, selectedFacultyId, nameMismatch);
+                        const notes = i.data && i.importState === 'pending'
+                          ? fileNotes(i.batchCheck?.snapshot ? { ...i.data, classes: i.batchCheck.snapshot.classes } : i.data, i.batchCheck?.report?.warnings || [])
+                          : [];
                         const duplicateNotice = i.alreadyImported
                           ? `This exact PDF was already imported on ${i.alreadyImported}. It will be skipped unless you choose Import again.`
                           : '';
@@ -236,13 +236,19 @@ export default function BulkSchedulePdfImporter() {
                                 </HStack>
                               </Td>
                             </Tr>
-                            {(itemNotice || duplicateNotice) && (
+                            {(itemNotice || duplicateNotice || notes.length > 0) && (
                               <Tr><Td colSpan={5} py={2} borderTop="none">
                                 <VStack align="stretch" spacing={2}>
                                   {itemNotice && (
                                     <Alert status={itemNotice.status} borderRadius="md" py={2}>
                                       <AlertIcon />
                                       <Text fontSize="sm">{itemNotice.message}</Text>
+                                    </Alert>
+                                  )}
+                                  {notes.length > 0 && (
+                                    <Alert status="info" borderRadius="md" py={2}>
+                                      <AlertIcon />
+                                      <VStack align="start" spacing={0}>{notes.map(note => <Text key={note} fontSize="sm">{note}</Text>)}</VStack>
                                     </Alert>
                                   )}
                                   {duplicateNotice && (

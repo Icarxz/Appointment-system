@@ -15,7 +15,7 @@ import {
 } from '../utils/calendarMath';
 import { CLASS_DAYS, CONSULTATION_DAYS, DAY_LONG, DAY_SHORT, visibleDays } from '../utils/daySettings';
 import {
-  acceptedIssueMessage, blockingIssueMessage, IMPORT_BLOCKING_ACTION, IMPORT_WARNING_ACTION,
+  blockingIssueMessage, classHoursLabel, IMPORT_BLOCKING_ACTION, rowCheckMessages,
 } from '../utils/scheduleImportMessages';
 
 const API = import.meta.env.VITE_API_URL;
@@ -209,6 +209,7 @@ export default function ScheduleDraftCalendar() {
   const visibleImported = view !== 'current';
   const effectivityDate = effDate || parsed?.metadata.effectivityDate || '';
   const future = isFutureDate(effectivityDate);
+  const classHours = parsed ? classHoursLabel(parsed.workload, classes) : null;
   const consultationMinutes = hours.reduce((total, row) => {
     const start = timeToMinutes(row.startTime);
     const end = timeToMinutes(row.endTime);
@@ -291,16 +292,9 @@ export default function ScheduleDraftCalendar() {
         : []),
       ...issues.errors.map(issue => blockingIssueMessage(issue, item)),
     ];
-    const warnings = [
-      ...(item.needsReview
-        ? [`Double check this ${item.type === 'class' ? 'class' : 'consultation block'}.`, ...item.reviewReasons]
-        : []),
-      ...issues.warnings.filter(issue => issue.code !== 'REVIEW_ROW').map(acceptedIssueMessage),
-    ];
     return [
       ...(errors.length ? [IMPORT_BLOCKING_ACTION, ...errors] : []),
-      ...(warnings.length && !errors.length ? [IMPORT_WARNING_ACTION] : []),
-      ...warnings,
+      ...rowCheckMessages(item.type, item, issues.warnings),
     ];
   };
 
@@ -475,7 +469,8 @@ export default function ScheduleDraftCalendar() {
             <Text fontWeight="700">Weekly schedule draft</Text>
             <Badge colorScheme="blue">{classes.length} classes</Badge>
             <Badge colorScheme="green">{hours.length} consultation blocks</Badge>
-            <Badge colorScheme={consultationMinutes === 240 ? 'green' : 'orange'}>{(consultationMinutes / 60).toFixed(1)} of 4 hours</Badge>
+            <Badge colorScheme={consultationMinutes === 240 ? 'green' : 'orange'}>{(consultationMinutes / 60).toFixed(1)} of 4 consultation hours</Badge>
+            {classHours && <Badge colorScheme={classHours.matches ? 'green' : 'orange'} title="The hours of the classes here, and the total printed on the PDF">{classHours.text}</Badge>}
           </HStack>
           <Text fontSize="xs" color={muted}>Effectivity date: {effectivityDate || 'not set'}</Text>
         </VStack>
@@ -505,10 +500,7 @@ export default function ScheduleDraftCalendar() {
       {view !== 'imported' && currentError && (
         <Alert status="warning" borderRadius="md" py={2}>
           <AlertIcon />
-          <VStack align="start" spacing={0}>
-            <Text fontSize="sm" fontWeight="700">{IMPORT_WARNING_ACTION}</Text>
-            <Text fontSize="sm">Could not load the current schedule: {currentError}</Text>
-          </VStack>
+          <Text fontSize="sm">Could not load the current schedule: {currentError}</Text>
         </Alert>
       )}
       {overlapIds.size > 0 && (
@@ -613,7 +605,7 @@ export default function ScheduleDraftCalendar() {
       <HStack spacing={4} fontSize="xs" color={muted} wrap="wrap">
         <HStack><Box w="12px" h="12px" bg={classBg} borderRadius="sm" /><Text>Imported class</Text></HStack>
         <HStack><Box w="12px" h="12px" bg={consultBg} borderRadius="sm" /><Text>Imported consultation hours</Text></HStack>
-        <HStack><Box w="12px" h="12px" bg={warningBg} borderWidth="1px" borderStyle="dashed" borderColor="orange.500" borderRadius="sm" /><Text>Double check (you can still submit)</Text></HStack>
+        <HStack><Box w="12px" h="12px" bg={warningBg} borderWidth="1px" borderStyle="dashed" borderColor="orange.500" borderRadius="sm" /><Text>Double-check</Text></HStack>
         <HStack><Box w="12px" h="12px" bg={currentClassBg} opacity={0.5} borderWidth="1px" borderColor={border} borderRadius="sm" /><Text>Current schedule (faint)</Text></HStack>
       </HStack>
       <Text fontSize="xs" color={muted}>Click a class or consultation block to edit it, drag it to move it, or drag its bottom edge to change its length. Click an empty 30-minute slot to add a class or consultation block.</Text>

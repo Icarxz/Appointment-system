@@ -1,29 +1,91 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   blockingIssueMessage,
+  classHoursLabel,
+  detailsNote,
+  fileNotes,
   IMPORT_BLOCKING_ACTION,
-  IMPORT_WARNING_ACTION,
-  parsedWarningDisplay,
+  IMPORT_CHECK_LINE,
+  pagesNote,
+  pendingRequestsNote,
+  rowCheckMessages,
+  skippedText,
 } from './scheduleImportMessages.ts';
 
-test('time-label warnings explain the correction without exposing raw OCR counts', () => {
-  const display = parsedWarningDisplay({
-    code: 'time-labels-unverified',
-    message: '2 of 21 printed time labels could not be read; 97% confidence.',
-    ref: null,
-  });
-  assert.equal(IMPORT_WARNING_ACTION, 'Double check for mistakes. You can still submit.');
-  assert.match(display.message, /Compare the calendar with your PDF/);
-  assert.doesNotMatch(display.message, /2 of 21|97%/);
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const row = (over = {}) => ({ id: 'c1', dayOfWeek: 1, startTime: '10:00', endTime: '11:30', needsReview: false, reviewReasons: [], ...over });
+
+// Owner decision, Dec 15, 2026: yellow only says to double-check the words and the times.
+test('the yellow line is the sentence the owner chose, and each import screen shows it once', () => {
+  assert.equal(IMPORT_CHECK_LINE, 'Please double-check the subject names and times before saving.');
+  for (const file of ['SchedulePdfImporter.tsx', 'BulkSchedulePdfImporter.tsx']) {
+    assert.equal(read(`../components/${file}`).split('{IMPORT_CHECK_LINE}').length - 1, 1, file);
+  }
+  assert.doesNotMatch(read('../components/ScheduleDraftCalendar.tsx'), /IMPORT_CHECK_LINE/);
 });
 
-test('skipped OCR marks appear only in the collapsed-section detail value', () => {
-  const rawDetails = 'Left out because these are not classes: L; (y;';
-  const display = parsedWarningDisplay({ code: 'ignored-marks', message: rawDetails, ref: null });
-  assert.match(display.message, /Some marks in the PDF were skipped/);
-  assert.doesNotMatch(display.message, /L;|\(y;/);
-  assert.equal(display.skippedDetails, rawDetails);
+test('skipped entries are counted', () => {
+  assert.equal(skippedText(0), '');
+  assert.equal(skippedText(1), '1 entry was skipped.');
+  assert.equal(skippedText(5), '5 entries were skipped.');
+});
+
+test('pages that were not read have their own message', () => {
+  assert.equal(pagesNote([{ code: 'extra-pages', message: '3 pages; only page 1 was read', ref: null }]), 'Only page 1 of 3 was read. Add anything on the other pages yourself.');
+  assert.equal(pagesNote([{ code: 'time-labels-unverified', message: '2 of 21', ref: null }]), '');
+});
+
+test('classes on top of a pending request are named, each once', () => {
+  const classes = [row(), row({ id: 'c2', dayOfWeek: 3, startTime: '13:00', endTime: '14:00' })];
+  const at = (id) => ({ code: 'PENDING_OVERLAP', message: '2 pending request(s) fall in this class time.', ref: { type: 'class', id } });
+  assert.equal(pendingRequestsNote([at('c1')], classes), 'There are pending student requests during this class: Mon 10:00 AM to 11:30 AM. The import does not change them.');
+  assert.equal(pendingRequestsNote([at('c1'), at('c2'), at('c1')], classes), 'There are pending student requests during these classes: Mon 10:00 AM to 11:30 AM, Wed 1:00 PM to 2:00 PM. The import does not change them.');
+  assert.equal(pendingRequestsNote([{ code: 'REVIEW_ROW', message: '', ref: { type: 'class', id: 'c1' } }], classes), '');
+});
+
+test('class hours are compared with the total printed on the form', () => {
+  const classes = [row(), row({ id: 'c2', dayOfWeek: 2 })]; // 1.5 hours each
+  assert.deepEqual(classHoursLabel({ lectureHours: 2, laboratoryHours: 1 }, classes), { text: '3 of 3 class hours', matches: true });
+  assert.deepEqual(classHoursLabel({ lectureHours: 3, laboratoryHours: 1.5 }, classes), { text: '3 of 4.5 class hours', matches: false });
+  assert.deepEqual(classHoursLabel({ lectureHours: null, laboratoryHours: 1, totalHours: 4 }, classes), { text: '3 of 4 class hours', matches: false });
+  assert.equal(classHoursLabel({ lectureHours: null, laboratoryHours: null }, classes), null);
+});
+
+test('details that were not read, or were guessed, are noted beside the effectivity date', () => {
+  const all = { term: 'Second Semester', academicYear: '2025-2026', effectivityDate: '2026-02-03' };
+  assert.equal(detailsNote(all, []), '');
+  assert.equal(detailsNote({ ...all, term: '' }, []), 'Not read from the PDF: term.');
+  assert.equal(detailsNote({ term: '', academicYear: '', effectivityDate: '' }, []), 'Not read from the PDF: term, academic year, effectivity date. Enter the date before you confirm.');
+  assert.equal(detailsNote(all, [{ code: 'date-format-assumed', message: '', ref: null }]), 'The PDF shows this date in numbers only, so check the month and the day.');
+});
+
+test('in the list of several PDFs, a file tells what is not about words or times', () => {
+  const data = {
+    metadata: { term: 'Second Semester', academicYear: '2025-2026', effectivityDate: '2026-03-02' },
+    workload: { lectureHours: 1, laboratoryHours: 2 }, classes: [row()], skipped: ['Monday 5:00 PM to 5:30 PM: L'],
+    warnings: [{ code: 'extra-pages', message: '2 pages; only page 1 was read', ref: null }, { code: 'date-format-assumed', message: '', ref: null }, { code: 'low-confidence', message: '', ref: null }],
+  };
+  const pending = [{ code: 'PENDING_OVERLAP', message: '', ref: { type: 'class', id: 'c1' } }];
+  assert.deepEqual(fileNotes(data, pending), [
+    'Only page 1 of 2 was read. Add anything on the other pages yourself.',
+    '1 entry was skipped. Select Review to see it.',
+    '1.5 of 3 class hours were found, so a class may be missing or a time may be wrong.',
+    'The PDF shows the effectivity date in numbers only, so check it in Review.',
+    'There are pending student requests during this class: Mon 10:00 AM to 11:30 AM. The import does not change them.',
+  ]);
+  assert.deepEqual(fileNotes({ ...data, workload: { lectureHours: 1.5, laboratoryHours: 0 }, skipped: undefined, warnings: [] }, []), []);
+});
+
+test('a doubtful block says only to double-check it, with no internal reader words', () => {
+  const doubtful = row({ needsReview: true, reviewReasons: ['uncertain-characters'] });
+  const review = { code: 'REVIEW_ROW', message: 'Monday 10:00 AM: uncertain-characters', ref: { type: 'class', id: 'c1' } };
+  assert.deepEqual(rowCheckMessages('class', doubtful, [review]), ['Double-check this class.']);
+  assert.deepEqual(rowCheckMessages('consult', doubtful, []), ['Double-check this consultation block.']);
+  assert.deepEqual(rowCheckMessages('class', row(), [{ code: 'PENDING_OVERLAP', message: '', ref: { type: 'class', id: 'c1' } }]),
+    ['A pending student request is in this class time. The import does not change it.']);
+  assert.deepEqual(rowCheckMessages('class', row(), []), []);
 });
 
 test('blocking ownership and overlap messages do not expose OCR names', () => {

@@ -60,11 +60,13 @@ export interface ImportParsed {
     facultyNameConfidence: number | null;
     facultyNameNeedsReview: boolean;
   };
-  workload: { lectureHours: number | null; laboratoryHours: number | null };
+  workload: { lectureHours: number | null; laboratoryHours: number | null; totalHours?: number | null };
   classes: ImportRow[];
   consultationHours: ImportRow[];
   warnings: ImportIssue[];
   excludedWeekendConsultations: number;
+  /** What the reader left out, one line per entry. */
+  skipped?: string[];
 }
 
 export interface ImportOutcome {
