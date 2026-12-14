@@ -52,7 +52,7 @@ export default function BookingConfirmModal({
                 <Text fontSize="xs" color={muted}>The faculty member can shorten it when approving.</Text>
               </Box>
               {slot && slot.pending > 0 && (
-                <Text fontSize="xs" color={muted}>{slot.pending} other {slot.pending === 1 ? 'student has' : 'students have'} already requested this hour. The faculty member approves one.</Text>
+                <Text fontSize="xs" color={muted}>{slot.pending} other {slot.pending === 1 ? 'student has' : 'students have'} already requested this hour. The {TERMS.faculty} {TERMS.answerRule}.</Text>
               )}
               <FormControl isRequired>
                 <FormLabel>{TERMS.purpose}</FormLabel>

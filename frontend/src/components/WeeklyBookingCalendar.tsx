@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Button, Grid, HStack, Text, useColorModeValue } from '@chakra-ui/react';
 import { buildWeekGrid, cellKey } from '../utils/weekGrid';
+import { TERMS } from '../utils/terms';
 import type { Busy, SessionInfo, Slot } from '../utils/weekGrid';
 
 // The student's weekly booking calendar: Monday to Friday x hour (plus a Saturday / Sunday with added hours). Click an
@@ -153,7 +154,7 @@ export default function WeeklyBookingCalendar({ slots, busy, weekStart, leadHour
           ))}
         </Grid>
       </Box>
-      <Text fontSize="xs" color={muted} mt={3}>Several students can request the same hour; the faculty member approves one. Requests close {leadHours} hour before the start time, also for joining a group session.</Text>
+      <Text fontSize="xs" color={muted} mt={3}>Several students can request the same hour; the {TERMS.faculty} {TERMS.answerRule}. Requests close {leadHours} hour before the start time, also for joining a group session.</Text>
     </Box>
   );
 }

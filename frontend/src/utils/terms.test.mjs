@@ -96,6 +96,16 @@ test('"decline" is only for a student answering an offered time', () => {
   }
 });
 
+// Two or three requests with the same Purpose can be approved together (Dec 12, 2026), so "approves one" alone is wrong.
+test('students are told that up to 3 requests with the same Purpose can be approved together', () => {
+  assert.match(TERMS.answerRule, /approves one, or up to 3 with the same Purpose together$/);
+  for (const file of ['BookingConfirmModal.tsx', 'WeeklyBookingCalendar.tsx']) {
+    const source = read(`../components/${file}`);
+    assert.ok(source.includes('TERMS.answerRule'), `${file} does not use the shared sentence`);
+    assert.doesNotMatch(source, /approves one/, `${file} types the rule itself`);
+  }
+});
+
 test('owner decisions of Dec 10 are on the page', () => {
   assert.equal(LANDING.howToTitle, 'How to Request a Consultation Appointment');
   assert.equal(LANDING.nav.howTo, 'How to Request');
