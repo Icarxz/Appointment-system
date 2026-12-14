@@ -47,6 +47,34 @@ test('fromOcrDraft: the OCR flags become readable review reasons', () => {
   assert.strictEqual(low.needsReview, true);
 });
 
+test('fromOcrDraft: the reader\'s internal flag names are never shown as a reason', () => {
+  const row = rows({ classes: [{ dayOfWeek: 1, startTime: '08:00', endTime: '09:00', courseTitle: 'X', section: 'S', room: 'R', confidence: 90, flags: ['uncertain-characters', 'room-not-read'] }] }).classes[0];
+  assert.strictEqual(row.needsReview, true); // still marked on the calendar
+  assert.deepStrictEqual(row.reviewReasons, []);
+});
+
+test('fromOcrDraft: every skipped entry is listed, one by one and never cut off', () => {
+  // the real Silva sheet: five handwritten marks
+  const silva = fromOcrDraft(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'ocr', 'fixtures', 'silva.extracted.json'), 'utf8')));
+  assert.strictEqual(silva.skipped.length, 5);
+  for (const s of silva.skipped) assert.match(s, /^(Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day \d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M: ./);
+  // many marks, one with a semicolon in it, and a weekend consultation
+  const marks = Array.from({ length: 30 }, (_, i) => `Mon 08:00-08:30: mark; no ${i}`);
+  const d = rows({
+    warnings: [{ code: 'ignored-marks', message: `Left out because they are not classes (handwritten numbers or marks): ${marks.join('; ')}` }],
+    consultationHours: [{ dayOfWeek: 6, startTime: '09:00', endTime: '11:00' }],
+  });
+  assert.strictEqual(d.skipped.length, 31);
+  assert.ok(d.skipped.includes('Monday 8:00 AM to 8:30 AM: mark; no 29'));
+  assert.ok(d.skipped.includes('Saturday 9:00 AM to 11:00 AM: consultation hours on a weekend'));
+  assert.deepStrictEqual(rows().skipped, []);
+});
+
+test('fromOcrDraft: the total hours printed on the sheet are kept, for a sheet without lecture and laboratory hours', () => {
+  assert.strictEqual(rows({ workload: { totalHours: 22 } }).workload.totalHours, 22);
+  assert.strictEqual(rows({ workload: {} }).workload.totalHours, null);
+});
+
 test('fromOcrDraft: weekend consultations are excluded with a warning; weekend classes are kept', () => {
   const d = rows({
     classes: [{ dayOfWeek: 6, startTime: '08:00', endTime: '10:00', subject: 'Sat class', section: 'BSIT 1-A', room: 'R1' }],

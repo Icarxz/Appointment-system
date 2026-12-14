@@ -1,13 +1,10 @@
-import type { ImportIssue, ImportRow } from '../context/ImportSessionContext';
+import type { ImportIssue, ImportParsed, ImportRow } from '../context/ImportSessionContext';
 import { DAY_SHORT } from './daySettings.ts';
 
-export const IMPORT_WARNING_ACTION = 'Double check for mistakes. You can still submit.';
+/** The one yellow line of an import review (owner decision, Dec 15, 2026). Anything that is not about words or times has its
+ *  own short message below, and what blocks the import stays red. */
+export const IMPORT_CHECK_LINE = 'Please double-check the subject names and times before saving.';
 export const IMPORT_BLOCKING_ACTION = 'Fix this before you can continue.';
-
-export interface ParsedWarningDisplay {
-  message: string;
-  skippedDetails?: string;
-}
 
 function rowTime(row?: ImportRow): string {
   if (!row) return 'this time';
@@ -51,40 +48,69 @@ export function blockingIssueMessage(issue: ImportIssue, row?: ImportRow): strin
   }
 }
 
-export function acceptedIssueMessage(issue: ImportIssue): string {
-  switch (issue.code) {
-    case 'REVIEW_ROW':
-      return issue.ref?.type === 'class' ? 'Double check this class.' : 'Double check this consultation block.';
-    case 'PENDING_OVERLAP':
-      return 'A pending consultation request is in this class time. It will not move automatically.';
-    case 'METADATA_MISSING':
-      if (issue.message.toLowerCase().includes('effectivity date')) return 'Enter an effectivity date before confirming.';
-      return 'Some document details are missing. Review them before confirming.';
-    case 'WORKLOAD_MISMATCH':
-      return 'Compare the classes with the workload hours shown on the PDF.';
-    case 'CONSULT_TOTAL':
-      return 'Check the consultation hours total against the required 4 hours per week.';
-    default:
-      return 'Double-check this schedule detail against the PDF.';
-  }
+const clock = (time: string): string => {
+  const [h, m] = time.split(':').map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+const minutesOf = (time: string): number => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
+
+/** What a block on the calendar says when it needs a look: the doubt itself, without the reader's reasons. */
+export function rowCheckMessages(type: 'class' | 'consult', row: ImportRow, warnings: ImportIssue[]): string[] {
+  const doubtful = row.needsReview || warnings.some(w => w.code === 'REVIEW_ROW');
+  return [
+    ...(doubtful ? [`Double-check this ${type === 'class' ? 'class' : 'consultation block'}.`] : []),
+    ...(warnings.some(w => w.code === 'PENDING_OVERLAP') ? ['A pending student request is in this class time. The import does not change it.'] : []),
+  ];
 }
 
-export function parsedWarningDisplay(issue: ImportIssue): ParsedWarningDisplay {
-  switch (issue.code) {
-    case 'time-labels-unverified':
-      return {
-        message: 'Double check the times. Some time labels in the PDF were unclear, so we filled them in from the other rows. Compare the calendar with your PDF.',
-      };
-    case 'ignored-marks':
-      return {
-        message: 'Some marks in the PDF were skipped because they are not classes. If a class is missing, click its time slot on the calendar and add it.',
-        skippedDetails: issue.message,
-      };
-    case 'WEEKEND_CONSULTATION_EXCLUDED':
-      return { message: 'Some weekend consultation entries were left out. Consultation hours must be Monday through Friday.' };
-    case 'low-confidence':
-      return { message: 'Some PDF details were hard to read. Compare the calendar with your PDF.' };
-    default:
-      return { message: 'Double-check the calendar against your PDF.' };
-  }
+/** "5 entries were skipped.", or '' when nothing was. */
+export const skippedText = (count: number): string => (count ? `${count} ${count === 1 ? 'entry was' : 'entries were'} skipped.` : '');
+
+/** Only the first page of a PDF is read. */
+export function pagesNote(warnings: ImportIssue[]): string {
+  const issue = warnings.find(w => w.code === 'extra-pages');
+  if (!issue) return '';
+  const pages = issue.message.match(/^\d+/)?.[0];
+  return `Only page 1${pages ? ` of ${pages}` : ''} was read. Add anything on the other pages yourself.`;
+}
+
+/** Imported classes that sit on top of a student's pending request. */
+export function pendingRequestsNote(warnings: ImportIssue[], classes: ImportRow[]): string {
+  const ids = new Set(warnings.filter(w => w.code === 'PENDING_OVERLAP').map(w => w.ref?.id));
+  const hit = classes.filter(c => ids.has(c.id));
+  if (!hit.length) return '';
+  const times = hit.map(c => `${DAY_SHORT[c.dayOfWeek]} ${clock(c.startTime)} to ${clock(c.endTime)}`).join(', ');
+  return `There are pending student requests during ${hit.length === 1 ? 'this class' : 'these classes'}: ${times}. The import does not change them.`;
+}
+
+/** The hours of the classes next to the total printed on the form, or null when the form's total was not read. */
+export function classHoursLabel(workload: { lectureHours: number | null; laboratoryHours: number | null; totalHours?: number | null }, classes: ImportRow[]): { text: string; matches: boolean } | null {
+  const { lectureHours, laboratoryHours, totalHours } = workload;
+  const printed = lectureHours != null && laboratoryHours != null ? lectureHours + laboratoryHours : totalHours;
+  if (printed == null) return null;
+  const hours = classes.reduce((sum, c) => sum + Math.max(0, minutesOf(c.endTime) - minutesOf(c.startTime) || 0), 0) / 60;
+  return { text: `${hours} of ${printed} class hours`, matches: Math.abs(hours - printed) < 0.01 };
+}
+
+/** Beside the effectivity date: what was not read from the form, or a date that could be read in two ways. */
+export function detailsNote(metadata: { term: string; academicYear: string; effectivityDate: string }, warnings: ImportIssue[]): string {
+  const missing = [!metadata.term && 'term', !metadata.academicYear && 'academic year', !metadata.effectivityDate && 'effectivity date'].filter(Boolean);
+  return [
+    missing.length ? `Not read from the PDF: ${missing.join(', ')}.` : '',
+    metadata.effectivityDate ? '' : 'Enter the date before you confirm.',
+    warnings.some(w => w.code === 'date-format-assumed') ? 'The PDF shows this date in numbers only, so check the month and the day.' : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** One file in the list of several PDFs, which can be submitted without opening Review: all of the above that applies. */
+export function fileNotes(data: Pick<ImportParsed, 'metadata' | 'workload' | 'classes' | 'warnings' | 'skipped'>, checkWarnings: ImportIssue[]): string[] {
+  const skipped = data.skipped?.length || 0;
+  const hours = classHoursLabel(data.workload, data.classes);
+  return [
+    pagesNote(data.warnings),
+    skipped ? `${skippedText(skipped)} Select Review to see ${skipped === 1 ? 'it' : 'them'}.` : '',
+    hours && !hours.matches ? `${hours.text} were found, so a class may be missing or a time may be wrong.` : '',
+    data.warnings.some(w => w.code === 'date-format-assumed') ? 'The PDF shows the effectivity date in numbers only, so check it in Review.' : '',
+    pendingRequestsNote(checkWarnings, data.classes),
+  ].filter(Boolean);
 }

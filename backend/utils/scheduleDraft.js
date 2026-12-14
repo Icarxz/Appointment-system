@@ -23,7 +23,21 @@ const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frid
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clean = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const fmt12 = (t) => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`; };
+const DAY_OF_LABEL = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 const where = (r) => `${DAY_NAMES[r.dayOfWeek] || 'Unknown day'} ${TIME_RE.test(r.startTime) ? fmt12(r.startTime) : r.startTime || '?'}`;
+
+// What the reader left out, one readable line per entry (the screen shows how many, and the list on request: nothing is dropped
+// silently). The reader lists its marks in one sentence, "...: Mon 10:00-10:30: 6.5; Tue ...", and a mark can contain a ";".
+const MARK_START = '(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) \\d\\d:\\d\\d-\\d\\d:\\d\\d: ';
+function skippedMarks(message) {
+  const text = clean(message, 20000);
+  const first = text.search(new RegExp(MARK_START));
+  if (first < 0) return text ? [text.slice(0, 300)] : [];
+  return text.slice(first).split(new RegExp(`; (?=${MARK_START})`)).map((entry) => {
+    const [, day, start, end, mark] = entry.match(/^(\w{3}) (\d\d:\d\d)-(\d\d:\d\d): (.*)$/);
+    return `${DAY_NAMES[DAY_OF_LABEL[day]]} ${fmt12(start)} to ${fmt12(end)}: ${mark}`;
+  });
+}
 
 // Compare a printed name with the account's name. Case, punctuation, titles and middle initials are ignored; every word of the shorter
 // name must appear in the longer one. Returns 'match' | 'mismatch' | 'unknown' (nothing to compare).
@@ -70,7 +84,7 @@ function fromOcrDraft(draft, { keepWeekendConsultations = false } = {}) {
     return {
       id, dayOfWeek: parseDay(r && r.dayOfWeek), startTime: clean(r && r.startTime, 5), endTime: clean(r && r.endTime, 5),
       confidence, flags, needsReview: Boolean(r && r.needsReview) || flags.length > 0,
-      reviewReasons: flags.map(f => FLAG_TEXT[f] || f),
+      reviewReasons: flags.map(f => FLAG_TEXT[f]).filter(Boolean), // the other flags are the reader's internal names
       rawText: clean(r && r.rawText, 300), ...extra,
     };
   };
@@ -86,8 +100,10 @@ function fromOcrDraft(draft, { keepWeekendConsultations = false } = {}) {
     warnings.push({ code: 'WEEKEND_CONSULTATION_EXCLUDED', severity: 'warning',
       message: `Weekend consultation entries detected and excluded (${weekend.map(where).join(', ')}). Consultations are not available on Saturday or Sunday.` });
   }
+  const skipped = weekend.map(h => `${where(h)}${TIME_RE.test(h.endTime) ? ` to ${fmt12(h.endTime)}` : ''}: consultation hours on a weekend`);
   // Carry the OCR's own warnings. Its faculty-name one is replaced by the identity check in validateDraft.
   for (const w of Array.isArray(draft.warnings) ? draft.warnings : []) {
+    if (w && w.code === 'ignored-marks') skipped.push(...skippedMarks(w.message));
     if (w && w.code !== 'faculty-name-needs-review') warnings.push({ code: clean(w.code, 40) || 'ocr-warning', severity: 'warning', message: clean(w.message, 300) });
   }
   const md = draft.metadata || {}, wl = draft.workload || {};
@@ -98,8 +114,8 @@ function fromOcrDraft(draft, { keepWeekendConsultations = false } = {}) {
       formId: clean(md.formId, 30), term: clean(md.term, 60), academicYear: clean(md.academicYear, 30), effectivityDate: clean(md.effectivityDate, 30),
       facultyName: clean(md.facultyName, 120), facultyNameConfidence: num(md.facultyNameConfidence), facultyNameNeedsReview: Boolean(md.facultyNameNeedsReview),
     },
-    workload: { lectureHours: num(wl.lectureHours), laboratoryHours: num(wl.laboratoryHours) },
-    classes, consultationHours, excludedWeekendConsultations: weekend.length, warnings,
+    workload: { lectureHours: num(wl.lectureHours), laboratoryHours: num(wl.laboratoryHours), totalHours: num(wl.totalHours) },
+    classes, consultationHours, excludedWeekendConsultations: weekend.length, skipped: skipped.slice(0, MAX_ROWS), warnings,
   };
 }
 
