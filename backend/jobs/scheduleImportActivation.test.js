@@ -25,6 +25,7 @@ require('../models/User').findOne = () => query({ _id: FACULTY, name: 'Maria San
 require('../models/Appointment').find = () => query([]);
 const ScheduleSet = require('../models/ScheduleSet');
 ScheduleSet.exists = async () => true;
+ScheduleSet.updateOne = async () => ({});
 ScheduleSet.find = () => query([{ _id: ONE, name: 'Schedule 1' }]);
 for (const [name, rows] of [['Schedule', [oldClass]], ['ConsultationHours', hours]]) {
   const Model = require(`../models/${name}`);

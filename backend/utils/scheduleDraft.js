@@ -197,6 +197,13 @@ function validateDraft({ classes = [], consultationHours = [], metadata = {}, wo
   };
 }
 
+// The upcoming appointments that an imported class would sit on (approved ones block the import, pending ones are told).
+function appointmentsUnder(classes, appointments) {
+  const dow = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
+  return appointments.filter(a => classes.some(c => dow(a.date) === Number(c.dayOfWeek) && TIME_RE.test(c.startTime) && TIME_RE.test(c.endTime)
+    && timeToMinutes(c.startTime) < timeToMinutes(a.time) + (Number(a.duration) || 60) && timeToMinutes(a.time) < timeToMinutes(c.endTime)));
+}
+
 // Who may import for whom. Faculty and Dean: only their own account (the Dean uses the same importer and rules as faculty). Admin: any faculty account. Student: never.
 // Returns 'self' | 'admin' | null. (The route still checks the target account: an admin's must be FACULTY, a Dean's own.)
 function importAccess(user, facultyId) {
@@ -206,4 +213,4 @@ function importAccess(user, facultyId) {
   return null;
 }
 
-module.exports = { importAccess, compareNames, identityOf, fromOcrDraft, validateDraft, toScheduleRecord, subjectWithSection, REQUIRED_WEEKLY_CONSULT_MINUTES, MAX_ROWS };
+module.exports = { appointmentsUnder, importAccess, compareNames, identityOf, fromOcrDraft, validateDraft, toScheduleRecord, subjectWithSection, REQUIRED_WEEKLY_CONSULT_MINUTES, MAX_ROWS };

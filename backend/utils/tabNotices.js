@@ -2,13 +2,14 @@
 // (owner decision 2026-12-11, option A). The route sends it only when someone other than the owner made the change.
 // Saves and "Set active" / Alternate weekly have their own notices in routes/scheduleSets.js.
 
-function tabAddedNotice(name, copiedFrom) {
+// fromPdf: the schedule was made from a schedule PDF (Add schedule > Import from PDF).
+function tabAddedNotice(name, copiedFrom, fromPdf = false) {
   return {
     type: 'SCHEDULE_CHANGED',
     title: 'A schedule was added for you',
     message: copiedFrom
       ? `The Admin added the schedule ${name}, a copy of ${copiedFrom}.`
-      : `The Admin added the schedule ${name}.`,
+      : `The Admin added the schedule ${name}${fromPdf ? ' from a schedule PDF' : ''}.`,
     page: 'schedule',
   };
 }

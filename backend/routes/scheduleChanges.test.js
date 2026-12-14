@@ -11,27 +11,30 @@ const { manilaNow } = require('../utils/manilaTime');
 const { addDays } = require('../utils/slots');
 
 const FACULTY = '64b000000000000000000002', ADMIN = '64b000000000000000000001';
-const ONE = '64b0000000000000000000a1', TWO = '64b0000000000000000000a2';
+const NEW = '64b0000000000000000000a9', ONE = '64b0000000000000000000a1', TWO = '64b0000000000000000000a2';
 const today = manilaNow().dateStr;
 const query = (value) => { const q = { select: () => q, lean: () => q, sort: () => q, limit: () => q, then: (a, b) => Promise.resolve(value).then(a, b) }; return q; };
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
-let rows, events, notices, imports, log;
-const sets = [{ _id: ONE, name: 'Schedule 1', slot: 1, version: 3 }, { _id: TWO, name: 'Finals', slot: 2, version: 0 }];
+let rows, events, notices, imports, log, appointments, made, removed, bumped, failInsert;
+let sets; const SETS = [{ _id: ONE, name: 'Schedule 1', slot: 1, version: 3 }, { _id: TWO, name: 'Finals', slot: 2, version: 0 }];
 const User = require('../models/User');
 const people = { [FACULTY]: { _id: FACULTY, name: 'Maria Santos', role: 'FACULTY', googleSub: 'g', accountStatus: 'ACTIVE' }, [ADMIN]: { _id: ADMIN, name: 'Admin', role: 'ADMIN', accountStatus: 'ACTIVE' } };
 User.findById = (id) => query(copy(people[String(id)] || null));
 User.findOne = (f) => query(String(f._id) === FACULTY ? copy(people[FACULTY]) : null);
-require('../models/Appointment').find = () => query([]);
+require('../models/Appointment').find = () => query(copy(appointments));
 const ScheduleSet = require('../models/ScheduleSet');
 ScheduleSet.findOne = (f) => query(copy(sets.find((s) => s._id === String(f._id)) || null));
 ScheduleSet.find = () => query(copy(sets));
 ScheduleSet.findOneAndUpdate = (f) => query({ ...copy(sets.find((s) => s._id === String(f._id))), version: 4 });
+ScheduleSet.create = async (doc) => { const s = { ...doc, _id: NEW }; made.push(s); sets.push({ _id: NEW, name: doc.name, slot: doc.slot, version: 0 }); return s; };
+ScheduleSet.deleteOne = async (f) => { removed.push(String(f._id)); sets = sets.filter((s) => s._id !== String(f._id)); };
+ScheduleSet.updateOne = async (f, u) => { bumped.push([String(f._id), u]); };
 const stub = (name, kind) => {
   const Model = require(`../models/${name}`);
   // An import's store asks for one tab's rows ($or on the tab); the editor loads them all.
   Model.find = (f) => query(copy(rows[kind].filter((r) => !JSON.stringify(f).includes('scheduleSetId') || JSON.stringify(f).includes(r.scheduleSetId))));
-  Model.insertMany = async (docs) => docs;
+  Model.insertMany = async (docs) => { if (failInsert) throw new Error('no space'); return docs; };
   Model.updateOne = async () => ({});
   Model.deleteMany = async () => ({});
 };
@@ -55,7 +58,7 @@ let server, base;
 test.before(async () => { await new Promise((done) => { server = app.listen(0, '127.0.0.1', done); }); base = `http://127.0.0.1:${server.address().port}/api`; });
 test.after(() => server.close());
 test.beforeEach(() => {
-  events = []; notices = []; imports = [];
+  events = []; notices = []; imports = []; appointments = []; made = []; removed = []; bumped = []; failInsert = false; sets = copy(SETS);
   log = [{ mode: 'SINGLE', setIds: [ONE], from: '2026-01-01', to: null }];
   rows = {
     classes: [{ _id: 'c1', scheduleSetId: ONE, dayOfWeek: 1, startTime: '08:00', endTime: '09:00', subject: 'CS 101', room: 'R1' }],
@@ -148,4 +151,89 @@ test('undoing an import records the list the other way', async () => {
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.deepEqual(events[0].details.scheduleChanges, [MOVED]);
   assert.equal(events[0].details.effectiveFrom, today);
+});
+
+// ---- Doc 8 (Dec 15, 2026): a PDF can become a new schedule ("Add schedule" > Import from PDF) ----
+const nextClassDay = (() => { let d = addDays(today, 1); while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 3) d = addDays(d, 1); return d; })(); // a coming Wednesday, the day of the imported class
+const booked = (status) => ({ _id: `ap-${status}`, date: nextClassDay, time: '08:00', duration: 60, status, studentName: 'Ana Cruz' });
+
+test('checking a PDF for a new schedule creates nothing and is not blocked by appointments', async () => {
+  appointments = [booked('APPROVED'), booked('PENDING')];
+  const r = await post('/schedule-import/validate', { ...sheet, newSchedule: { name: 'Second Semester 2025-2026' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.ok, true, JSON.stringify(r.data.errors));
+  assert.equal(r.data.scheduleName, 'Second Semester 2025-2026');
+  assert.deepEqual(r.data.changes.map((c) => c.kind), ['added', 'added']); // nothing to compare with
+  assert.deepEqual([made, events, imports], [[], [], []]);
+});
+
+test('confirming creates the schedule, on standby, whatever date is on the form', async () => {
+  const r = await post('/schedule-import/confirm', { ...sheet, newSchedule: { name: '  Second   Semester 2025-2026 ' }, effectivityDate: addDays(today, 40) });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.status, r.data.scheduleSetId, r.data.scheduleName], ['ACTIVE', NEW, 'Second Semester 2025-2026']);
+  assert.deepEqual(made.map((s) => [s.name, s.nameKey, s.slot]), [['Second Semester 2025-2026', 'second semester 2025-2026', 3]]);
+  assert.deepEqual(imports.map((i) => [i.status, String(i.scheduleSetId)]), [['ACTIVE', NEW]]);
+  assert.deepEqual(events.map((e) => e.eventType), ['SCHEDULE_TAB_ADDED', 'SCHEDULE_IMPORT_ACTIVATED']);
+  assert.equal(events[0].details.fromPdf, true);
+  assert.equal(events[1].details.effectiveFrom, null); // on standby until Set active
+  assert.deepEqual(notices, []); // the owner did it
+});
+
+test('without a name, or without a date on the form, it is still created', async () => {
+  const r = await post('/schedule-import/confirm', { ...sheet, newSchedule: {} });
+  assert.deepEqual([r.status, r.data.scheduleName], [200, 'Schedule 3'], JSON.stringify(r.data));
+  assert.equal(imports[0].effectivityDate, today);
+});
+
+test('when the Admin does it, the faculty member is told once', async () => {
+  const r = await post('/schedule-import/confirm', { ...sheet, newSchedule: { name: 'From the Admin' } }, ADMIN);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(notices.map((n) => n.message), ['The Admin added the schedule From the Admin from a schedule PDF.']);
+});
+
+test('a taken name and a fifth schedule are refused, at the check and at the confirm, and nothing is created', async () => {
+  const taken = { ...sheet, newSchedule: { name: 'finals' } };
+  assert.deepEqual((await post('/schedule-import/validate', taken)).data.errors.map((e) => e.code), ['NEW_SCHEDULE_NAME']);
+  assert.equal((await post('/schedule-import/confirm', taken)).status, 400);
+  sets.push({ _id: 'x3', name: 'C', slot: 3 }, { _id: 'x4', name: 'D', slot: 4 });
+  const fifth = { ...sheet, newSchedule: { name: 'E' } };
+  assert.deepEqual((await post('/schedule-import/validate', fifth)).data.errors.map((e) => e.code), ['NEW_SCHEDULE_LIMIT']);
+  assert.equal((await post('/schedule-import/confirm', fifth)).status, 400);
+  assert.deepEqual([made, imports, events], [[], [], []]);
+});
+
+test('a schedule that still has problems, or cannot be saved, leaves no new schedule behind', async () => {
+  const bad = await post('/schedule-import/confirm', { ...sheet, consultationHours: [], newSchedule: { name: 'Bad' } });
+  assert.equal(bad.status, 422);
+  assert.deepEqual(made, []);
+  failInsert = true;
+  const failed = await post('/schedule-import/confirm', { ...sheet, newSchedule: { name: 'Unlucky' } });
+  assert.equal(failed.status, 500);
+  assert.deepEqual(removed, [NEW]);
+  assert.ok(!events.some((e) => e.eventType === 'SCHEDULE_TAB_ADDED'));
+});
+
+test('importing into the schedule in use lists the appointments it would clash with', async () => {
+  appointments = [booked('APPROVED'), booked('PENDING'), { ...booked('APPROVED'), _id: 'free', time: '10:00' }];
+  const r = await post('/schedule-import/validate', { ...sheet, scheduleSetId: ONE });
+  assert.equal(r.data.ok, false);
+  assert.deepEqual(r.data.clashes.map((a) => [a._id, a.status, a.studentName]), [['ap-APPROVED', 'APPROVED', 'Ana Cruz'], ['ap-PENDING', 'PENDING', 'Ana Cruz']]);
+  const standby = await post('/schedule-import/validate', { ...sheet, scheduleSetId: TWO });
+  assert.deepEqual([standby.data.ok, standby.data.clashes], [true, []]);
+});
+
+test('an import marks the schedule as changed, so an editor opened before it cannot save over it', async () => {
+  const { data } = await post('/schedule-import/validate', { ...sheet, scheduleSetId: TWO });
+  await post('/schedule-import/confirm', { ...sheet, scheduleSetId: TWO, effectivityDate: today, scheduleFingerprint: data.scheduleFingerprint });
+  assert.deepEqual(bumped, [[TWO, { $inc: { version: 1 } }]]);
+});
+
+test('an import that made a new schedule cannot be undone into an empty schedule', async () => {
+  await post('/schedule-import/confirm', { ...sheet, newSchedule: { name: 'From the PDF' } });
+  assert.equal(imports[0].newSchedule, true);
+  ScheduleImport.findById = async () => ({ ...imports[0], facultyId: FACULTY });
+  const r = await post('/schedule-import/64b0000000000000000000f1/rollback', {});
+  assert.equal(r.status, 409);
+  assert.match(r.data.error, /made a new schedule/);
+  assert.deepEqual(events.map(e => e.eventType), ['SCHEDULE_TAB_ADDED', 'SCHEDULE_IMPORT_ACTIVATED']);
 });

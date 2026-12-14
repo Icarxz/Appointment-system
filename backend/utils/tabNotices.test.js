@@ -7,6 +7,7 @@ test('added: plain and as a copy', () => {
     type: 'SCHEDULE_CHANGED', title: 'A schedule was added for you', message: 'The Admin added the schedule Schedule 3.', page: 'schedule',
   });
   assert.strictEqual(tabAddedNotice('Set B', 'Set A').message, 'The Admin added the schedule Set B, a copy of Set A.');
+  assert.strictEqual(tabAddedNotice('Set B', null, true).message, 'The Admin added the schedule Set B from a schedule PDF.');
 });
 
 test('renamed says both names', () => {

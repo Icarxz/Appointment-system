@@ -8,6 +8,8 @@
 //   POST /api/schedule-import/validate  body { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, scheduleSetId? } -> error / warning report
 // Doc 4 (option A): scheduleSetId is the tab chosen in "Which schedule?". The import fills only that tab and never changes
 // the active one; without it (bulk import), the tab in use on the effectivity date. utils/importTab.js.
+// Doc 8: newSchedule { name? } instead of scheduleSetId makes a NEW schedule from the PDF (Add schedule > Import from PDF). It is
+// created by /confirm only, right away and on standby, so it has no effectivity date to wait for and no appointment can be affected.
 // Faculty and Dean may only use their own account (same importer, same rules); Admin may pick any FACULTY account; Student is refused (403).
 
 const express = require('express');
@@ -16,18 +18,24 @@ const { requireAuth } = require('../middleware/auth');
 const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const ScheduleImport = require('../models/ScheduleImport');
+const Schedule = require('../models/Schedule');
+const ConsultationHours = require('../models/ConsultationHours');
 const { notify, fmtDate } = require('../utils/notify');
 const { fingerprint, replaceSchedule } = require('../utils/scheduleSwap');
 const { checkEffectivityDate, revalidate, applyImport, checkRestore } = require('../utils/scheduleImportService');
 const { activeImportsFilter } = require('../utils/scheduleStore');
-const { importTarget, appointmentsForTab, effectiveDateFor } = require('../utils/importTab');
+const { importTarget, newTabFor, markChanged, appointmentsForTab, effectiveDateFor } = require('../utils/importTab');
+const { ensureScheduleSets, loadTabContexts } = require('../utils/scheduleSetStore');
+const { storeFor } = require('../utils/scheduleStore');
+const { nameKey } = require('../utils/scheduleSets');
+const { tabAddedNotice } = require('../utils/tabNotices');
 const { changesBetween } = require('../utils/scheduleChanges');
 const ScheduleSet = require('../models/ScheduleSet');
 const { importSemesterFor, editableSemesterFor, touchSemester } = require('../utils/scheduleResolver');
 const { isValidDateString } = require('../utils/termCalendar');
 const { manilaNow } = require('../utils/manilaTime');
 const rateLimit = require('express-rate-limit');
-const { fromOcrDraft, validateDraft, importAccess, toScheduleRecord } = require('../utils/scheduleDraft');
+const { fromOcrDraft, validateDraft, importAccess, toScheduleRecord, appointmentsUnder } = require('../utils/scheduleDraft');
 const { checkPdf, MAX_PDF_BYTES } = require('../utils/pdfUpload');
 const { runOcr, OcrError } = require('../utils/ocrRunner');
 const { appendHistoryEvent } = require('../utils/historyEvents');
@@ -35,6 +43,7 @@ const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // hi
 
 const router = express.Router();
 const ALLOWED = ['FACULTY', 'DEAN', 'ADMIN'];
+const asksNew = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 // The account being imported for must be a faculty account, or the Dean's own (importAccess already limits a Dean to himself).
 const targetRole = (user) => (user && user.role === 'DEAN' ? 'DEAN' : 'FACULTY');
 
@@ -74,7 +83,7 @@ router.post('/parse', requireAuth(ALLOWED), (req, res) => {
 
 router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
   try {
-    const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, scheduleSetId } = req.body || {};
+    const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, scheduleSetId, newSchedule } = req.body || {};
     if (!mongoose.isValidObjectId(facultyId)) return res.status(400).json({ error: 'Choose a faculty account.' });
     const access = importAccess(req.user, facultyId);
     if (!access) return res.status(403).json({ error: 'You can only import a schedule for your own account.' });
@@ -86,6 +95,16 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
     const rows = fromOcrDraft({ classes, consultationHours, metadata, workload }, { keepWeekendConsultations: true });
     if (rows.error) return res.status(400).json({ error: rows.error });
 
+    if (asksNew(newSchedule)) {
+      const plan = await newTabFor(facultyId, newSchedule.name);
+      const report = validateDraft(rows, { identityConfirmed: identityConfirmed === true, targetName: target.name });
+      if (plan.error) { report.errors.push({ ...plan.error, ref: null }); report.ok = false; report.summary.errorCount += 1; }
+      return res.json({ ...report, classes: rows.classes, consultationHours: rows.consultationHours, metadata: rows.metadata, workload: rows.workload,
+        scheduleSetId: null, scheduleName: plan.name || null, clashes: [],
+        changes: changesBetween({ classes: [], hours: [] }, { classes: rows.classes.map(toScheduleRecord), hours: rows.consultationHours }),
+        scheduleFingerprint: '' });
+    }
+
     const today = manilaNow().dateStr;
     // Doc 4: the tab the import fills (the chosen one, else the tab in use on the sheet's effectivity date, else today).
     const md = rows.metadata || {};
@@ -94,7 +113,7 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
     const tab = await importTarget(facultyId, { scheduleSetId, date: effDate, semesterKey: previewKey });
     if (tab.error) return res.status(400).json({ error: tab.error });
     // Only appointments on dates that use that tab can be affected (none for a tab on standby).
-    const all = await Appointment.find({ facultyId, status: { $in: ['APPROVED', 'PENDING'] }, date: { $gte: today } }).select('date time duration status').lean();
+    const all = await Appointment.find({ facultyId, status: { $in: ['APPROVED', 'PENDING'] }, date: { $gte: today } }).select('date time duration status studentName').sort({ date: 1, time: 1 }).lean();
     const mine = await appointmentsForTab(facultyId, tab.setId, all);
     const report = validateDraft(rows, {
       identityConfirmed: identityConfirmed === true,
@@ -106,6 +125,7 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
     const current = await tab.store.load(facultyId);
     res.json({ ...report, classes: rows.classes, consultationHours: rows.consultationHours, metadata: rows.metadata, workload: rows.workload,
       scheduleSetId: tab.setId || null, scheduleName: tab.name,
+      clashes: appointmentsUnder(rows.classes, mine).map(a => ({ _id: a._id, date: a.date, time: a.time, duration: a.duration || 60, status: a.status, studentName: a.studentName })),
       changes: changesBetween(current, { classes: rows.classes.map(toScheduleRecord), hours: rows.consultationHours }), // "What changed" in the review
       scheduleFingerprint: fingerprint(current.classes, current.hours) }); // the confirm step sends this back to prove the schedule did not change meanwhile
   } catch (error) {
@@ -136,13 +156,80 @@ const upcoming = async (facultyId, setId = '') => {
 };
 const toRows = (list) => list.map(({ dayOfWeek, startTime, endTime, subject, room }) => ({ dayOfWeek, startTime, endTime, ...(subject !== undefined ? { subject, room } : {}) }));
 
+// What an import keeps of the sheet and of who confirmed it.
+const importRecord = (req, rows, { effectivityDate, semesterKey, scheduleSetId, warnings }) => {
+  const { facultyId, identityConfirmed, scheduleFingerprint, fileHash } = req.body;
+  const md = rows.metadata || {};
+  return {
+    facultyId, uploadedBy: req.user.userId, uploaderRole: req.user.role,
+    fileHash: typeof fileHash === 'string' && /^[0-9a-f]{64}$/.test(fileHash) ? fileHash : '',
+    parserVersion: String(md.parserVersion || ''), term: String(md.term || ''), academicYear: String(md.academicYear || ''),
+    effectivityDate, semesterKey, scheduleSetId, identityConfirmedByReviewer: identityConfirmed === true,
+    classes: toRows(rows.classes.map(c => toScheduleRecord(c))),
+    consultationHours: toRows(rows.consultationHours), warnings: warnings.map(w => ({ code: w.code, message: w.message })),
+    baseFingerprint: typeof scheduleFingerprint === 'string' ? scheduleFingerprint : '',
+  };
+};
+
+// Doc 8: the PDF becomes a new schedule. Everything is checked before the schedule is created, and it is removed again when
+// its classes cannot be saved, so a problem never leaves an empty schedule behind.
+async function confirmNew(req, res, target, today) {
+  const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, effectivityDate, newSchedule } = req.body;
+  const { sets } = await ensureScheduleSets(facultyId);
+  const plan = await newTabFor(facultyId, newSchedule.name);
+  if (plan.error) return res.status(400).json({ error: plan.error.message, code: plan.error.code });
+  const check = revalidate({ classes, consultationHours, metadata, workload }, { identityConfirmed: identityConfirmed === true, targetName: target.name, approved: [], pending: [] });
+  if (!check.ok) return res.status(422).json({ error: 'The schedule still has problems, so it was not applied.', errors: check.errors, warnings: check.warnings });
+
+  const rows = check.rows;
+  const sheetDate = checkEffectivityDate(effectivityDate, today).ok ? effectivityDate : today; // kept as a detail of the form only
+  const semesterKey = await importSemesterFor(facultyId, today);
+  let created;
+  try {
+    created = await ScheduleSet.create({ facultyId, name: plan.name, nameKey: nameKey(plan.name), slot: plan.slot });
+  } catch (e) {
+    if (e && e.code === 11000) return res.status(409).json({ error: 'That name or place was just taken. Check the schedule again.' });
+    throw e;
+  }
+  const setId = String(created._id);
+  let done;
+  try {
+    const { defaultSetId } = (await loadTabContexts([facultyId])).get(String(facultyId));
+    const applied = await applyImport({ facultyId, classes: rows.classes, consultationHours: rows.consultationHours },
+      { store: storeFor({ setId, defaultSetId: defaultSetId || String(sets[0]._id), semesterKey }), enforceBase: false });
+    if (!applied.ok) throw Object.assign(new Error(applied.message), { told: true });
+    done = await ScheduleImport.create({ ...importRecord(req, rows, { effectivityDate: sheetDate, semesterKey, scheduleSetId: setId, warnings: check.warnings }),
+      newSchedule: true, status: 'ACTIVE', previousSnapshot: { classes: [], hours: [] }, activatedAt: new Date() });
+  } catch (e) {
+    await Promise.all([Schedule, ConsultationHours].map(M => M.deleteMany({ scheduleSetId: created._id }).catch(() => {})));
+    await ScheduleSet.deleteOne({ _id: created._id }).catch(() => {});
+    console.error('New schedule from a PDF failed:', e.message);
+    return res.status(500).json({ error: 'The new schedule could not be saved, so it was not added. Please try again.' });
+  }
+
+  const actor = { actorId: req.user.userId, actorRole: req.user.role };
+  try {
+    await appendScheduleEvent({ userId: facultyId, eventType: 'SCHEDULE_TAB_ADDED', ...actor, details: { scheduleSetId: setId, scheduleName: plan.name, copiedFrom: null, fromPdf: true } });
+    await appendScheduleEvent({
+      userId: facultyId, eventType: 'SCHEDULE_IMPORT_ACTIVATED', ...actor,
+      details: { importId: done._id, effectivityDate: sheetDate, effectiveFrom: null, scheduleChanges: changesBetween({ classes: [], hours: [] }, { classes: done.classes, hours: done.consultationHours }),
+        scheduleSetId: setId, scheduleName: plan.name, term: done.term, academicYear: done.academicYear, classBlocks: done.classes.length, consultationBlocks: done.consultationHours.length,
+        confirmedBy: req.user.userId, confirmedByRole: req.user.role },
+    });
+    if (String(req.user.userId) !== String(facultyId)) await notify([facultyId], tabAddedNotice(plan.name, null, true));
+  } catch (e) { console.error('New schedule from a PDF: a follow-up step failed:', e.message); } // the schedule itself is saved
+  return res.json({ status: 'ACTIVE', importId: done._id, effectivityDate: sheetDate, scheduleSetId: setId, scheduleName: plan.name, isNew: true,
+    counts: { classes: rows.classes.length, hours: rows.consultationHours.length }, warnings: check.warnings });
+}
+
 router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
   let scheduleChanged = false;
   try {
-    const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, effectivityDate, scheduleFingerprint, fileHash, scheduleSetId } = req.body || {};
+    const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, effectivityDate, scheduleFingerprint, fileHash, scheduleSetId, newSchedule } = req.body || {};
     const target = await loadTarget(req, res, facultyId);
     if (!target) return;
     const today = manilaNow().dateStr;
+    if (asksNew(newSchedule)) return await withLock(facultyId, res, () => confirmNew(req, res, target, today));
     const when = checkEffectivityDate(effectivityDate, today);
     if (!when.ok) return res.status(400).json({ error: when.error });
 
@@ -161,15 +248,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
       if (!check.ok) return res.status(422).json({ error: 'The schedule still has problems, so it was not applied.', errors: check.errors, warnings: check.warnings });
 
       const rows = check.rows;
-      const record = {
-        facultyId, uploadedBy: req.user.userId, uploaderRole: req.user.role,
-        fileHash: typeof fileHash === 'string' && /^[0-9a-f]{64}$/.test(fileHash) ? fileHash : '',
-        parserVersion: String((rows.metadata && rows.metadata.parserVersion) || ''), term: String((rows.metadata && rows.metadata.term) || ''), academicYear: String((rows.metadata && rows.metadata.academicYear) || ''),
-        effectivityDate, semesterKey, scheduleSetId: store.setId || null, identityConfirmedByReviewer: identityConfirmed === true,
-        classes: toRows(rows.classes.map(c => toScheduleRecord(c))),
-        consultationHours: toRows(rows.consultationHours), warnings: check.warnings.map(w => ({ code: w.code, message: w.message })),
-        baseFingerprint: typeof scheduleFingerprint === 'string' ? scheduleFingerprint : '',
-      };
+      const record = importRecord(req, rows, { effectivityDate, semesterKey, scheduleSetId: store.setId || null, warnings: check.warnings });
 
       if (!when.startsNow) { // future date: stage it; the daily job applies it on that date (and checks it again then)
         const scheduleChanges = changesBetween(await store.load(facultyId), { classes: record.classes, hours: record.consultationHours });
@@ -193,6 +272,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
         return res.status(applied.code === 'STALE' ? 409 : 500).json({ error: applied.message, code: applied.code });
       }
       scheduleChanged = true;
+      await markChanged(store.setId);
       await touchSemester(facultyId, semesterKey);
       await ScheduleImport.updateMany(activeImportsFilter(facultyId, store), { $set: { status: 'SUPERSEDED' } });
       const done = await ScheduleImport.create({ ...record, status: 'ACTIVE', previousSnapshot: { classes: toRows(applied.snapshot.classes), hours: toRows(applied.snapshot.hours) }, activatedAt: new Date() });
@@ -217,10 +297,10 @@ router.get('/history/:facultyId', requireAuth(ALLOWED), async (req, res) => {
   try {
     if (!(await loadTarget(req, res, req.params.facultyId))) return;
     const list = await ScheduleImport.find({ facultyId: req.params.facultyId }).sort({ createdAt: -1 }).limit(50)
-      .select('status effectivityDate term academicYear uploaderRole confirmedAt activatedAt failureReason fileHash classes consultationHours scheduleSetId').lean();
+      .select('status effectivityDate term academicYear uploaderRole confirmedAt activatedAt failureReason fileHash classes consultationHours scheduleSetId newSchedule').lean();
     const setIds = [...new Set(list.map(i => i.scheduleSetId).filter(Boolean).map(String))];
     const names = new Map((await ScheduleSet.find({ _id: { $in: setIds } }).select('name deleted').lean()).map(s => [String(s._id), s.deleted ? `${s.name} (deleted)` : s.name]));
-    res.json(list.map(i => ({ id: i._id, status: i.status, effectivityDate: i.effectivityDate, term: i.term, academicYear: i.academicYear, uploaderRole: i.uploaderRole,
+    res.json(list.map(i => ({ id: i._id, status: i.status, newSchedule: i.newSchedule === true, effectivityDate: i.effectivityDate, term: i.term, academicYear: i.academicYear, uploaderRole: i.uploaderRole,
       scheduleName: i.scheduleSetId ? names.get(String(i.scheduleSetId)) || null : null,
       confirmedAt: i.confirmedAt, activatedAt: i.activatedAt, failureReason: i.failureReason, fileHash: i.fileHash, classBlocks: i.classes.length, consultationBlocks: i.consultationHours.length })));
   } catch (error) { res.status(500).json({ error: 'Server error loading the import history.' }); }
@@ -254,6 +334,7 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
     const facultyId = imp.facultyId;
     return await withLock(facultyId, res, async () => {
       if (imp.status !== 'ACTIVE') return res.status(409).json({ error: 'Only the schedule that is currently applied from an import can be undone.' });
+      if (imp.newSchedule) return res.status(409).json({ error: 'This import made a new schedule, so there is no earlier one to put back. Delete that schedule in Edit Schedule instead.' });
       const rollbackKey = imp.semesterKey || (await editableSemesterFor(facultyId)).semesterKey;
       // Doc 4: the tab the import filled (imports from before tabs: the tab in use today).
       if (imp.scheduleSetId && !(await ScheduleSet.exists({ _id: imp.scheduleSetId, deleted: false }))) {
@@ -274,6 +355,7 @@ router.post('/:id/rollback', requireAuth(ALLOWED), async (req, res) => {
         console.error('Schedule import rollback failed:', e);
         return res.status(500).json({ error: 'Something went wrong on our side. Please try again. If it keeps happening, tell your administrator.' });
       }
+      await markChanged(store.setId);
       await touchSemester(facultyId, rollbackKey);
       await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ROLLED_BACK' } });
       await appendScheduleEvent({

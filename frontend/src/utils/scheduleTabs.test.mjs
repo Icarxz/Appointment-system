@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { tabEntries, tabBadge, scheduleLegend, affectedLine } from './scheduleTabs.ts';
+import { tabEntries, tabBadge, scheduleLegend, affectedLine, freeSlotName, importTargetBody, suggestedName } from './scheduleTabs.ts';
 import { diffToOps } from './scheduleEditorState.ts';
 
 const info = {
@@ -58,4 +58,37 @@ test('drafts: a standby schedule restores its draft only if nobody saved it sinc
 test('Alternate weekly dialog starts on the current Set A week', () => {
   assert.equal(firstWeekOf(info), 'this');
   assert.equal(firstWeekOf({ ...info, alternate: { enabled: true, setAId: 's1', setBId: 's2', anchorWeekStart: '2026-12-14' }, today: { ...info.today, weekSet: 'B' } }), 'next');
+});
+
+// --- Import from PDF (Doc 8) ---
+const pdf = { term: 'Second Semester', academicYear: '2025-2026' };
+
+test('the name of a new schedule comes from the term and academic year of the PDF', () => {
+  assert.equal(suggestedName(pdf, ['Schedule 1'], 'Schedule 2'), 'Second Semester 2025-2026');
+});
+
+test('a name that is taken gets a number; a PDF without a term uses the free place', () => {
+  assert.equal(suggestedName(pdf, ['second semester 2025-2026'], 'Schedule 2'), 'Second Semester 2025-2026 (2)');
+  assert.equal(suggestedName({ term: '', academicYear: '2025-2026' }, [], 'Schedule 2'), 'Schedule 2');
+  assert.equal(suggestedName({ term: 'Second Semester', academicYear: '' }, [], 'Schedule 2'), 'Second Semester');
+});
+
+test('a suggested name is never longer than 30 characters', () => {
+  const long = { term: 'Second Semester (Midyear)', academicYear: '2025-2026' };
+  assert.equal(suggestedName(long, [], 'Schedule 3'), 'Second Semester (Midyear)');
+  assert.equal(suggestedName({ term: 'x'.repeat(31), academicYear: '2025-2026' }, [], 'Schedule 3'), 'Schedule 3');
+});
+
+test('the free place is the lowest one, and there is none at 4 schedules', () => {
+  assert.equal(freeSlotName([{ slot: 1, name: 'Schedule 1' }, { slot: 3, name: 'Finals' }], 4), 'Schedule 2');
+  assert.equal(freeSlotName([{ slot: 1, name: 'Schedule 2' }], 4), 'Schedule 2 (2)');
+  assert.equal(freeSlotName([1, 2, 3, 4].map(slot => ({ slot, name: `Schedule ${slot}` })), 4), '');
+});
+
+test('no schedule exists until the import is applied: the check sends a name, never the id of a schedule', () => {
+  assert.deepEqual(importTargetBody({ kind: 'single', newScheduleName: ' Second Semester ', scheduleSetId: '' }), { newSchedule: { name: 'Second Semester' } });
+  assert.deepEqual(importTargetBody({ kind: 'single', newScheduleName: '', scheduleSetId: 's1' }), { newSchedule: { name: '' } });
+  assert.deepEqual(importTargetBody({ kind: 'single', newScheduleName: null, scheduleSetId: 's2' }), { scheduleSetId: 's2' });
+  assert.deepEqual(importTargetBody({ kind: 'single', newScheduleName: null, scheduleSetId: '' }), {});
+  assert.deepEqual(importTargetBody({ kind: 'bulk', newScheduleName: 'x', scheduleSetId: 's2' }), {});
 });

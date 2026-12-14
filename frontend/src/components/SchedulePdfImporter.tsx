@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Alert, AlertIcon, Badge, Box, Button, Checkbox, HStack, Input, Modal, ModalBody, ModalCloseButton, ModalContent,
-  ModalHeader, ModalOverlay, Select, Spinner, Table, TableContainer, Tbody, Td, Text, Th, Thead, Tr, VStack, useColorModeValue, useToast,
+  ModalHeader, ModalOverlay, Spinner, Table, TableContainer, Tbody, Td, Text, Th, Thead, Tr, VStack, useColorModeValue, useToast,
 } from '@chakra-ui/react';
 import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
@@ -12,7 +12,8 @@ import { useImportSession } from '../context/ImportSessionContextCore';
 import { fileNameShowsName } from '../utils/facultyMatch';
 import ScheduleChangeList from './ScheduleChangeList';
 import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleChanges';
-import type { TabsInfo } from '../utils/scheduleTabs';
+import { affectedLine, MAX_TAB_NAME } from '../utils/scheduleTabs';
+import type { AffectedAppointment, TabsInfo } from '../utils/scheduleTabs';
 import {
   blockingIssueMessage, detailsNote, IMPORT_BLOCKING_ACTION, IMPORT_CHECK_LINE, pagesNote, pendingRequestsNote, skippedText,
 } from '../utils/scheduleImportMessages';
@@ -21,12 +22,15 @@ const API = import.meta.env.VITE_API_URL;
 
 // Faculty Schedule PDF Importer (phases 4-6): upload the scanned PDF, REVIEW and CHECK the draft, then CONFIRM it. Only the final confirm
 // (after an "Are you sure?") changes anything: it replaces the class schedule and official consultation hours, or stages them for a future
-// effectivity date. The server checks everything again; the previous schedule is kept in the import history and can be undone. Used from three places: Admin > Class Schedules, Admin > Provision Account
-// and Faculty > Master Schedule. Admins can also load a draft JSON written by ocr/schedule_ocr.py (fallback while OCR hosting is undecided).
-// Doc 4 (option A): "Which schedule?" picks the schedule tab the import fills. Only that tab is replaced, on the
-// effectivity date; which schedule is active never changes (Set active / Alternate weekly are in Edit Schedule).
+// effectivity date. The server checks everything again; the previous schedule is kept in the import history and can be undone.
+// Admins can also load a draft JSON written by ocr/schedule_ocr.py (a fallback when the PDF reader is down).
+// It is opened from Edit Schedule (ScheduleEditor.tsx), in two ways (Doc 8, owner decision, Dec 15, 2026):
+//   - Add schedule > Import from PDF: the PDF becomes a NEW schedule, on standby. The schedule is created only when the
+//     import is applied, so a discarded import leaves nothing behind and uses none of the 4 places.
+//   - Import PDF into this schedule: replaces the classes and consultation hours of that schedule, on the effectivity date.
+// Which schedule is active never changes here. Several PDFs at once: BulkSchedulePdfImporter.tsx, which opens this as its review.
 
-interface HistoryItem { id: string; status: string; effectivityDate: string; term: string; academicYear: string; confirmedAt: string; failureReason: string; classBlocks: number; consultationBlocks: number; scheduleName?: string | null }
+interface HistoryItem { id: string; status: string; effectivityDate: string; term: string; academicYear: string; confirmedAt: string; failureReason: string; classBlocks: number; consultationBlocks: number; scheduleName?: string | null; newSchedule?: boolean }
 interface TabChoice { _id: string; name: string }
 interface TabList { sets: TabChoice[]; inUse: string[]; today: { setId: string }; alternate: TabsInfo['alternate'] }
 
@@ -48,35 +52,32 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   const unreadPages = pagesNote(parsed?.warnings || []);
   const pendingRequests = pendingRequestsNote(report?.warnings || [], classes);
   const single = state.kind === 'single';
-  const chosen = tabs?.sets.find(s => s._id === state.scheduleSetId) || null;
+  const isNew = single && state.newScheduleName !== null;
+  const newName = state.newScheduleName || '';
+  // The schedule it fills: the one it was opened from. (The bulk import fills the schedule in use on each effectivity date.)
+  const chosen: TabChoice | null = single && !isNew && state.scheduleSetId
+    ? tabs?.sets.find(s => s._id === state.scheduleSetId) || { _id: state.scheduleSetId, name: state.scheduleSetName } : null;
   const chosenInUse = Boolean(chosen && tabs?.inUse.includes(chosen._id));
   const inUseNames = tabs ? tabs.sets.filter(s => tabs.inUse.includes(s._id)).map(s => s.name).join(' and ') : '';
-
-  // The person's schedule tabs for "Which schedule?" (single import only; the bulk import fills the schedule in use on
-  // each effectivity date). The first choice is the schedule in use today.
 
   // "Effective from" (comment 4): the effectivity date, or today when that date has passed (the import is applied right away).
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
   const dateChosen = /^\d{4}-\d{2}-\d{2}$/.test(effDate);
   const startsOn = effDate > today ? effDate : today;
   const scheduleTabs = single && chosen ? tabs : null; // the bulk import fills the schedule in use on the date
-  const effective = dateChosen
+  const effective = isNew ? effectiveText({ date: null, today, name: report?.scheduleName || newName || 'the new schedule' }) : dateChosen
     ? effectiveText({ date: effectiveDate(scheduleTabs, chosen?._id || '', startsOn), today, from: startsOn, name: chosen?.name || '' })
     : '';
-  const { setScheduleSetId } = actions;
   const hasDraft = Boolean(parsed);
   useEffect(() => {
-    if (!isOpen || !single || !hasDraft || !facultyId) return;
+    if (!isOpen || !single || isNew || !hasDraft || !facultyId) return; // which schedules are in use, for the text below
     let cancelled = false;
     authFetch(`${API}/api/faculty/schedule-sets?facultyId=${encodeURIComponent(facultyId)}`)
       .then(r => r.json().then(d => ({ ok: r.ok, d })))
       .then(({ ok, d }) => { if (!cancelled && ok && Array.isArray(d.sets)) setTabs(d); })
-      .catch(() => { /* the import still works without a choice: the server uses the schedule in use */ });
+      .catch(() => { /* the import works without it; only the text about standby is missing */ });
     return () => { cancelled = true; };
-  }, [isOpen, single, hasDraft, facultyId]);
-  useEffect(() => {
-    if (tabs && !tabs.sets.some(s => s._id === state.scheduleSetId)) setScheduleSetId(tabs.today.setId || tabs.sets[0]?._id || '');
-  }, [tabs, state.scheduleSetId, setScheduleSetId]);
+  }, [isOpen, single, isNew, hasDraft, facultyId]);
 
   const reset = actions.resetDraft;
   const close = actions.minimize;
@@ -97,6 +98,14 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   const check = actions.check;
   const confirm = actions.confirm;
   const askConfirm = () => {
+    if (isNew) {
+      setConfirmCfg({
+        title: 'Add this schedule?',
+        body: <><b>{report?.scheduleName || newName}</b> is added for <b>{facultyName}</b>, with the {classes.length} class(es) and {hours.length} consultation block(s) shown here. It is on standby: students do not see it until you set it active.</>,
+        confirmLabel: 'Add schedule', run: confirm,
+      });
+      return;
+    }
     const future = dateChosen && effDate > today;
     const summary = <Text mt={3}><b>What changed:</b> {changeSummary(report?.changes || [])}<br /><b>Effective from:</b> {effective}</Text>;
     setConfirmCfg({
@@ -135,21 +144,27 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
     title: state.kind === 'bulk' ? 'Cancel this schedule review?' : 'Discard this schedule import?',
     body: state.kind === 'bulk'
       ? <>The edits and check results for this PDF will be discarded. The rest of the bulk import will remain.</>
-      : <>The PDF, your edits and the check results will be cleared.</>,
+      : <>The PDF, your edits and the check results will be cleared.{isNew ? ' No schedule is added.' : ''}</>,
     confirmLabel: state.kind === 'bulk' ? 'Cancel review' : 'Discard import',
     run: state.kind === 'bulk' ? actions.closeReview : actions.clear,
   });
+  const clashes = (status: string): AffectedAppointment[] => (report?.clashes || []).filter(a => a.status === status);
+  const approvedClashes = clashes('APPROVED');
+  const pendingClashes = clashes('PENDING');
+  const title = isNew ? 'New schedule from a PDF' : chosen?.name ? `Import PDF into ${chosen.name}` : 'Import schedule PDF';
   return (
-    <Modal isOpen={isOpen} onClose={close} size="6xl" scrollBehavior="inside">
+    <Modal isOpen={isOpen} onClose={close} size={{ base: 'full', md: '6xl' }} scrollBehavior="inside">
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader>{mode === 'faculty' ? 'Import your schedule PDF' : `Import schedule PDF: ${facultyName}`}</ModalHeader>
+        <ModalHeader pr={12}>{mode === 'faculty' ? title : `${title}: ${facultyName}`}</ModalHeader>
         <ModalCloseButton />
         <ModalBody pb={6}>
           {outcome ? (
             <VStack align="stretch" spacing={3}>
               <Alert status="success" borderRadius="md"><AlertIcon />
-                <Text fontSize="sm">{outcome.status === 'ACTIVE'
+                <Text fontSize="sm">{outcome.isNew
+                  ? <><b>Schedule added.</b> {outcome.scheduleName} has {outcome.counts?.classes ?? classes.length} class(es) and {outcome.counts?.hours ?? hours.length} consultation block(s). It is on standby: students do not see it until you set it active in Edit Schedule.</>
+                  : outcome.status === 'ACTIVE'
                   ? <><b>Schedule applied.</b> {facultyName}'s class schedule and official consultation hours{outcome.scheduleName ? ` in ${outcome.scheduleName}` : ''} were replaced{outcome.counts ? ` (${outcome.counts.classes} class(es), ${outcome.counts.hours} consultation block(s))` : ''}. The previous schedule is in the import history.</>
                   : <><b>Import scheduled.</b> It will be applied{outcome.scheduleName ? ` to ${outcome.scheduleName}` : ''} on {outcome.effectivityDate} after one more check. The current schedule stays until then.</>}</Text>
               </Alert>
@@ -185,7 +200,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                       <Tr key={h.id}>
                         <Td><Badge colorScheme={h.status === 'ACTIVE' ? 'green' : h.status === 'SCHEDULED' ? 'blue' : h.status === 'FAILED' ? 'red' : 'gray'}>{h.status.replace('_', ' ')}</Badge>{h.failureReason && <Text fontSize="xs" color={muted} whiteSpace="normal">{h.failureReason}</Text>}</Td>
                         <Td>{h.effectivityDate}</Td><Td>{h.scheduleName || '—'}</Td><Td>{[h.term, h.academicYear].filter(Boolean).join(' ')}</Td><Td>{h.classBlocks} classes, {h.consultationBlocks} consult</Td>
-                        <Td>{h.status === 'ACTIVE' && <Button size="xs" variant="outline" onClick={() => askAct(h, 'rollback')}>Undo</Button>}{h.status === 'SCHEDULED' && <Button size="xs" variant="outline" onClick={() => askAct(h, 'cancel')}>Cancel</Button>}</Td>
+                        <Td>{h.status === 'ACTIVE' && !h.newSchedule && <Button size="xs" variant="outline" onClick={() => askAct(h, 'rollback')}>Undo</Button>}{h.status === 'SCHEDULED' && <Button size="xs" variant="outline" onClick={() => askAct(h, 'cancel')}>Cancel</Button>}</Td>
                       </Tr>))}</Tbody></Table></TableContainer>
                 ))}
               </Box>
@@ -241,25 +256,28 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                 )}
               </Box>
 
-              {single && tabs && (
+              {isNew && (
                 <HStack borderWidth="1px" borderRadius="md" p={3} spacing={3} align="end" wrap="wrap">
-                  <Box>
-                    <Text fontSize="sm" fontWeight={600} mb={1}>Which schedule?</Text>
-                    <Select size="sm" maxW="240px" value={state.scheduleSetId} onChange={e => setScheduleSetId(e.target.value)} aria-label="Which schedule?">
-                      {tabs.sets.map(s => <option key={s._id} value={s._id}>{s.name}{tabs.inUse.includes(s._id) ? ' (in use)' : ''}</option>)}
-                    </Select>
+                  <Box flex="1 1 260px" maxW={{ sm: '320px' }}>
+                    <Text as="label" htmlFor="new-schedule-name" display="block" fontSize="sm" fontWeight={600} mb={1}>Schedule name</Text>
+                    <Input id="new-schedule-name" size="sm" value={newName} maxLength={MAX_TAB_NAME} onChange={e => actions.setNewScheduleName(e.target.value)} />
                   </Box>
                   <Text fontSize="xs" color={muted} flex="1" minW="220px">
-                    The import fills only this schedule; your other schedules are not changed, and which schedule is active does not change.
-                    {chosen && (chosenInUse ? ' Students see this schedule, so it is checked against upcoming appointments.' : ` ${chosen.name} is on standby: students keep seeing ${inUseNames || 'the active schedule'}. Set it active in Edit Schedule when it should be used.`)}
+                    The schedule is added only when you confirm. It starts on standby: students do not see it until you set it active in Edit Schedule.
                   </Text>
                 </HStack>
+              )}
+              {chosen && tabs && (
+                <Text fontSize="sm" color={muted}>
+                  This import replaces the classes and consultation hours in <b>{chosen.name}</b> only.
+                  {chosenInUse ? ' Students see this schedule, so it is checked against upcoming appointments.' : ` It is on standby: students keep seeing ${inUseNames || 'the active schedule'}.`}
+                </Text>
               )}
 
               {report && (
                 <VStack align="stretch" spacing={2}>
                   {report.ok
-                    ? <Alert status="success" borderRadius="md"><AlertIcon /><Text fontSize="sm"><b>Ready to confirm.</b> Nothing has been changed yet: set the effectivity date and press Confirm.</Text></Alert>
+                    ? <Alert status="success" borderRadius="md"><AlertIcon /><Text fontSize="sm"><b>Ready to confirm.</b> {isNew ? 'Nothing has been added yet.' : 'Nothing has been changed yet: set the effectivity date and press Confirm.'}</Text></Alert>
                     : <Alert status="error" borderRadius="md"><AlertIcon /><VStack align="start" spacing={0}><Text fontSize="sm" fontWeight="700">{IMPORT_BLOCKING_ACTION}</Text><Text fontSize="sm">{report.errors.length} issue(s) need to be fixed before confirming.</Text></VStack></Alert>}
                   {report.errors.filter(issue => !issue.ref).map((issue, index) => (
                     <Alert key={index} status="error" variant="left-accent" py={2}>
@@ -270,22 +288,42 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                       </VStack>
                     </Alert>
                   ))}
-                  {pendingRequests && <Alert status="info" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{pendingRequests}</Text></Alert>}
+                  {approvedClashes.length > 0 && (
+                    <Alert status="error" variant="left-accent" py={2} alignItems="start">
+                      <AlertIcon />
+                      <Box fontSize="sm">
+                        <Text fontWeight="700">Approved consultations are in the time of these classes. Cancel them first, or change the class.</Text>
+                        <Box as="ul" pl={5}>{approvedClashes.map(a => <li key={a._id}>{affectedLine(a)}</li>)}</Box>
+                      </Box>
+                    </Alert>
+                  )}
+                  {pendingClashes.length > 0 ? (
+                    <Alert status="info" borderRadius="md" py={2} alignItems="start">
+                      <AlertIcon />
+                      <Box fontSize="sm">
+                        <Text>Pending student requests are in the time of these classes. The import does not change them.</Text>
+                        <Box as="ul" pl={5}>{pendingClashes.map(a => <li key={a._id}>{affectedLine(a)}</li>)}</Box>
+                      </Box>
+                    </Alert>
+                  ) : pendingRequests && <Alert status="info" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{pendingRequests}</Text></Alert>}
                 </VStack>
               )}
 
               {report?.changes ? (
                 <Box borderWidth="1px" borderRadius="md" p={3} role="group" aria-label="What changed">
-                  <Text fontWeight={700} mb={2}>What changed{chosen && single ? ` in ${chosen.name}` : ''}</Text>
+                  <Text fontWeight={700} mb={2}>{isNew ? `What is in ${report.scheduleName || newName || 'the new schedule'}` : `What changed${chosen ? ` in ${chosen.name}` : ''}`}</Text>
                   <ScheduleChangeList changes={report.changes} effective={effective || 'the effectivity date you choose before you confirm'}
                     emptyText="Nothing changed: this PDF has the same classes and consultation hours as the current schedule." />
-                  {dateChosen && effDate < today && <Text fontSize="xs" color={muted}>The effectivity date, {effDate}, has passed, so the schedule takes effect when you confirm it.</Text>}
+                  {!isNew && dateChosen && effDate < today && <Text fontSize="xs" color={muted}>The effectivity date, {effDate}, has passed, so the schedule takes effect when you confirm it.</Text>}
                 </Box>
               ) : (
-                <Text fontSize="sm" color={muted}>Select Check schedule to see what this import changes.</Text>
+                <Text fontSize="sm" color={muted}>Select Check schedule to see what this import {isNew ? 'adds' : 'changes'}.</Text>
               )}
 
-              {report?.ok && (
+              {report?.ok && isNew && (
+                <HStack justify="flex-end"><Button colorScheme="green" onClick={askConfirm} isLoading={confirming}>Add schedule</Button></HStack>
+              )}
+              {report?.ok && !isNew && (
                 <HStack borderWidth="1px" borderRadius="md" p={3} spacing={3} align="end" wrap="wrap">
                   <Box>
                     <Text fontSize="sm" fontWeight={600} mb={1}>Effectivity date</Text>

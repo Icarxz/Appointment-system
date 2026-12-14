@@ -52,8 +52,9 @@ and warnings. Real fixture: `ocr/fixtures/percy.extracted.json` (the scanned PDF
 - `backend/utils/pdfUpload.js` (validation, hash), `backend/utils/ocrRunner.js` (runs Python without a shell, temp folder deleted
   afterwards, timeout, typed errors `OCR_UNAVAILABLE | OCR_TIMEOUT | OCR_FAILED | OCR_BAD_OUTPUT`).
 - Frontend: `SchedulePdfImporter.tsx` (renamed from `ScheduleImportReview.tsx`): upload step, then the Phase 4 review screen.
-  Entry points: Admin > Class Schedules ("Import Schedule PDF"), Admin > Provision Account (only after a FACULTY account is created),
-  Faculty > Master Schedule (button under the calendar, own account only).
+  Entry points (Doc 8, Dec 15, 2026): Edit Schedule, for faculty members and Deans (own account only) and for the Admin (Class Schedules, and
+  Create Account after a FACULTY account is created): "Add schedule > Import from PDF" makes a new schedule, created only when the import is
+  applied; "Import PDF into this schedule" replaces the open one. Several PDFs at once: Admin > Class Schedules > Import Several PDFs.
 - Admin-only fallback "load a draft JSON instead" stays, because OCR hosting is undecided (below).
 
 ## Phase 6 (confirm and activate): first change to real data

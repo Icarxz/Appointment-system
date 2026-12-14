@@ -638,11 +638,6 @@ export default function AdminDashboard() {
             <HStack mb={3} justify="flex-end">
               <ChakraButton size="sm" colorScheme="blue" onClick={() => importActions.begin('bulk', 'admin', '', '', { facultyList, callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload several schedule PDFs at once. The file name picks the faculty member. Nothing is saved until you confirm.">Import Several PDFs</ChakraButton>
             </HStack>
-            {selectedFacultyId && (
-              <HStack mb={3} justify="flex-end">
-                <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'admin', selectedFacultyId, facultyList.find(f => f._id === selectedFacultyId)?.name || '', { callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload a scanned Faculty Individual Load PDF, check it, then confirm. It replaces the classes and consultation hours in that schedule.">Import Schedule PDF</ChakraButton>
-              </HStack>
-            )}
             {selectedFacultyId
               ? <ScheduleEditor asAdmin key={`${selectedFacultyId}-${gridKey}`} facultyId={selectedFacultyId}
                   facultyName={facultyList.find(f => f._id === selectedFacultyId)?.name || ''}
@@ -774,9 +769,6 @@ export default function AdminDashboard() {
                   <>
                     <Heading size="sm" color="green.500" mb={1}>Account created for {newFacultyName}</Heading>
                     <Text fontSize="sm" color={mutedText} mb={4}>Add their classes below (optional). You can change them later under Class Schedules.</Text>
-                    <HStack mb={3} justify="flex-end">
-                      <ChakraButton size="sm" variant="outline" onClick={() => importActions.begin('single', 'admin', newAccount.id, newFacultyName, { callbacks: { onApplied: () => setGridKey(k => k + 1) } })} title="Upload a scanned Faculty Individual Load PDF, check it, then confirm. It replaces the classes and consultation hours in that schedule.">Import Schedule PDF</ChakraButton>
-                    </HStack>
                     <ScheduleEditor asAdmin key={`${newAccount.id}-${gridKey}`} facultyId={newAccount.id} facultyName={newFacultyName} role="FACULTY" onDirtyChange={setEditorDirty} />
                   </>
                 ) : (

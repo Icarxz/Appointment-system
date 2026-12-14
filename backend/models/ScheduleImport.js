@@ -15,6 +15,7 @@ const ScheduleImportSchema = new mongoose.Schema({
   academicYear: { type: String, default: '' },
   effectivityDate: { type: String, required: true }, // YYYY-MM-DD, Manila calendar date
   scheduleSetId: { type: mongoose.Schema.Types.ObjectId, ref: 'ScheduleSet', default: null }, // Doc 4: the tab this import fills (null: before tabs existed)
+  newSchedule: { type: Boolean, default: false }, // Doc 8: this import made the schedule itself, so there is nothing to undo to
   semesterKey: { type: String, default: null }, // Doc 1-3: the semester this import fills (in use until Doc 4's callers move to tabs)
   identityConfirmedByReviewer: { type: Boolean, default: false },
   classes: [Row],

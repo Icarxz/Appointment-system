@@ -7,7 +7,7 @@ const { manilaNow } = require('../utils/manilaTime');
 const { revalidate, applyImport } = require('../utils/scheduleImportService');
 const { toScheduleRecord } = require('../utils/scheduleDraft');
 const { activeImportsFilter } = require('../utils/scheduleStore');
-const { importTarget, appointmentsForTab, effectiveDateFor } = require('../utils/importTab');
+const { importTarget, markChanged, appointmentsForTab, effectiveDateFor } = require('../utils/importTab');
 const { changesBetween } = require('../utils/scheduleChanges');
 const ScheduleSet = require('../models/ScheduleSet');
 const { importSemesterFor, touchSemester } = require('../utils/scheduleResolver');
@@ -51,6 +51,7 @@ async function activateDueImports() {
       if (!check.ok) { await fail(check.errors.map(e => e.message).join(' ')); continue; }
       const r = await applyImport({ facultyId: imp.facultyId, classes: check.rows.classes, consultationHours: check.rows.consultationHours }, { store, enforceBase: false });
       if (!r.ok) { await fail(r.message); continue; }
+      await markChanged(store.setId);
       await touchSemester(imp.facultyId, semesterKey);
       await ScheduleImport.updateMany(activeImportsFilter(imp.facultyId, store), { $set: { status: 'SUPERSEDED' } });
       await ScheduleImport.updateOne({ _id: imp._id }, { $set: { status: 'ACTIVE', semesterKey, scheduleSetId: store.setId || null, failureReason: '', activatedAt: new Date(), previousSnapshot: { classes: r.snapshot.classes, hours: r.snapshot.hours } } });

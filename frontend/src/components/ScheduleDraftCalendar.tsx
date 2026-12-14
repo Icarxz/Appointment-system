@@ -149,12 +149,13 @@ export default function ScheduleDraftCalendar() {
   const currentConsultBg = useColorModeValue('#dcfce7', '#1f2937');
   const errorBg = useColorModeValue('#fee2e2', '#4c1d1d');
   const warningBg = useColorModeValue('#fef3c7', '#4a3a12');
-  const { classes, hours, facultyId, report, parsed, effDate, minimized, scheduleSetId, kind } = state;
+  const { classes, hours, facultyId, report, parsed, effDate, minimized, scheduleSetId, kind, newScheduleName } = state;
   // Doc 4: compare with the schedule tab the import fills (single import), else with the week in use today.
   const tabId = kind === 'single' ? scheduleSetId : '';
+  const isNew = kind === 'single' && newScheduleName !== null; // Doc 8: a new schedule has nothing to compare with
 
   useEffect(() => {
-    if (minimized || !parsed || !facultyId) return undefined;
+    if (minimized || !parsed || !facultyId || isNew) return undefined;
     let cancelled = false;
     const getRows = async (path: string): Promise<unknown> => {
       const response = await authFetch(`${API}/api/faculty/${path}`);
@@ -184,7 +185,7 @@ export default function ScheduleDraftCalendar() {
     });
 
     return () => { cancelled = true; };
-  }, [facultyId, minimized, parsed, tabId]);
+  }, [facultyId, minimized, parsed, tabId, isNew]);
 
   const imported = useMemo<CalendarItem[]>(() => [
     ...classes.map(row => ({ ...row, type: 'class' as const })),
@@ -472,9 +473,9 @@ export default function ScheduleDraftCalendar() {
             <Badge colorScheme={consultationMinutes === 240 ? 'green' : 'orange'}>{(consultationMinutes / 60).toFixed(1)} of 4 consultation hours</Badge>
             {classHours && <Badge colorScheme={classHours.matches ? 'green' : 'orange'} title="The hours of the classes here, and the total printed on the PDF">{classHours.text}</Badge>}
           </HStack>
-          <Text fontSize="xs" color={muted}>Effectivity date: {effectivityDate || 'not set'}</Text>
+          {!isNew && <Text fontSize="xs" color={muted}>Effectivity date: {effectivityDate || 'not set'}</Text>}
         </VStack>
-        <HStack role="group" aria-label="Schedule layers" spacing={1}>
+        {!isNew && <HStack role="group" aria-label="Schedule layers" spacing={1}>
           {(['current', 'imported', 'both'] as const).map(option => (
             <Button
               key={option}
@@ -487,10 +488,10 @@ export default function ScheduleDraftCalendar() {
               {option === 'current' ? 'Current' : option === 'imported' ? 'Imported' : 'Both'}
             </Button>
           ))}
-        </HStack>
+        </HStack>}
       </HStack>
 
-      {future && (
+      {future && !isNew && (
         <Alert status="info" borderRadius="md" py={2}>
           <AlertIcon />
           <Text fontSize="sm">The current schedule stays in place until {effectivityDate}.</Text>
@@ -606,7 +607,7 @@ export default function ScheduleDraftCalendar() {
         <HStack><Box w="12px" h="12px" bg={classBg} borderRadius="sm" /><Text>Imported class</Text></HStack>
         <HStack><Box w="12px" h="12px" bg={consultBg} borderRadius="sm" /><Text>Imported consultation hours</Text></HStack>
         <HStack><Box w="12px" h="12px" bg={warningBg} borderWidth="1px" borderStyle="dashed" borderColor="orange.500" borderRadius="sm" /><Text>Double-check</Text></HStack>
-        <HStack><Box w="12px" h="12px" bg={currentClassBg} opacity={0.5} borderWidth="1px" borderColor={border} borderRadius="sm" /><Text>Current schedule (faint)</Text></HStack>
+        {!isNew && <HStack><Box w="12px" h="12px" bg={currentClassBg} opacity={0.5} borderWidth="1px" borderColor={border} borderRadius="sm" /><Text>Current schedule (faint)</Text></HStack>}
       </HStack>
       <Text fontSize="xs" color={muted}>Click a class or consultation block to edit it, drag it to move it, or drag its bottom edge to change its length. Click an empty 30-minute slot to add a class or consultation block.</Text>
 
