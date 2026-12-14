@@ -35,6 +35,8 @@ export const TERMS = {
   /** Free places in a group session. */
   spot: 'spot',
   spots: 'spots',
+  /** How requests for the same hour are answered (same Purpose, up to 3 students: owner, Dec 12, 2026). */
+  answerRule: 'approves one, or up to 3 with the same Purpose together',
 } as const;
 
 /** Words that must not appear in user-facing text, each with the word to use instead. Ask the owner before adding one. */
