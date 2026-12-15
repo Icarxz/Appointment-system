@@ -46,6 +46,7 @@ import { dayHeading, groupByDay, manilaDay } from '../utils/logDays';
 import { GENDER_OPTIONS, matchesGender, parseCohort, GenderBadge, PersonCell, FilterField, FilterPanel } from './PeopleUi';
 import HistoryPage from './HistoryPage';
 import { usePersistentPage } from '../utils/usePersistentPage';
+import { weekdayColumn } from '../utils/weekUtils';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TYPES
@@ -223,7 +224,7 @@ export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canIm
   const [showWeekend, setShowWeekend] = useState(false); // display preference: reveal empty Saturday / Sunday columns
   // Phones open on one day at a time; the 7-column week grid needs a wider screen.
   const [viewMode,   setViewMode]   = useState<ViewMode>(() => (typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week"));
-  const [focusDay,   setFocusDay]   = useState(0);       
+  const [focusDay,   setFocusDay]   = useState(() => weekdayColumn(new Date()));   // a phone opens the day view on today       
   
   // ── Data State ───────────────────────────────────────────────────────────────
   const [myStatus, setMyStatus] = useState('');          // the manual status being chosen in the form
@@ -967,13 +968,13 @@ const saveConsultLogChanges = async (apt: any) => {
                 {viewMode === "day" ? (
                   <>
                     <button className="touch-target" onClick={() => setViewMode("week")} style={{ ...btnBase, background: "transparent", color: "#2563eb", fontSize: "11px", padding: 0, marginBottom: "2px", display: "flex", alignItems: "center", gap: "4px" }}>‹ Back to Week</button>
-                    <h1 style={{ fontSize: "16px", fontWeight: 700, margin: 0, letterSpacing: "-0.015em" }}>
+                    <h1 style={{ fontSize: "16px", fontWeight: 700, margin: 0, letterSpacing: "-0.015em", color: C.text }}>
                       {weekDates[focusDay].toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
                     </h1>
                   </>
                 ) : (
                   <>
-                    <h1 style={{ fontSize: "16px", fontWeight: 700, margin: 0, letterSpacing: "-0.015em" }}>Master Schedule</h1>
+                    <h1 style={{ fontSize: "16px", fontWeight: 700, margin: 0, letterSpacing: "-0.015em", color: C.text }}>Master Schedule</h1>
                     <p style={{ fontSize: "11px", color: C.textMid, margin: "2px 0 0" }}>{weekLabel}</p>
                   </>
                 )}
@@ -981,7 +982,7 @@ const saveConsultLogChanges = async (apt: any) => {
               <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                 <button className="touch-target" aria-pressed={showWeekend} title={weekendHasClass ? "A weekend column that has classes is always shown" : "Show empty Saturday and Sunday columns (weekends are for notes only)"} onClick={() => setShowWeekend(v => !v)} style={{ ...btnBase, padding: "6px 12px", borderRadius: "6px", border: `1px solid ${C.border}`, background: showWeekend ? "#2563eb" : C.surface, color: showWeekend ? "#fff" : C.textMid, fontSize: "12px" }}>Show weekend</button>
                 <div className="toolbar-divider" style={{ width: "1px", height: "24px", background: C.border }} />
-                <button className="touch-target" onClick={() => setWeekOffset(0)} style={{ ...btnBase, padding: "6px 12px", borderRadius: "6px", border: `1px solid ${C.border}`, background: C.surface, color: C.textMid, fontSize: "12px" }}>Today</button>
+                <button className="touch-target" onClick={() => { setWeekOffset(0); setFocusDay(weekdayColumn(new Date())); }} style={{ ...btnBase, padding: "6px 12px", borderRadius: "6px", border: `1px solid ${C.border}`, background: C.surface, color: C.textMid, fontSize: "12px" }}>Today</button>
                 <div style={{ display: "flex" }}>
                   {(["‹", "›"] as const).map((arrow, i) => (
                     <button key={arrow} className="touch-target" aria-label={i === 0 ? "Previous week" : "Next week"} onClick={() => setWeekOffset(w => w + (i === 0 ? -1 : 1))} style={{ cursor: "pointer", fontFamily: "inherit", width: "30px", height: "30px", borderStyle: "solid", borderColor: C.border, borderWidth: i === 0 ? "1px 0 1px 1px" : "1px", borderRadius: i === 0 ? "6px 0 0 6px" : "0 6px 6px 0", background: C.surface, color: C.textMid, fontSize: "17px", lineHeight: "1", display: "flex", alignItems: "center", justifyContent: "center" }}>{arrow}</button>

@@ -376,7 +376,7 @@ export default function DeanDashboard() {
         )}
 
         {activePage === 'profile' && <ProfilePage />}
-        {activePage === 'history' && <HistoryPage />}
+        {activePage === 'history' && <HistoryPage embedded />}   {/* the page title above is enough: no second "History" */}
 
       </Box>
       )}
