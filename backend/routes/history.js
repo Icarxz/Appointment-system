@@ -71,7 +71,7 @@ async function loadConsultations(userId, query) {
     // The Purpose choices come from the whole history, so the chosen one stays in the list when the period changes.
     Appointment.distinct('reason', personalAppointmentFilter(userId)),
     Appointment.find(appointmentFilter)
-      .select('studentId facultyId studentName studentSection date time requestedTime duration reason status cancelReason missReason missedAt missedBy casePresented interventionTaken remarks completedAt createdAt updatedAt')
+      .select('studentId facultyId studentName studentSection date time requestedTime duration reason status autoRejected cancelReason missReason missedAt missedBy casePresented interventionTaken remarks completedAt createdAt updatedAt')
       .populate('facultyId', 'name role')
       .populate('studentId', 'name role')
       .sort({ date: -1, time: -1, createdAt: -1 }).lean(),

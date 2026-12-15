@@ -6,7 +6,7 @@ import {
 import { RepeatIcon } from '@chakra-ui/icons';
 import { formatLength, formatTimeRange } from './dateUtils';
 import AppealControls from './AppealControls';
-import { statusColor, statusLabel, isBeforeCutoff, hasStarted, canMarkMissedNow, canCorrectMissNow, reasonLine, CANCEL_CUTOFF_HOURS } from './appointmentStatus';
+import { statusColor, appointmentStatusLabel, statusFilterLabel, isBeforeCutoff, hasStarted, canMarkMissedNow, canCorrectMissNow, reasonLine, CANCEL_CUTOFF_HOURS } from './appointmentStatus';
 import { useNavPalette } from '../utils/uiTokens';
 import SearchableSelect from './SearchableSelect';
 import HistoryToolbar from './HistoryToolbar';
@@ -145,7 +145,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
           {field(purposeLabel, <Text fontSize="sm" color={C.text} noOfLines={2} title={apt.reason}>{apt.reason}{apt.groupId && <Text as="span" ml={2} fontSize="xs" color={C.textMid}>(Group session)</Text>}</Text>, true)}
           {field('Status', (
             <Box>
-              <Badge colorScheme={statusColor(apt.status)} px={2} py={1} borderRadius="md">{statusLabel(apt.status)}</Badge>
+              <Badge colorScheme={statusColor(apt.status)} px={2} py={1} borderRadius="md">{appointmentStatusLabel(apt)}</Badge>
               {cancelClosed && <Text fontSize="xs" color={C.textMid} mt={1}>Cancellation closed (less than {CANCEL_CUTOFF_HOURS} hour before).</Text>}
               {role === 'FACULTY' && canCorrectMissNow(apt) && <Text fontSize="xs" color={C.textMid} mt={1}>If it did take place, complete it in your Consultation Log within 24 hours of the mark to correct it.</Text>}
               {!isAdmin && reasonLine(apt, role) && <Text fontSize="xs" color={C.textMid} mt={1}>{reasonLine(apt, role)}</Text>}
@@ -187,7 +187,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
           ))}
           {filterBox('Status', (
             <SearchableSelect value={filters.status} onChange={value => set({ status: value })} placeholder="All Statuses"
-              options={statuses.map(status => ({ value: status, label: statusLabel(status) }))} />
+              options={statuses.map(status => ({ value: status, label: statusFilterLabel(status) }))} />
           ))}
           {!isAdmin && filterBox('Action', (
             <SearchableSelect value={filters.action} onChange={value => set({ action: value as Filters['action'] })} placeholder="All Actions"

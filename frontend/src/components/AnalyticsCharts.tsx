@@ -60,13 +60,14 @@ export function KpiTile({ label, value, sub, accent = '#2563eb', onClick, hint, 
         _hover: { shadow: 'md', borderColor: accent }, _focusVisible: { outline: '2px solid', outlineColor: accent },
       } : {})}
     >
-      {/* dense: label on the left and the number on the same line, so six tiles fit in a column on a laptop screen */}
-      <Flex align={dense ? 'center' : 'stretch'} justify="space-between" gap={2} direction={dense ? 'row' : 'column'}>
-        <Flex align="center" gap={2} color={t.muted} minH={dense ? undefined : '28px'} minW={0}>
+      {/* dense: label on the left and the number on the same line, so six tiles fit in a column on a laptop screen. A label too long
+          for that ("Completion rate" next to "78.6%") moves the number to the next line instead of running under it. */}
+      <Flex align={dense ? 'center' : 'stretch'} justify="space-between" gap={2} direction={dense ? 'row' : 'column'} flexWrap={dense ? 'wrap' : undefined}>
+        <Flex align="center" gap={2} color={t.muted} minH={dense ? undefined : '28px'} minW={dense ? undefined : 0}>
           {icon && <Box color={accent} display="flex" fontSize="md">{icon}</Box>}
-          <Text fontSize={dense ? '13px' : icon ? 'sm' : 'xs'} fontWeight="600" whiteSpace={dense ? 'normal' : undefined} noOfLines={dense ? undefined : 1}>{label}{onClick ? ' ›' : ''}</Text>
+          <Text fontSize={dense ? '13px' : icon ? 'sm' : 'xs'} fontWeight="600" whiteSpace={dense ? 'normal' : undefined} noOfLines={dense ? undefined : 1}>{label}{onClick ? '\u00a0›' : ''}</Text>
         </Flex>
-        <Text flexShrink={0} fontSize={dense ? 'xl' : '3xl'} fontWeight="800" color={t.text} lineHeight="1.1">{value}</Text>
+        <Text flexShrink={0} ml={dense ? 'auto' : undefined} fontSize={dense ? 'xl' : '3xl'} fontWeight="800" color={t.text} lineHeight="1.1">{value}</Text>
       </Flex>
       {sub && <Text fontSize="11px" color={t.muted} mt={1} whiteSpace="pre-line" lineHeight="1.4" minH="2.8em">{sub}</Text>}
     </Box>

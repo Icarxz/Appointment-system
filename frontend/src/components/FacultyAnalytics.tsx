@@ -93,9 +93,9 @@ export default function FacultyAnalytics({ onShown }: { onShown?: (csvPath: stri
           onClick={() => open('Requests', data.drilldown.requests)} />
         <KpiTile dense label="Pending" icon={<TimeIcon />} value={o.pending} sub="waiting for your answer" accent="#0891b2" hint="Requests you have not answered yet. They are not included in Requests, Completed or any rate." />
         <KpiTile dense label="Completed" icon={<CheckCircleIcon />} value={k.completed.total} sub={trend(k.completed)} accent="#16a34a" onClick={() => open('Completed consultations', data.drilldown.completed)} />
-        <KpiTile dense label="Missed" icon={<WarningIcon />} value={k.missed.total} sub={`${k.missed.student} students · ${k.missed.faculty} faculty · ${pctText(k.missedRate)} missed rate`} accent={OUTCOME_COLORS.missedStudent}
+        <KpiTile dense label="Missed" icon={<WarningIcon />} value={k.missed.total} sub={`${k.missed.student} by student · ${k.missed.faculty} by faculty · ${pctText(k.missedRate)} missed rate`} accent={OUTCOME_COLORS.missedStudent}
           hint="Missed rate = missed ÷ (completed + missed). Reasons given do not reduce this number." onClick={() => open('Missed consultations', data.drilldown.missed, ['Missed by students', 'Missed by me'])} />
-        <KpiTile dense label="Cancelled" icon={<CloseIcon boxSize={3} />} value={k.cancelled.student + k.cancelled.faculty} sub={`${k.cancelled.student} students · ${k.cancelled.faculty} faculty`} accent="#64748b"
+        <KpiTile dense label="Cancelled" icon={<CloseIcon boxSize={3} />} value={k.cancelled.student + k.cancelled.faculty} sub={`${k.cancelled.student} by student · ${k.cancelled.faculty} by faculty`} accent="#64748b"
           onClick={() => open('Cancelled consultations', data.drilldown.cancelled, ['Cancelled by students', 'Cancelled by me'])} />
         <KpiTile dense label="Approved" icon={<CheckIcon />} value={k.approved.total} sub={`${k.approved.last4 === null ? '' : `${k.approved.last4} in last 4 wks · `}${o.declined} rejected`} accent="#0891b2" hint="Requests you approved. Approval rate = approved ÷ (approved + rejected). Requests that expired unanswered are shown separately and do not lower it."
           onClick={() => open('Approved requests', data.drilldown.approved)} />

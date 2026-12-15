@@ -113,10 +113,10 @@ export default function AnalyticsReport({ onShown }: { onShown?: (csvPath: strin
           onClick={() => open('Requests', data.drilldown.requests)} />
         <KpiTile dense label="Pending" icon={<TimeIcon />} value={o.pending} sub="waiting for a faculty answer" accent="#0891b2" hint="Submitted but not answered yet. Pending requests are not included in Requests, Completed or any rate." />
         <KpiTile dense label="Completed" icon={<CheckCircleIcon />} value={k.completed.total} sub={trend(k.completed)} accent="#16a34a" onClick={() => open('Completed consultations', data.drilldown.completed)} />
-        <KpiTile dense label="Missed" icon={<WarningIcon />} value={k.missed.total} sub={`${k.missed.student} students · ${k.missed.faculty} faculty · ${pctText(k.missedRate)} missed rate`} accent="#f08a3c"
+        <KpiTile dense label="Missed" icon={<WarningIcon />} value={k.missed.total} sub={`${k.missed.student} by student · ${k.missed.faculty} by faculty · ${pctText(k.missedRate)} missed rate`} accent="#f08a3c"
           hint={`Missed rate: ${pctText(k.missedRate)} = missed ÷ (completed + missed). Reasons given do not reduce this number.`}
           onClick={() => open('Missed consultations', data.drilldown.missed, 'Missed by students', 'Missed by faculty')} />
-        <KpiTile dense label="Cancelled" icon={<CloseIcon boxSize={3} />} value={o.cancelledStudent + o.cancelledFaculty} sub={`${o.cancelledStudent} students · ${o.cancelledFaculty} faculty`} accent="#64748b"
+        <KpiTile dense label="Cancelled" icon={<CloseIcon boxSize={3} />} value={o.cancelledStudent + o.cancelledFaculty} sub={`${o.cancelledStudent} by student · ${o.cancelledFaculty} by faculty`} accent="#64748b"
           onClick={() => open('Cancelled consultations', data.drilldown.cancelled, 'Cancelled by students', 'Cancelled by faculty')} />
         <KpiTile dense label="Completion rate" icon={<TimeIcon />} value={pctText(k.completionRate)} sub="completed ÷ finished" accent="#8b5cf6" hint="Of the consultations that were supposed to happen, how many were completed." />
       </SimpleGrid>
