@@ -1253,7 +1253,6 @@ const saveConsultLogChanges = async (apt: any) => {
               <Flex justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={3} mb={4}>
                 <Box>
                   <Heading size="md" color={textColor}>Edit Schedule</Heading>
-                  <Text fontSize="sm" color={mutedText}>Add, edit, or remove class schedules and consultation hours. Your weekly view updates after you save.</Text>
                 </Box>
               </Flex>
               <ScheduleEditor facultyId={userId} facultyName={userName || ''} role={isDean ? 'DEAN' : 'FACULTY'} onDirtyChange={setEditorDirty} onImported={fetchData} />
