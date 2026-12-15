@@ -14,7 +14,7 @@ import {
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
 import { formatDate, formatLength, formatTimeRange } from './dateUtils';
-import { statusColor, statusLabel } from './appointmentStatus';
+import { statusColor, appointmentStatusLabel, statusFilterLabel } from './appointmentStatus';
 import { newPeriod, periodRange } from '../utils/periods.ts';
 import { fetchAllPages } from '../utils/fetchAllPages.ts';
 import { historyTabs, statusWindow } from '../utils/historyTabs.ts';
@@ -38,6 +38,7 @@ interface Consultation {
   interventionTaken?: string;
   remarks?: string;
   cancelReason?: string;
+  autoRejected?: boolean;
   missReason?: string;
 }
 
@@ -322,7 +323,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                   {/* Requests are the PENDING status; pick it here to see only open requests. */}
                   <Select size="sm" aria-label="Status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
                     <option value="">All statuses</option>
-                    {statusOptions.map((value) => <option key={value} value={value}>{statusLabel(value)}{value === 'PENDING' ? ' (requests)' : ''}</option>)}
+                    {statusOptions.map((value) => <option key={value} value={value}>{statusFilterLabel(value)}{value === 'PENDING' ? ' (requests)' : ''}</option>)}
                   </Select>
                 </Box>
                 <Box w="260px" maxW="100%">
@@ -356,7 +357,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                     <Td>{formatTimeRange(appointment.time, appointment.duration)} ({formatLength(appointment.duration)})</Td>
                     <Td>{appointmentPerson(appointment) || 'unknown'}</Td>
                     <Td>{appointment.reason}</Td>
-                    <Td>{statusLabel(appointment.status)}</Td>
+                    <Td>{appointmentStatusLabel(appointment)}</Td>
                   </Tr>
                 ))}
               </Tbody>
@@ -371,7 +372,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
           {!!Object.keys(statusCounts).length && (
             <Flex gap={2} flexWrap="wrap" aria-label="Consultation counts by status">
               {Object.entries(statusCounts).sort(([a], [b]) => a.localeCompare(b)).map(([key, count]) => (
-                <Badge key={key} px={2} py={1} borderRadius="full">{statusLabel(key)}: {count}</Badge>
+                <Badge key={key} px={2} py={1} borderRadius="full">{statusFilterLabel(key)}: {count}</Badge>
               ))}
             </Flex>
           )}
@@ -398,7 +399,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                 <Flex justify="space-between" align="start" gap={2} flexWrap="wrap">
                   <Heading size="sm" color={heading}>{displayDate(appointment.date)}</Heading>
                   <HStack spacing={2} flexWrap="wrap">
-                    <Badge colorScheme={statusColor(appointment.status)}>{statusLabel(appointment.status)}</Badge>
+                    <Badge colorScheme={statusColor(appointment.status)}>{appointmentStatusLabel(appointment)}</Badge>
                     {earlierRole && <Badge colorScheme="purple">as {appointment.historyRole === 'STUDENT' ? 'Student' : 'Faculty'}</Badge>}
                   </HStack>
                 </Flex>

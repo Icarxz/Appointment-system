@@ -162,3 +162,12 @@ export const reasonLine = (apt: { status: string; cancelReason?: string; missRea
 
 /** Reason the system gives when an unanswered request's hour went to another student (copy of backend/utils/appointmentTime.js). */
 export const REASON_TIME_TAKEN = "Another student's request for this time was accepted.";
+
+/** The status as a list shows it. A request the system closed because the faculty member did not answer in time is stored as
+ *  REJECTED with autoRejected, but nobody rejected it: it reads "Expired", as in the details panel and the "Request expired" notice.
+ *  One whose time went to another student stays "Rejected" (the details panel explains it). */
+export const appointmentStatusLabel = (apt: { status: string; autoRejected?: boolean; cancelReason?: string }): string =>
+  apt.status === 'REJECTED' && apt.autoRejected && apt.cancelReason !== REASON_TIME_TAKEN ? 'Expired' : statusLabel(apt.status);
+
+/** Status filter names: the REJECTED choice also lists the expired requests, so it says so. */
+export const statusFilterLabel = (status: string): string => (status === 'REJECTED' ? 'Rejected or expired' : statusLabel(status));
