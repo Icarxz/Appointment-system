@@ -9,7 +9,7 @@ import ScheduleDraftCalendar from './ScheduleDraftCalendar';
 import { authFetch } from './authFetch';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import { useImportSession } from '../context/ImportSessionContextCore';
-import { fileNameShowsName } from '../utils/facultyMatch';
+import { fileNameQuestion } from '../utils/facultyMatch';
 import ScheduleChangeList from './ScheduleChangeList';
 import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleChanges';
 import { affectedLine, MAX_TAB_NAME } from '../utils/scheduleTabs';
@@ -85,14 +85,15 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
 
   // Step 1a: upload the scanned PDF; the server reads it with OCR and sends back editable rows
   const uploadPdf = actions.uploadPdf;
-  // A faculty member or Dean importing a file whose name does not show their name is asked first (owner decision, Dec 12, 2026).
-  // It never blocks: an honest scan may be called scan0001.pdf. The printed name is still checked after the PDF is read.
+  // A file whose name does not show the person's name is asked about first: by a faculty member or Dean (owner decision, Dec 12, 2026)
+  // and by the Admin (Doc 9, Dec 15, 2026). It never blocks. The printed name is still checked after the PDF is read.
   const pickPdf = (file: File | undefined) => {
-    if (!file || mode !== 'faculty' || fileNameShowsName(file.name, facultyName)) { uploadPdf(file); return; }
+    const question = file ? fileNameQuestion(file.name, facultyName, mode === 'faculty') : null;
+    if (!file || !question) { uploadPdf(file); return; }
     setConfirmCfg({
-      title: 'Is this your schedule?',
-      body: <>The file name <b>{file.name}</b> does not show your name ({facultyName}). Import it only if it is your own schedule.</>,
-      confirmLabel: 'Yes, it is mine', cancelLabel: 'Choose another file', run: () => uploadPdf(file),
+      title: question.title,
+      body: <>The file name <b>{question.file}</b> {question.rest}</>,
+      confirmLabel: question.confirmLabel, cancelLabel: 'Choose another file', run: () => uploadPdf(file),
     });
   };
   const loadFile = actions.loadFile;
