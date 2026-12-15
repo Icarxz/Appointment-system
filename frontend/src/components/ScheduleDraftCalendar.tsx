@@ -473,7 +473,7 @@ export default function ScheduleDraftCalendar() {
             <Badge colorScheme={consultationMinutes === 240 ? 'green' : 'orange'}>{(consultationMinutes / 60).toFixed(1)} of 4 consultation hours</Badge>
             {classHours && <Badge colorScheme={classHours.matches ? 'green' : 'orange'} title="The hours of the classes here, and the total printed on the PDF">{classHours.text}</Badge>}
           </HStack>
-          {!isNew && <Text fontSize="xs" color={muted}>Effectivity date: {effectivityDate || 'not set'}</Text>}
+          {kind === 'bulk' && <Text fontSize="xs" color={muted}>Effectivity date: {effectivityDate || 'not set'}</Text>}
         </VStack>
         {!isNew && <HStack role="group" aria-label="Schedule layers" spacing={1}>
           {(['current', 'imported', 'both'] as const).map(option => (
@@ -491,7 +491,7 @@ export default function ScheduleDraftCalendar() {
         </HStack>}
       </HStack>
 
-      {future && !isNew && (
+      {future && kind === 'bulk' && (
         <Alert status="info" borderRadius="md" py={2}>
           <AlertIcon />
           <Text fontSize="sm">The current schedule stays in place until {effectivityDate}.</Text>

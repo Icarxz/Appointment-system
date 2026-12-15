@@ -8,7 +8,7 @@ import { matchFacultyByFilename, needsNameConfirmation, type FacultyLite, type F
 import { ImportSessionContext } from './ImportSessionContextCore';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import type { ScheduleChange } from '../utils/scheduleChanges';
-import { importTargetBody, suggestedName } from '../utils/scheduleTabs';
+import { importDateBody, importTargetBody, suggestedName } from '../utils/scheduleTabs';
 import type { AffectedAppointment } from '../utils/scheduleTabs';
 import { pdfFileProblem } from '../utils/scheduleImportMessages';
 
@@ -532,7 +532,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       const res = await authFetch(`${API}/api/schedule-import/confirm`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ facultyId, classes, consultationHours: hours, metadata: parsed?.metadata, workload: parsed?.workload, identityConfirmed: identity,
-            effectivityDate: effDate, scheduleFingerprint: report?.scheduleFingerprint, fileHash, ...target() }),
+            ...importDateBody({ kind, effDate }), scheduleFingerprint: report?.scheduleFingerprint, fileHash, ...target() }),
       });
       const data = await res.json().catch(() => ({}));
       if (generation !== draftGenerationRef.current) return;

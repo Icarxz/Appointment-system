@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { tabEntries, tabBadge, scheduleLegend, affectedLine, freeSlotName, importTargetBody, suggestedName } from './scheduleTabs.ts';
+import { tabEntries, tabBadge, scheduleLegend, affectedLine, freeSlotName, importDateBody, importTargetBody, suggestedName, startsText } from './scheduleTabs.ts';
 import { diffToOps } from './scheduleEditorState.ts';
 
 const info = {
@@ -91,4 +91,14 @@ test('no schedule exists until the import is applied: the check sends a name, ne
   assert.deepEqual(importTargetBody({ kind: 'single', newScheduleName: null, scheduleSetId: 's2' }), { scheduleSetId: 's2' });
   assert.deepEqual(importTargetBody({ kind: 'single', newScheduleName: null, scheduleSetId: '' }), {});
   assert.deepEqual(importTargetBody({ kind: 'bulk', newScheduleName: 'x', scheduleSetId: 's2' }), {});
+});
+
+// --- Doc 8 Part C (owner, Dec 15, 2026: option 1): the date is set at Set active ---
+test('an import from Edit Schedule sends no date; several PDFs at once send the date of each form', () => {
+  assert.deepEqual(importDateBody({ kind: 'single', effDate: '2027-01-11' }), {});
+  assert.deepEqual(importDateBody({ kind: 'bulk', effDate: '2027-01-11' }), { effectivityDate: '2027-01-11' });
+});
+
+test('Set active says the day it starts', () => {
+  assert.equal(startsText('2026-12-15'), 'Effective from: today, Tuesday, December 15, 2026');
 });

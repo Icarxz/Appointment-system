@@ -108,7 +108,7 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
     const today = manilaNow().dateStr;
     // Doc 4: the tab the import fills (the chosen one, else the tab in use on the sheet's effectivity date, else today).
     const md = rows.metadata || {};
-    const effDate = isValidDateString(md.effectivityDate) ? md.effectivityDate : today;
+    const effDate = !scheduleSetId && isValidDateString(md.effectivityDate) ? md.effectivityDate : today; // Doc 8 Part C: a chosen schedule is filled today
     const previewKey = await importSemesterFor(facultyId, effDate);
     const tab = await importTarget(facultyId, { scheduleSetId, date: effDate, semesterKey: previewKey });
     if (tab.error) return res.status(400).json({ error: tab.error });
@@ -174,7 +174,7 @@ const importRecord = (req, rows, { effectivityDate, semesterKey, scheduleSetId, 
 // Doc 8: the PDF becomes a new schedule. Everything is checked before the schedule is created, and it is removed again when
 // its classes cannot be saved, so a problem never leaves an empty schedule behind.
 async function confirmNew(req, res, target, today) {
-  const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, effectivityDate, newSchedule } = req.body;
+  const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, newSchedule } = req.body;
   const { sets } = await ensureScheduleSets(facultyId);
   const plan = await newTabFor(facultyId, newSchedule.name);
   if (plan.error) return res.status(400).json({ error: plan.error.message, code: plan.error.code });
@@ -182,7 +182,7 @@ async function confirmNew(req, res, target, today) {
   if (!check.ok) return res.status(422).json({ error: 'The schedule still has problems, so it was not applied.', errors: check.errors, warnings: check.warnings });
 
   const rows = check.rows;
-  const sheetDate = checkEffectivityDate(effectivityDate, today).ok ? effectivityDate : today; // kept as a detail of the form only
+  const sheetDate = today; // Doc 8 Part C: a new schedule starts on the day it is set active, never on the form's date
   const semesterKey = await importSemesterFor(facultyId, today);
   let created;
   try {
@@ -225,11 +225,15 @@ async function confirmNew(req, res, target, today) {
 router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
   let scheduleChanged = false;
   try {
-    const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, effectivityDate, scheduleFingerprint, fileHash, scheduleSetId, newSchedule } = req.body || {};
+    const { facultyId, classes, consultationHours, metadata, workload, identityConfirmed, scheduleFingerprint, fileHash, scheduleSetId, newSchedule } = req.body || {};
     const target = await loadTarget(req, res, facultyId);
     if (!target) return;
     const today = manilaNow().dateStr;
     if (asksNew(newSchedule)) return await withLock(facultyId, res, () => confirmNew(req, res, target, today));
+    // Doc 8 Part C (owner, Dec 15, 2026: option 1): the date a schedule starts is set at "Set active", so an import from Edit Schedule
+    // sends no date and is applied today. Several PDFs at once still send the date of each form, which is checked as before.
+    const given = req.body.effectivityDate;
+    const effectivityDate = given === undefined || given === null || given === '' ? today : given;
     const when = checkEffectivityDate(effectivityDate, today);
     if (!when.ok) return res.status(400).json({ error: when.error });
 

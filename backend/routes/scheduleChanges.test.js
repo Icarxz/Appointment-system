@@ -176,6 +176,7 @@ test('confirming creates the schedule, on standby, whatever date is on the form'
   assert.deepEqual(events.map((e) => e.eventType), ['SCHEDULE_TAB_ADDED', 'SCHEDULE_IMPORT_ACTIVATED']);
   assert.equal(events[0].details.fromPdf, true);
   assert.equal(events[1].details.effectiveFrom, null); // on standby until Set active
+  assert.equal(imports[0].effectivityDate, today); // Doc 8 Part C: the date is set at Set active, not taken from the form
   assert.deepEqual(notices, []); // the owner did it
 });
 
@@ -236,4 +237,17 @@ test('an import that made a new schedule cannot be undone into an empty schedule
   assert.equal(r.status, 409);
   assert.match(r.data.error, /made a new schedule/);
   assert.deepEqual(events.map(e => e.eventType), ['SCHEDULE_TAB_ADDED', 'SCHEDULE_IMPORT_ACTIVATED']);
+});
+
+// ---- Doc 8 Part C (owner, Dec 15, 2026: option 1): the date is set at "Set active"; an import from Edit Schedule asks for none ----
+test('an import into a schedule without a date is applied today', async () => {
+  const { data } = await post('/schedule-import/validate', { ...sheet, scheduleSetId: TWO });
+  const r = await post('/schedule-import/confirm', { ...sheet, scheduleSetId: TWO, scheduleFingerprint: data.scheduleFingerprint });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.status, r.data.effectivityDate, imports[0].effectivityDate], ['ACTIVE', today, today]);
+});
+
+test('a date that is given is still checked (several PDFs at once keep the date of each form)', async () => {
+  const r = await post('/schedule-import/confirm', { ...sheet, scheduleSetId: TWO, effectivityDate: 'next week' });
+  assert.equal(r.status, 400);
 });

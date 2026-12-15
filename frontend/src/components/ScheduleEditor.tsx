@@ -15,7 +15,7 @@ import {
   changeCount, conflictPairs, diffToOps, errorsByKey, fromServer, newTempId, overlapsWith, totalsProblem, weeklyHoursProblem,
 } from '../utils/scheduleEditorState';
 import type { EditorEntry, SemesterEdit, ServerError, Working } from '../utils/scheduleEditorState';
-import { affectedLine, draftDecision, draftKey, firstWeekOf, freeSlotName, readDraft, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
+import { affectedLine, draftDecision, draftKey, firstWeekOf, freeSlotName, readDraft, startsText, scheduleLegend, tabBadge, tabEntries } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabInfo, TabsInfo } from '../utils/scheduleTabs';
 import { canChange, editorIntro, lockedHoursText } from '../utils/scheduleAdmin';
 import { changesFromEdit, effectiveDate, effectiveText } from '../utils/scheduleChanges';
@@ -846,6 +846,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
                   From today, students see {nameOf(dialog.id)} every week{tabs?.alternate.enabled ? ', and Alternate weekly is turned off' : ''}.
                   The schedule in use now stays on standby (kept, not deleted). Past dates keep the schedule that was in use then.
                 </Text>
+                <Text fontSize="sm" color={text} fontWeight="700" mt={3}>{startsText(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }))}</Text>
                 {dialog.error && <Text mt={3} fontSize="sm" color="red.500" role="alert">{dialog.error}</Text>}
               </ModalBody>
               <ModalFooter>
