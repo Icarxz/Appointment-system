@@ -63,9 +63,10 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   // "Effective from" (comment 4): the effectivity date, or today when that date has passed (the import is applied right away).
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
   const dateChosen = /^\d{4}-\d{2}-\d{2}$/.test(effDate);
-  const startsOn = effDate > today ? effDate : today;
+  const datedByForm = state.kind === 'bulk'; // Doc 8 Part C: only several PDFs at once keep the form's date; Edit Schedule applies it today
+  const startsOn = datedByForm && effDate > today ? effDate : today;
   const scheduleTabs = single && chosen ? tabs : null; // the bulk import fills the schedule in use on the date
-  const effective = isNew ? effectiveText({ date: null, today, name: report?.scheduleName || newName || 'the new schedule' }) : dateChosen
+  const effective = isNew ? effectiveText({ date: null, today, name: report?.scheduleName || newName || 'the new schedule' }) : dateChosen || !datedByForm
     ? effectiveText({ date: effectiveDate(scheduleTabs, chosen?._id || '', startsOn), today, from: startsOn, name: chosen?.name || '' })
     : '';
   const hasDraft = Boolean(parsed);
@@ -106,7 +107,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
       });
       return;
     }
-    const future = dateChosen && effDate > today;
+    const future = datedByForm && dateChosen && effDate > today;
     const summary = <Text mt={3}><b>What changed:</b> {changeSummary(report?.changes || [])}<br /><b>Effective from:</b> {effective}</Text>;
     setConfirmCfg({
       title: future ? 'Start this schedule on a later date?' : 'Replace the current schedule?',
@@ -277,7 +278,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
               {report && (
                 <VStack align="stretch" spacing={2}>
                   {report.ok
-                    ? <Alert status="success" borderRadius="md"><AlertIcon /><Text fontSize="sm"><b>Ready to confirm.</b> {isNew ? 'Nothing has been added yet.' : 'Nothing has been changed yet: set the effectivity date and press Confirm.'}</Text></Alert>
+                    ? <Alert status="success" borderRadius="md"><AlertIcon /><Text fontSize="sm"><b>Ready to confirm.</b> {isNew ? 'Nothing has been added yet.' : datedByForm ? 'Nothing has been changed yet: set the effectivity date and press Confirm.' : 'Nothing has been changed yet.'}</Text></Alert>
                     : <Alert status="error" borderRadius="md"><AlertIcon /><VStack align="start" spacing={0}><Text fontSize="sm" fontWeight="700">{IMPORT_BLOCKING_ACTION}</Text><Text fontSize="sm">{report.errors.length} issue(s) need to be fixed before confirming.</Text></VStack></Alert>}
                   {report.errors.filter(issue => !issue.ref).map((issue, index) => (
                     <Alert key={index} status="error" variant="left-accent" py={2}>
@@ -314,16 +315,16 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                   <Text fontWeight={700} mb={2}>{isNew ? `What is in ${report.scheduleName || newName || 'the new schedule'}` : `What changed${chosen ? ` in ${chosen.name}` : ''}`}</Text>
                   <ScheduleChangeList changes={report.changes} effective={effective || 'the effectivity date you choose before you confirm'}
                     emptyText="Nothing changed: this PDF has the same classes and consultation hours as the current schedule." />
-                  {!isNew && dateChosen && effDate < today && <Text fontSize="xs" color={muted}>The effectivity date, {effDate}, has passed, so the schedule takes effect when you confirm it.</Text>}
+                  {datedByForm && dateChosen && effDate < today && <Text fontSize="xs" color={muted}>The effectivity date, {effDate}, has passed, so the schedule takes effect when you confirm it.</Text>}
                 </Box>
               ) : (
                 <Text fontSize="sm" color={muted}>Select Check schedule to see what this import {isNew ? 'adds' : 'changes'}.</Text>
               )}
 
-              {report?.ok && isNew && (
-                <HStack justify="flex-end"><Button colorScheme="green" onClick={askConfirm} isLoading={confirming}>Add schedule</Button></HStack>
+              {report?.ok && !datedByForm && (
+                <HStack justify="flex-end"><Button colorScheme="green" onClick={askConfirm} isLoading={confirming}>{isNew ? 'Add schedule' : 'Confirm schedule'}</Button></HStack>
               )}
-              {report?.ok && !isNew && (
+              {report?.ok && datedByForm && (
                 <HStack borderWidth="1px" borderRadius="md" p={3} spacing={3} align="end" wrap="wrap">
                   <Box>
                     <Text fontSize="sm" fontWeight={600} mb={1}>Effectivity date</Text>

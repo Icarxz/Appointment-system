@@ -124,3 +124,15 @@ export function importTargetBody(target: { kind: 'single' | 'bulk'; newScheduleN
   if (target.newScheduleName !== null) return { newSchedule: { name: target.newScheduleName.trim() } };
   return target.scheduleSetId ? { scheduleSetId: target.scheduleSetId } : {};
 }
+
+// Doc 8 Part C (owner, Dec 15, 2026: option 1): the day a schedule starts is set at "Set active" (today: it takes effect right away),
+// so an import from Edit Schedule sends no date and is applied when it is confirmed. Several PDFs at once keep each form's date.
+export function importDateBody(draft: { kind: 'single' | 'bulk'; effDate: string }): { effectivityDate?: string } {
+  return draft.kind === 'bulk' ? { effectivityDate: draft.effDate } : {};
+}
+
+/** The line in the Set active window. */
+export function startsText(today: string): string {
+  const day = new Date(`${today}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  return `Effective from: today, ${day}`;
+}
