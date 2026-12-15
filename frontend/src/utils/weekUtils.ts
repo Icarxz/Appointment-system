@@ -8,6 +8,12 @@ export const addDaysIso = (iso: string, n: number): string => {
   return d.toISOString().slice(0, 10);
 };
 
+// Column of a date in a Monday-first week (Monday 0 ... Sunday 6), so the day view can open on today.
+export const weekdayColumn = (d: Date): number => (d.getDay() + 6) % 7;
+
+// "1 consultation", "2 consultations": never "1 consultations".
+export const countText = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 // Monday of the week that contains the date (weeks run Monday to Sunday).
 export const mondayOf = (iso: string): string => {
   const dow = new Date(`${iso}T00:00:00Z`).getUTCDay(); // 0 = Sunday

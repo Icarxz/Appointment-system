@@ -20,6 +20,7 @@ import { fetchAllPages } from '../utils/fetchAllPages.ts';
 import { historyTabs, statusWindow } from '../utils/historyTabs.ts';
 import type { HistoryTab } from '../utils/historyTabs.ts';
 import { ROLE_LABELS, rolePeriodText, roleTimeline } from '../utils/roleTimeline.ts';
+import { countText } from '../utils/weekUtils.ts';
 
 interface Consultation {
   _id: string;
@@ -331,7 +332,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                   <SearchableSelect size="sm" value={purpose} onChange={(value) => { setPurpose(value); setPage(1); }} placeholder="All Purposes"
                     ariaLabel={`Purpose: ${purpose || 'All Purposes'}`} options={(consultations?.purposes || []).map((value) => ({ value, label: value }))} />
                 </Box>
-                <Text fontSize="sm" color={muted} pb={1}>{consultations?.total || 0} consultations</Text>
+                <Text fontSize="sm" color={muted} pb={1}>{countText(consultations?.total || 0, 'consultation')}</Text>
               </HStack>
             ) : (
               <Text fontSize="sm" color={muted}>{tabSummary[activeTab]}</Text>
