@@ -78,6 +78,22 @@ export function fileNameShowsName(fileName: string, name: string): boolean {
   return facultyKeys(name).includes(key) || (noInitials.length > 1 && key === noInitials[noInitials.length - 1]);
 }
 
+// Before one schedule PDF is read: the question to ask when its file name does not show the name of the person it is for, or null.
+// Faculty members and Deans (own: true, owner decision Dec 12, 2026) and the Admin (Doc 9, Dec 15, 2026) are both asked; only the words
+// differ. It never blocks: an honest scan may be called scan0001.pdf, and the name printed in the PDF is checked after it is read.
+export interface FileNameQuestion { title: string; file: string; rest: string; confirmLabel: string }
+export function fileNameQuestion(fileName: string, name: string, own: boolean): FileNameQuestion | null {
+  if (fileNameShowsName(fileName, name)) return null;
+  const who = String(name || '').trim();
+  if (own) {
+    return { title: 'Is this your schedule?', file: fileName, confirmLabel: 'Yes, it is mine',
+      rest: `does not show your name${who ? ` (${who})` : ''}. Import it only if it is your own schedule.` };
+  }
+  const whose = who ? `${who}'s` : "the faculty member's";
+  return { title: `Is this ${whose} schedule?`, file: fileName, confirmLabel: 'Yes, it is theirs',
+    rest: `does not show the name of ${who || 'the faculty member'}. Import it only if it is ${whose} schedule.` };
+}
+
 export function needsNameConfirmation(fileName: string, chosenFacultyId: string, faculty: FacultyLite[]): boolean {
   if (!chosenFacultyId) return false;
   return !matchFacultyByFilename(fileName, faculty).candidates.some(candidate => candidate._id === chosenFacultyId);

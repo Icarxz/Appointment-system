@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fileNameShowsName, matchFacultyByFilename, needsNameConfirmation } from './facultyMatch.ts';
+import { fileNameQuestion, fileNameShowsName, matchFacultyByFilename, needsNameConfirmation } from './facultyMatch.ts';
 
 const faculty = [
   { _id: 'carl', name: 'Carl Spence' },
@@ -49,3 +49,32 @@ test('surnames of two or more words written first are matched', () => {
   assert.equal(matchFacultyByFilename('DE GUZMAN, MARK ANTHONY.pdf', list).candidates[0]?._id, 'mark');
 });
 
+// Doc 9 Part B (Dec 15, 2026): the Admin importing one schedule is asked too, like a faculty member or Dean. Whether to ask does not
+// depend on who imports; only the words do. It never blocks: an honest scan may be called scan0001.pdf.
+test('a file named for the chosen person is not asked about, whoever imports it', () => {
+  for (const own of [true, false]) {
+    for (const file of ['LESTINO-ALLETTE-FEB-2.pdf', 'Allette Lestino.pdf', 'Lestino, Allette.pdf', 'LESTINO.pdf']) {
+      assert.equal(fileNameQuestion(file, 'Allette B. Lestino', own), null, file);
+    }
+  }
+});
+
+test('the Admin is asked about a file named for someone else, or with no name', () => {
+  for (const file of ['Percy.pdf', 'scan0001.pdf', 'ALLETTE.pdf']) {
+    const q = fileNameQuestion(file, 'Allette Lestino', false);
+    assert.equal(q?.title, "Is this Allette Lestino's schedule?", file);
+    assert.equal(q?.confirmLabel, 'Yes, it is theirs');
+    assert.equal(q?.file, file);
+    assert.match(q?.rest || '', /does not show the name of Allette Lestino\. Import it only if it is Allette Lestino's schedule\./);
+  }
+});
+
+test('a faculty member or Dean keeps the same question as before', () => {
+  const q = fileNameQuestion('Percy.pdf', 'Allette Lestino', true);
+  assert.deepEqual(q, { title: 'Is this your schedule?', file: 'Percy.pdf', rest: 'does not show your name (Allette Lestino). Import it only if it is your own schedule.', confirmLabel: 'Yes, it is mine' });
+});
+
+test('without a name to compare with, the question still has plain words', () => {
+  assert.equal(fileNameQuestion('scan0001.pdf', '', false)?.title, "Is this the faculty member's schedule?");
+  assert.equal(fileNameQuestion('scan0001.pdf', '  ', true)?.rest, 'does not show your name. Import it only if it is your own schedule.');
+});

@@ -23,7 +23,7 @@ import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
 import ScheduleChangeList from './ScheduleChangeList';
 import { useImportSession } from '../context/ImportSessionContextCore';
-import { fileNameShowsName } from '../utils/facultyMatch';
+import { fileNameQuestion } from '../utils/facultyMatch';
 import { pdfFileProblem } from '../utils/scheduleImportMessages';
 
 // Master Schedule > Edit Schedule (CCIS SYNC Doc 2, schedule tabs from Doc 4).
@@ -534,12 +534,13 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
       });
       if (started) setDialog(null);
     };
-    // The same question as in the import window (owner decision, Dec 12, 2026); the Admin is never asked.
-    if (asAdmin || fileNameShowsName(file.name, facultyName)) { start(); return; }
+    // The same question as in the import window, for the Admin too (Doc 9, Dec 15, 2026).
+    const question = fileNameQuestion(file.name, facultyName, !asAdmin);
+    if (!question) { start(); return; }
     setConfirmCfg({
-      title: 'Is this your schedule?',
-      body: <>The file name <b>{file.name}</b> does not show your name ({facultyName}). Import it only if it is your own schedule.</>,
-      confirmLabel: 'Yes, it is mine', cancelLabel: 'Choose another file', run: start,
+      title: question.title,
+      body: <>The file name <b>{question.file}</b> {question.rest}</>,
+      confirmLabel: question.confirmLabel, cancelLabel: 'Choose another file', run: start,
     });
   };
   const importInto = (tab: TabInfo) => importActions.begin('single', importMode, facultyId, facultyName, {
