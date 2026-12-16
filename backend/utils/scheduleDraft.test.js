@@ -53,20 +53,21 @@ test('fromOcrDraft: the reader\'s internal flag names are never shown as a reaso
   assert.deepStrictEqual(row.reviewReasons, []);
 });
 
-test('fromOcrDraft: every skipped entry is listed, one by one and never cut off', () => {
-  // the real Silva sheet: five handwritten marks
-  const silva = fromOcrDraft(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'ocr', 'fixtures', 'silva.extracted.json'), 'utf8')));
-  assert.strictEqual(silva.skipped.length, 5);
-  for (const s of silva.skipped) assert.match(s, /^(Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day \d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M: ./);
-  // many marks, one with a semicolon in it, and a weekend consultation
-  const marks = Array.from({ length: 30 }, (_, i) => `Mon 08:00-08:30: mark; no ${i}`);
-  const d = rows({
-    warnings: [{ code: 'ignored-marks', message: `Left out because they are not classes (handwritten numbers or marks): ${marks.join('; ')}` }],
-    consultationHours: [{ dayOfWeek: 6, startTime: '09:00', endTime: '11:00' }],
-  });
-  assert.strictEqual(d.skipped.length, 31);
-  assert.ok(d.skipped.includes('Monday 8:00 AM to 8:30 AM: mark; no 29'));
-  assert.ok(d.skipped.includes('Saturday 9:00 AM to 11:00 AM: consultation hours on a weekend'));
+test('fromOcrDraft: handwritten numbers and marks the reader left out are not listed as skipped (owner, Dec 16, 2026)', () => {
+  // the real sheets: the hand-written hour counts in the spare rows ("6", "5.5", "4.5") are the reader's to ignore, not the person's to check
+  for (const sheet of ['silva', 'fortaleza']) {
+    const draft = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'ocr', 'fixtures', `${sheet}.extracted.json`), 'utf8'));
+    assert.ok(draft.warnings.some(w => w.code === 'ignored-marks'), `${sheet} has handwritten marks`);
+    assert.deepStrictEqual(fromOcrDraft(draft).skipped, [], sheet);
+  }
+  const d = rows({ warnings: [{ code: 'ignored-marks', message: 'Left out because they are not classes (handwritten numbers or marks): Mon 17:30-18:00: 6; Tue 17:30-18:00: 5.5' }] });
+  assert.deepStrictEqual(d.skipped, []);
+  assert.ok(!d.warnings.some(w => w.code === 'ignored-marks'));
+});
+
+test('fromOcrDraft: a weekend consultation that was left out is still listed as skipped', () => {
+  const d = rows({ consultationHours: [{ dayOfWeek: 6, startTime: '09:00', endTime: '11:00' }] });
+  assert.deepStrictEqual(d.skipped, ['Saturday 9:00 AM to 11:00 AM: consultation hours on a weekend']);
   assert.deepStrictEqual(rows().skipped, []);
 });
 
