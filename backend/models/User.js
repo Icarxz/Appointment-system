@@ -81,10 +81,15 @@ facultyId: {
   credentialsConfirmedAt: { type: Date, default: null }, // set after a newly provisioned user confirms their account details
   googleSub: { type: String, unique: true, sparse: true }, // Google's stable account id
   room: { type: String }, 
-  // The program a faculty member belongs to (optional). A Program Head's program is implied by the position (see utils/programs.js).
+  // The program a faculty member or Dean belongs to. A Program Head's program is implied by the position (see utils/programs.js).
   program: { type: String, enum: PROGRAMS },
-  // Full-time or part-time (optional; faculty only). Set on the faculty's own profile or by the Admin.
+  // Full-time or part-time (faculty only; a Dean is always treated as full-time). Set on the faculty's own profile or by the Admin.
   employmentType: { type: String, enum: EMPLOYMENT_TYPES },
+  // CCIS Sync 10: what a role change overwrites in programPosition, kept so the Admin's form shows it again on a switch back.
+  // lastStudentCohort: the student's "BS INFO 3A" when they became Faculty or Dean. lastStaffPosition: the position when they became a Student.
+  // The IDs, program and employment type need no copy: a role change leaves them on the account.
+  lastStudentCohort: { type: String },
+  lastStaffPosition: { type: String },
   // DEAN only: the Dean can switch on student consultation requests (see utils/consultable.js). Off by default, so nothing changes for a Dean who does not want them.
   acceptsConsultations: { type: Boolean, default: false },
   // Most consultation requests ONE student may make with this person in a Monday-Sunday week (utils/weeklyLimit.js). Empty = no limit (all faculty). The Dean starts at 5.

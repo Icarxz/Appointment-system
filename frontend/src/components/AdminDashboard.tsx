@@ -48,12 +48,6 @@ const SCHOOL_DOMAIN = 'antiquespride.edu.ph';
 // Disabled accounts are RESTRICTED or ARCHIVED (the backend blocks sign-in and hides them from booking lists).
 const isAccountDisabled = (u: any) => u?.accountStatus === 'RESTRICTED' || u?.accountStatus === 'ARCHIVED';
 
-// "mx@antiquespride.edu.ph" -> "mx"; anything not on the school domain -> ''
-const emailLocalOf = (email?: string) => {
-  const e = (email || '').toLowerCase();
-  return e.endsWith('@' + SCHOOL_DOMAIN) ? e.slice(0, -(SCHOOL_DOMAIN.length + 1)) : '';
-};
-
 export const formatTime = (timeStr: string) => {
   if (!timeStr) return '';
   const [hour, minute] = timeStr.split(':');
@@ -491,8 +485,8 @@ export default function AdminDashboard() {
     setNameSaving(false);
   };
 
-  // emailEditValue holds only the part before @antiquespride.edu.ph
-  const openEmailEdit = (u: any) => { setEmailEdit(u); setEmailEditValue(emailLocalOf(u?.email)); setEmailDomainWarn(false); };
+  // emailEditValue holds only the part before @antiquespride.edu.ph. CCIS Sync 10: the owner hid the "Change email" link of the
+  // Edit account modal, its only way in, so this "Edit email" modal does not open at the moment. It and its route stay until the owner decides.
   const newEmail = `${emailEditValue}@${SCHOOL_DOMAIN}`;
   const emailValid = /^[a-z0-9._-]+$/.test(emailEditValue);
   const emailUnchanged = !!emailEdit && newEmail === (emailEdit.email || '').toLowerCase();
@@ -695,7 +689,7 @@ export default function AdminDashboard() {
                         <FormLabel color={textColor}>Role</FormLabel>
                         <Select value={role} onChange={(e) => setRole(e.target.value)} color={textColor} borderColor={borderColor}>
                           <option value="STUDENT">Student</option>
-                          <option value="FACULTY">Faculty Member</option>
+                          <option value="FACULTY">Faculty</option>
                           <option value="DEAN">Dean</option>
                         </Select>
                       </FormControl>
@@ -1233,7 +1227,7 @@ export default function AdminDashboard() {
           </ModalContent>
         </Modal>
 
-        <AdminEditAccountModal user={accountEdit} onClose={() => setAccountEdit(null)} onSaved={fetchAllData} onChangeEmail={u => { setAccountEdit(null); openEmailEdit(u); }} />
+        <AdminEditAccountModal user={accountEdit} onClose={() => setAccountEdit(null)} onSaved={fetchAllData} />
         <Modal isOpen={!!idEdit} onClose={() => setIdEdit(null)} isCentered>
           <ModalOverlay />
           <ModalContent>

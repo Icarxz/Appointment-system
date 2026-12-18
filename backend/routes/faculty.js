@@ -44,6 +44,7 @@ const Broadcast = require('../models/Broadcast');
 const { isProfileComplete, parseList } = require('../utils/signInPolicy');
 const { isApprovedFacultyPosition } = require('../utils/facultyPositions');
 const { isValidCohort, cohortLabel } = require('../utils/studentCohort');
+const { missingAccountField, parseCohortLabel } = require('../utils/accountRequired');
 const { isProgram, programOfPosition, effectiveProgram } = require('../utils/programs');
 const { isEmploymentType } = require('../utils/employment');
 const { bulkCancelDecision, MAX_BULK } = require('../utils/bulkCancel');
@@ -1152,11 +1153,12 @@ async function loadSlots(facultyId, flaggedDate = '', { partTime = false } = {})
   const weekendDates = new Set(slots.filter(s => [0, 6].includes(dayOfWeekOf(s.date))).map(s => s.date));
   return { slots, busy: buildBusy({ appointments, today, weeks: 4, flaggedDate, forDate, weekendDates }) };
 }
-const isPartTime = (u) => Boolean(u && u.employmentType === 'Part-time');
+// A Dean is always treated as full-time (CCIS Sync 10): an employment type kept from an earlier Faculty role never applies to them.
+const isPartTime = (u) => Boolean(u && u.role !== 'DEAN' && u.employmentType === 'Part-time');
 
 router.get('/slots/:facultyId', requireAuth(ALL_ROLES), async (req, res) => {
   try {
-    const faculty = await User.findOne(consultableFilter({ _id: req.params.facultyId })).select('flaggedDate accountStatus employmentType');
+    const faculty = await User.findOne(consultableFilter({ _id: req.params.facultyId })).select('role flaggedDate accountStatus employmentType');
     if (!faculty || (req.user.role !== 'ADMIN' && ['RESTRICTED', 'ARCHIVED'].includes(faculty.accountStatus))) {
       return res.status(404).json({ error: 'Faculty member not found.' });
     }
@@ -1312,7 +1314,7 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     // The request must match a real, open slot (consultation hours or a vacant hour, Mon-Fri 8 AM-5 PM): this covers
     // the 1-hour lead time, operating hours, classes, approved appointments and the faculty's
     // out-of-office date. The duration comes from the slot, not from the student.
-    const faculty = await User.findOne(consultableFilter({ _id: facultyId })).select('name flaggedDate accountStatus weeklyRequestLimit employmentType');
+    const faculty = await User.findOne(consultableFilter({ _id: facultyId })).select('name role flaggedDate accountStatus weeklyRequestLimit employmentType');
     if (!faculty || ['RESTRICTED', 'ARCHIVED'].includes(faculty.accountStatus)) {
       return res.status(404).json({ error: 'Faculty member not found.' });
     }
@@ -1602,9 +1604,10 @@ router.patch('/users/:id/status', requireAuth(['ADMIN']), async (req, res) => {
   }
 });
 
-// ADMIN: edit an account's profile in one save. The same fields a person edits on their own profile (name, gender, School / Faculty ID),
-// plus program, year and section for a STUDENT. Not editable here: role, a faculty member's academic position, and the email (its own route).
-// Send only what changed. Nothing is saved unless every field that was sent is valid.
+// ADMIN: edit an account's profile in one save: name, gender, School / Employee ID, role, the student's program, year and section,
+// and the faculty member's or Dean's position, program and employment type (a Dean has none). Not editable here: the email (its own route).
+// Send only what changed. Nothing is saved unless every field that was sent is valid AND the account as it will be saved has every
+// required detail (all but gender, utils/accountRequired.js), so an account that misses one is completed before anything else is saved.
 router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
@@ -1638,6 +1641,9 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
       } else if (wasStudent && !isApprovedFacultyPosition(newPosition)) {
         return res.status(400).json({ error: 'Choose an academic position for the new role.' });
       }
+      // Keep what the new role overwrites in programPosition, so a switch back shows it again (CCIS Sync 10).
+      if (wasStudent && parseCohortLabel(user.programPosition)) user.lastStudentCohort = user.programPosition;
+      if (!wasStudent && newRole === 'STUDENT' && isApprovedFacultyPosition(user.programPosition)) user.lastStaffPosition = user.programPosition;
       user.role = newRole;
       isStudent = newRole === 'STUDENT';
     }
@@ -1686,11 +1692,16 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
       }
     }
     if (isStudent && employmentType !== undefined) return res.status(400).json({ error: 'Only faculty have an employment type.' });
+    if (user.role === 'DEAN' && employmentType !== undefined) return res.status(400).json({ error: 'A Dean has no employment type.' });
 
     if (isStudent && (program !== undefined || year !== undefined || section !== undefined)) {
       if (!isValidCohort(program, year, section)) return res.status(400).json({ error: 'Choose a valid program, year and section.' });
       user.programPosition = cohortLabel(program, year, section);
     }
+
+    // Everything but gender is required on the account as it will be saved, before the role-change question is asked.
+    const missing = missingAccountField(user);
+    if (missing) return res.status(400).json({ error: missing.error, field: missing.field });
 
     // A role change is confirmed with the number of open appointments on the Admin's screen. Counted here, after every other check, so
     // it is current: if more came in since the Admin read it, they are asked again.

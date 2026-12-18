@@ -34,7 +34,8 @@ test.after(() => { console.info = info; server.close(); });
 
 test.beforeEach(() => {
   saved = 0; events = []; adminRole = 'ADMIN';
-  person = { _id: USER_ID, name: 'Maria Santos', role: 'FACULTY', gender: 'Female', schoolId: '2023-00001', facultyId: '', programPosition: 'Faculty' };
+  // A complete faculty account (CCIS Sync 10: every detail but gender is required on the account as it will be saved).
+  person = { _id: USER_ID, name: 'Maria Santos', role: 'FACULTY', gender: 'Female', schoolId: '2023-S00001', facultyId: '2020S-00001', programPosition: 'Faculty', program: 'BLIS', employmentType: 'Full-time' };
   rows = [];
 });
 const apt = (status, date, asRole = 'FACULTY') => ({ status, date, studentId: asRole === 'STUDENT' ? USER_ID : OTHER_ID, facultyId: asRole === 'STUDENT' ? OTHER_ID : USER_ID });
@@ -90,7 +91,7 @@ test('only a whole number of 0 or more confirms', async () => {
 });
 
 test('for a student the requests they made are counted', async () => {
-  person.role = 'STUDENT';
+  Object.assign(person, { role: 'STUDENT', programPosition: 'BS INFO 3A' });
   rows = [apt('PENDING', day(1), 'STUDENT'), apt('APPROVED', day(1), 'STUDENT'), apt('PENDING', day(1))];
   const { status, body } = await patch({ role: 'FACULTY', programPosition: 'Faculty' });
   assert.deepEqual([status, body.openAppointments], [409, { pending: 1, approved: 1 }]);
@@ -111,4 +112,40 @@ test('other edits, and sending the same role, need no confirmation', async () =>
 test('only the Admin can change a role', async () => {
   for (adminRole of ['DEAN', 'FACULTY', 'STUDENT']) assert.equal((await patch({ role: 'DEAN', confirmedOpenAppointments: 0 })).status, 403);
   assert.equal(saved, 0);
+});
+
+// CCIS Sync 10: everything but gender is required, checked on the account as it will be saved.
+test('an account that misses a required detail cannot be saved until it is filled, and the missing detail is named', async () => {
+  delete person.employmentType;
+  const refused = await patch({ name: 'Maria Santos Cruz' });
+  assert.deepEqual([refused.status, refused.body.field, refused.body.error, saved], [400, 'employmentType', 'Choose an Employment type.', 0]);
+  assert.equal((await patch({ name: 'Maria Santos Cruz', employmentType: 'Part-time' })).status, 200);
+  person.gender = '';
+  assert.equal((await patch({ name: 'Maria S. Cruz' })).status, 200, 'gender is not required');
+});
+
+test('the missing detail is named before the role-change question', async () => {
+  assert.equal((await patch({ role: 'STUDENT', program: 'BS INFO', year: '3', section: 'A' })).status, 409, 'complete: the question comes');
+  person.schoolId = '';
+  const missing = await patch({ role: 'STUDENT', program: 'BS INFO', year: '3', section: 'A' });
+  assert.deepEqual([missing.status, saved], [400, 0]);
+  assert.match(missing.body.error, /School ID/);
+});
+
+test('a Dean has no employment type, and one kept from an earlier Faculty role does not block a save', async () => {
+  Object.assign(person, { role: 'DEAN', programPosition: 'Dean', employmentType: 'Part-time' });
+  assert.equal((await patch({ employmentType: 'Full-time' })).status, 400);
+  assert.equal((await patch({ name: 'Maria Santos Cruz' })).status, 200);
+  assert.equal(person.employmentType, 'Part-time', 'the stored value is kept, not erased');
+  delete person.program;
+  assert.equal((await patch({ name: 'Maria Cruz' })).body.field, 'program', "a Dean's program is required");
+});
+
+test('a role change remembers the cohort or the position it overwrites', async () => {
+  const toStudent = await patch({ role: 'STUDENT', program: 'BS COMSCI', year: '2', section: 'B', confirmedOpenAppointments: 0 });
+  assert.equal(toStudent.status, 200);
+  assert.deepEqual([person.programPosition, person.lastStaffPosition, person.facultyId], ['BS COMSCI 2B', 'Faculty', '2020S-00001']);
+  const back = await patch({ role: 'FACULTY', programPosition: 'Librarian', confirmedOpenAppointments: 0 });
+  assert.equal(back.status, 200);
+  assert.deepEqual([person.programPosition, person.lastStudentCohort, person.schoolId, person.program], ['Librarian', 'BS COMSCI 2B', '2023-S00001', 'BLIS']);
 });
