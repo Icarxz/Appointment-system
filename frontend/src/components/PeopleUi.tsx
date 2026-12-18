@@ -16,11 +16,8 @@ export const GENDER_OPTIONS = [
 export const matchesGender = (gender: string | undefined, filter: string) =>
   !filter || (filter === 'Not provided' ? gender !== 'Male' && gender !== 'Female' : gender === filter);
 
-// "BS INFO 1A" -> { program: 'BS INFO', year: '1', section: 'A' }
-export const parseCohort = (pp?: string) => {
-  const m = (pp || '').trim().match(/^(.*\S)\s+(\d+)([A-Za-z]+)$/);
-  return m ? { program: m[1], year: m[2], section: m[3].toUpperCase() } : { program: '', year: '', section: '' };
-};
+// "BS INFO 1A" -> { program: 'BS INFO', year: '1', section: 'A' } (kept in utils/accountForm.ts, which has tests)
+export { parseCohort } from '../utils/accountForm.ts';
 
 export function GenderBadge({ gender }: { gender?: string }) {
   if (!gender) return <Text as="span" opacity={0.5}>—</Text>;

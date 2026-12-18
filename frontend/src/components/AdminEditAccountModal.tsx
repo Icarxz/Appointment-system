@@ -1,28 +1,37 @@
 import { useEffect, useState } from 'react';
 import {
   Box, Button, FormControl, FormHelperText, FormLabel, HStack, Input, Modal, ModalBody, ModalCloseButton, ModalContent, ModalHeader, ModalOverlay,
-  Select, SimpleGrid, Text, useColorModeValue, useToast,
+  SimpleGrid, Text, useColorModeValue, useToast,
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
 import { IdTray, isIdComplete, idRawOf } from './IdTray';
 import SearchableSelect from './SearchableSelect';
-import { parseCohort } from './PeopleUi';
 import { cohortConfig, FACULTY_POSITIONS } from '../data/cohortConfig';
-import { PROGRAM_OPTIONS, facultyProgram, programOfPosition } from '../utils/programs';
+import { PROGRAM_OPTIONS, programOfPosition } from '../utils/programs';
 import { EMPLOYMENT_OPTIONS } from '../utils/employment';
 import { normalizePersonName } from '../utils/personName';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import { draftsFromUser, carryProgram, missingFields, missingSentence, staffProgramOf, parseCohort } from '../utils/accountForm.ts';
+import type { AccountDrafts, AccountRole, MissingField } from '../utils/accountForm.ts';
 import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
 import { roleChangeText } from '../utils/roleChange.ts';
 import type { OpenAppointments } from '../utils/roleChange.ts';
 
-// Admin > Faculty / Students > Edit. The same form a person sees on their own profile (name, gender, School / Faculty ID), plus program,
-// year and section for a student, or the program and employment type (Full-time / Part-time) for faculty. Email (it has its own safe change) is not editable here; a
-// faculty member's academic position are editable here (a role change signs the person out); a Program Head's program comes from the position.
-// Only the fields that changed are sent, and the server checks every one of them.
+// Admin > Faculty / Students > Edit. Name, gender, role, the School ID or Employee ID, and then for a student the program, year and
+// section, for faculty the position, program and employment type, for a Dean the position and program (a Dean has no employment type).
+// Every field is required except Gender (CCIS Sync 10; the server checks the saved account again). Each role keeps its own draft, so
+// switching the Role back and forth loses nothing, and the details of an earlier role (remembered by the server) are shown again.
+// A Program Head's program comes from the position. The email is shown but not editable. A role change signs the person out.
+// Only the fields that changed are sent.
 
-interface Props { user: any | null; onClose: () => void; onSaved: () => void; onChangeEmail: (u: any) => void }
+interface Props { user: any | null; onClose: () => void; onSaved: () => void }
+
+const ROLE_OPTIONS = [{ value: 'STUDENT', label: 'Student' }, { value: 'FACULTY', label: 'Faculty' }, { value: 'DEAN', label: 'Dean' }];
+const GENDER_CHOICES = [{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }];
+const POSITION_OPTIONS = FACULTY_POSITIONS.map(item => ({ value: item, label: item }));
+const PROGRAMS = Object.keys(cohortConfig).map(p => ({ value: p, label: p }));
+const ROLE_TITLE: Record<string, string> = { STUDENT: 'student', FACULTY: 'faculty', DEAN: 'Dean' };
 
 function Row({ label, value }: { label: string; value?: string }) {
   const muted = useColorModeValue('#64748b', '#8fa6c4');
@@ -34,61 +43,77 @@ function Row({ label, value }: { label: string; value?: string }) {
   );
 }
 
-export default function AdminEditAccountModal({ user, onClose, onSaved, onChangeEmail }: Props) {
-  const toast = useToast();
-  const [role, setRole] = useState('');             // the role being chosen: STUDENT / FACULTY / DEAN ('' = unchanged)
-  const [position, setPosition] = useState('');     // faculty / Dean academic position
-  const wasStudent = user?.role === 'STUDENT';
-  const roleNow = role || user?.role || '';
-  const isStudent = roleNow === 'STUDENT';
-  const idKind = isStudent ? 'STUDENT' : 'FACULTY';
-  const idValue: string = (isStudent ? user?.schoolId : user?.facultyId) || '';
-  const cohort = parseCohort(wasStudent ? user?.programPosition : '');
+// One dropdown, the same everywhere in this form.
+function Pick({ label, value, onChange, options, isDisabled, helper }: {
+  label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; isDisabled?: boolean; helper?: string;
+}) {
+  return (
+    <>
+      <FormLabel fontSize="sm">{label}</FormLabel>
+      <SearchableSelect portal searchable={false} clearable={false} ariaLabel={label} placeholder="Select" isDisabled={isDisabled}
+        value={value} onChange={onChange} options={options} />
+      {helper && <FormHelperText>{helper}</FormHelperText>}
+    </>
+  );
+}
 
+const EMPTY: AccountDrafts = { schoolId: '', employeeId: '', cohort: { program: '', year: '', section: '' }, staff: { position: '', program: '', employment: '' } };
+
+export default function AdminEditAccountModal({ user, onClose, onSaved }: Props) {
+  const toast = useToast();
+  const [role, setRole] = useState<AccountRole>('STUDENT');
   const [name, setName] = useState('');
   const [gender, setGender] = useState('');
-  const [idDraft, setIdDraft] = useState('');
-  const [program, setProgram] = useState('');
-  const [year, setYear] = useState('');
-  const [section, setSection] = useState('');
-  const [fProgram, setFProgram] = useState('');       // faculty: BS INFO / BS COMSCI / BLIS
-  const [employment, setEmployment] = useState('');   // faculty: Full-time / Part-time
+  const [d, setD] = useState<AccountDrafts>(EMPTY);
+  const [tried, setTried] = useState(false);          // Save was pressed: show what is missing
   const [saving, setSaving] = useState(false);
   const [confirmRole, setConfirmRole] = useState<ConfirmConfig | null>(null); // the question before a role change
 
-  // Start from the account's current details each time a different account is opened
+  // Start from the account's saved details each time a different account is opened
   useEffect(() => {
     if (!user) return;
-    const c = parseCohort(user.role === 'STUDENT' ? user.programPosition : '');
-    setRole(''); setPosition(user.role === 'STUDENT' ? '' : (user.programPosition || ''));
-    setName(normalizePersonName(user.name || '')); setGender(user.gender || ''); setIdDraft((user.role === 'STUDENT' ? user.schoolId : user.facultyId) || '');
-    setProgram(c.program); setYear(c.year); setSection(c.section); setSaving(false); setConfirmRole(null);
-    setFProgram(facultyProgram(user)); setEmployment(user.employmentType || '');
+    setRole(user.role); setName(normalizePersonName(user.name || '')); setGender(user.gender || '');
+    setD(draftsFromUser(user)); setTried(false); setSaving(false); setConfirmRole(null);
   }, [user?._id]);
 
   if (!user) return null;
 
+  const wasStudent = user.role === 'STUDENT';
+  const isStudent = role === 'STUDENT';
+  const isDean = role === 'DEAN';
+  const idKind = isStudent ? 'STUDENT' : 'FACULTY';
+  const idDraft = isStudent ? d.schoolId : d.employeeId;
+  const setIdDraft = (v: string) => setD(prev => (isStudent ? { ...prev, schoolId: v } : { ...prev, employeeId: v }));
+  const setCohort = (c: Partial<AccountDrafts['cohort']>) => setD(prev => ({ ...prev, cohort: { ...prev.cohort, ...c } }));
+  const setStaff = (s: Partial<AccountDrafts['staff']>) => setD(prev => ({ ...prev, staff: { ...prev.staff, ...s } }));
+  const savedCohort = parseCohort(wasStudent ? user.programPosition : '');
+  const savedPosition = wasStudent ? '' : (user.programPosition || '');
+
   const nameClean = normalizePersonName(name);
-  const nameChanged = nameClean !== (user.name || '');
-  const nameOk = nameClean.length >= 2 && nameClean.length <= 100;
-  const genderChanged = gender !== '' && gender !== (user.gender || '');
-  const idChanged = idRawOf(idDraft) !== idRawOf(idValue);
-  const idOk = !idChanged && !idValue ? true : isIdComplete(idKind, idDraft);
+  const idComplete = isIdComplete(idKind, idDraft);
   const currentIdYear = new Date().getFullYear();
-  const idYear = Number(idRawOf(idDraft).slice(0, 4));
-  const idYearTooNew = idRawOf(idDraft).length >= 4 && idYear > currentIdYear;
-  const roleChanged = role !== '' && role !== user.role;
-  const cohortChanged = isStudent && (roleChanged || program !== cohort.program || year !== cohort.year || section !== cohort.section);
-  const cohortOk = !cohortChanged || (!!program && !!year && !!section);
-  const positionChanged = !isStudent && position !== '' && position !== (wasStudent ? '' : (user.programPosition || ''));
-  const isHead = !isStudent && !!programOfPosition(position || (wasStudent ? '' : user.programPosition)); // a Program Head's program comes from the position
-  const fProgramChanged = !isStudent && !isHead && fProgram !== '' && fProgram !== facultyProgram(user);
-  const employmentChanged = !isStudent && employment !== '' && employment !== (user.employmentType || '');
+  const idYearTooNew = idRawOf(idDraft).length >= 4 && Number(idRawOf(idDraft).slice(0, 4)) > currentIdYear;
+  const missing = missingFields(role, nameClean, d, idComplete);
+  const isMissing = (f: MissingField['field']) => tried && missing.some(m => m.field === f);
+  const isHead = !isStudent && !!programOfPosition(d.staff.position); // a Program Head's program comes from the position
+
+  // What changed, compared with the saved account
+  const roleChanged = role !== user.role;
+  const nameChanged = nameClean !== (user.name || '');
+  const genderChanged = gender !== '' && gender !== (user.gender || '');
+  const idChanged = idRawOf(idDraft) !== idRawOf((isStudent ? user.schoolId : user.facultyId) || '');
+  const cohortChanged = isStudent && (roleChanged || d.cohort.program !== savedCohort.program || d.cohort.year !== savedCohort.year || d.cohort.section !== savedCohort.section);
+  const positionChanged = !isStudent && (d.staff.position !== savedPosition || (roleChanged && wasStudent));
+  const programChanged = !isStudent && !isHead && !!d.staff.program && (d.staff.program !== (user.program || '') || positionChanged);
+  const employmentChanged = role === 'FACULTY' && !!d.staff.employment && d.staff.employment !== (user.employmentType || '');
+  const anyChange = roleChanged || nameChanged || genderChanged || idChanged || cohortChanged || positionChanged || programChanged || employmentChanged;
   const legacyGender = !!user.gender && user.gender !== 'Male' && user.gender !== 'Female'; // the retired 'Prefer not to say'
-  // Switching role: to Student needs a program / year / section and a School ID; from Student to Faculty or Dean needs a position.
-  const roleOk = !roleChanged || (isStudent ? (!!program && !!year && !!section && (!!user.schoolId || (idChanged && idOk))) : (!wasStudent || !!position));
-  const canSave = (nameChanged || genderChanged || idChanged || cohortChanged || fProgramChanged || employmentChanged || roleChanged || positionChanged)
-    && nameOk && idOk && cohortOk && roleOk;
+
+  const chooseRole = (v: string) => {
+    const next = v as AccountRole;
+    setRole(next);
+    setD(prev => carryProgram(prev, next)); // the Program both roles share; nothing else is reset
+  };
 
   const askRoleChange = (open: OpenAppointments) => {
     const ask = roleChangeText({ name: user.name, fromRole: user.role, toRole: role, open });
@@ -105,16 +130,17 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
   // A role change is sent twice: the server answers the first one with the number of open appointments, and the second one
   // carries the number the Admin confirmed. If more came in meanwhile, the server asks again.
   const save = async (confirmedOpenAppointments?: number) => {
+    if (missing.length) { setTried(true); return; }
     const body: Record<string, string | number> = {};
     if (confirmedOpenAppointments !== undefined) body.confirmedOpenAppointments = confirmedOpenAppointments;
     if (nameChanged) body.name = nameClean;
     if (genderChanged) body.gender = gender;
     if (idChanged) body.idValue = idDraft;
-    if (cohortChanged) { body.program = program; body.year = year; body.section = section; }
-    if (fProgramChanged) body.program = fProgram;
-    if (employmentChanged) body.employmentType = employment;
     if (roleChanged) body.role = role;
-    if (positionChanged || (roleChanged && !isStudent && wasStudent)) body.programPosition = position;
+    if (cohortChanged) { body.program = d.cohort.program; body.year = d.cohort.year; body.section = d.cohort.section; }
+    if (positionChanged) body.programPosition = d.staff.position;
+    if (programChanged) body.program = d.staff.program;
+    if (employmentChanged) body.employmentType = d.staff.employment;
     setSaving(true);
     try {
       const res = await authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/users/${user._id}/profile`, {
@@ -137,11 +163,11 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
     <Modal isOpen onClose={onClose} isCentered size="xl" scrollBehavior="inside">
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader>Edit {wasStudent ? 'student' : user.role === 'DEAN' ? 'Dean' : 'faculty'} account</ModalHeader>
+        <ModalHeader>Edit {ROLE_TITLE[role] || 'user'} account</ModalHeader>
         <ModalCloseButton />
         <ModalBody pb={6}>
           <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4} mb={5}>
-            <FormControl isRequired isInvalid={!nameOk}>
+            <FormControl isRequired isInvalid={isMissing('name')}>
               <FormLabel fontSize="sm">Full name</FormLabel>
               <Input
                 value={name}
@@ -153,95 +179,71 @@ export default function AdminEditAccountModal({ user, onClose, onSaved, onChange
               <FormHelperText>Names are capitalized automatically; middle names stay as entered.</FormHelperText>
             </FormControl>
             <FormControl>
-              <FormLabel fontSize="sm">Gender</FormLabel>
-              <Select placeholder="Select gender" value={gender} onChange={e => setGender(e.target.value)}>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-              </Select>
+              <Pick label="Gender (optional)" value={gender === 'Male' || gender === 'Female' ? gender : ''} onChange={setGender} options={GENDER_CHOICES} />
               {legacyGender && <FormHelperText>Currently saved as "{user.gender}". Choose Male or Female to change it.</FormHelperText>}
             </FormControl>
           </SimpleGrid>
 
-          <FormControl mb={5}>
+          <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4} mb={5}>
+            <FormControl isRequired>
+              <Pick label="Role" value={role} onChange={chooseRole} options={ROLE_OPTIONS}
+                helper={roleChanged ? "Before the role changes, you see this person's open appointments and confirm." : undefined} />
+            </FormControl>
+          </SimpleGrid>
+
+          <FormControl isRequired isInvalid={isMissing('id')} mb={5}>
             <FormLabel fontSize="sm">{isStudent ? 'School ID' : 'Employee ID'}</FormLabel>
             <IdTray kind={idKind} value={idDraft} onChange={setIdDraft} />
-            {!idOk && (
+            {(isMissing('id') || (idChanged && idYearTooNew)) && (
               <Text fontSize="xs" color="red.500" mt={2} textAlign="center">
-                {idYearTooNew
-                  ? `The ID year must be ${currentIdYear} or earlier. Update this ID to save changes.`
-                  : 'Enter a valid ID, or put back the current one, to save.'}
+                {idYearTooNew ? `The ID year must be ${currentIdYear} or earlier.` : `Enter the complete ${isStudent ? 'School ID' : 'Employee ID'}.`}
               </Text>
             )}
           </FormControl>
 
-          {isStudent && (
-            <HStack align="start" spacing={4} mb={5}>
-              <FormControl isRequired>
-                <FormLabel fontSize="sm">Program</FormLabel>
-                <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Program" placeholder="Select" value={program}
-                  onChange={v => { setProgram(v); setYear(''); setSection(''); }}
-                  options={Object.keys(cohortConfig).map(p => ({ value: p, label: p }))} />
+          {isStudent ? (
+            <SimpleGrid columns={{ base: 1, sm: 3 }} spacing={4} mb={5}>
+              <FormControl isRequired isInvalid={isMissing('program')}>
+                <Pick label="Program" value={d.cohort.program} options={PROGRAMS}
+                  onChange={v => setCohort({ program: v, year: '', section: '' })} />
               </FormControl>
-              <FormControl isRequired>
-                <FormLabel fontSize="sm">Year</FormLabel>
-                <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Year" placeholder="-" isDisabled={!program} value={year}
-                  onChange={v => { setYear(v); setSection(''); }}
-                  options={cohortConfig[program] ? Object.keys(cohortConfig[program]).map(y => ({ value: y, label: y })) : []} />
+              <FormControl isRequired isInvalid={isMissing('year')}>
+                <Pick label="Year" value={d.cohort.year} isDisabled={!d.cohort.program}
+                  onChange={v => setCohort({ year: v, section: '' })}
+                  options={cohortConfig[d.cohort.program] ? Object.keys(cohortConfig[d.cohort.program]).map(y => ({ value: y, label: y })) : []} />
               </FormControl>
-              <FormControl isRequired>
-                <FormLabel fontSize="sm">Section</FormLabel>
-                <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Section" placeholder="-" isDisabled={!year} value={section} onChange={setSection}
-                  options={cohortConfig[program]?.[year] ? cohortConfig[program][year].map(s => ({ value: s, label: s })) : []} />
+              <FormControl isRequired isInvalid={isMissing('section')}>
+                <Pick label="Section" value={d.cohort.section} isDisabled={!d.cohort.year} onChange={v => setCohort({ section: v })}
+                  options={cohortConfig[d.cohort.program]?.[d.cohort.year] ? cohortConfig[d.cohort.program][d.cohort.year].map(s => ({ value: s, label: s })) : []} />
               </FormControl>
-            </HStack>
-          )}
-
-          {!isStudent && (
+            </SimpleGrid>
+          ) : (
             <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4} mb={5}>
-              <FormControl>
-                <FormLabel fontSize="sm">Program</FormLabel>
-                <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Program" placeholder="Not set" isDisabled={isHead}
-                  value={fProgram} onChange={setFProgram} options={PROGRAM_OPTIONS} />
-                {isHead && <FormHelperText>Taken from the position.</FormHelperText>}
+              <FormControl isRequired isInvalid={isMissing('position')}>
+                <Pick label="Position" value={d.staff.position} options={POSITION_OPTIONS} onChange={v => setStaff({ position: v })} />
               </FormControl>
-              <FormControl>
-                <FormLabel fontSize="sm">Employment type</FormLabel>
-                <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Employment type" placeholder="Not set"
-                  value={employment} onChange={setEmployment} options={EMPLOYMENT_OPTIONS} />
+              <FormControl isRequired isInvalid={isMissing('program')}>
+                <Pick label="Program" value={isHead ? staffProgramOf(d) : d.staff.program} options={PROGRAM_OPTIONS} isDisabled={isHead}
+                  onChange={v => setStaff({ program: v })} helper={isHead ? 'Taken from the position.' : undefined} />
               </FormControl>
+              {!isDean && (
+                <FormControl isRequired isInvalid={isMissing('employment')}>
+                  <Pick label="Employment type" value={d.staff.employment} options={EMPLOYMENT_OPTIONS} onChange={v => setStaff({ employment: v })} />
+                </FormControl>
+              )}
             </SimpleGrid>
           )}
 
-          <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4} mb={5}>
-            <Box>
-              <Row label="School email (not editable here)" value={user.email} />
-              <Button variant="link" size="xs" colorScheme="blue" mt={1} onClick={() => onChangeEmail(user)}>Change email</Button>
-            </Box>
-            <FormControl>
-              <FormLabel fontSize="sm">Role</FormLabel>
-              <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Role" placeholder="Select"
-                value={roleNow}
-                onChange={v => {
-                  setRole(v === user.role ? '' : v);
-                  setIdDraft(((v === 'STUDENT' ? user.schoolId : user.facultyId) || ''));
-                  setProgram(v === user.role ? cohort.program : ''); setYear(v === user.role ? cohort.year : ''); setSection(v === user.role ? cohort.section : '');
-                  setPosition(v !== 'STUDENT' && user.role !== 'STUDENT' ? (user.programPosition || '') : '');
-                }}
-                options={[{ value: 'STUDENT', label: 'Student' }, { value: 'FACULTY', label: 'Faculty' }, { value: 'DEAN', label: 'Dean' }]} />
-              {roleChanged && <FormHelperText>Before the role changes, you see this person's open appointments and confirm.</FormHelperText>}
-            </FormControl>
-            {!isStudent && (
-              <FormControl isRequired={roleChanged && wasStudent}>
-                <FormLabel fontSize="sm">Position</FormLabel>
-                <SearchableSelect portal searchable={false} clearable={false} ariaLabel="Position" placeholder="Select"
-                  value={position} onChange={setPosition} options={FACULTY_POSITIONS.map(item => ({ value: item, label: item }))} />
-              </FormControl>
-            )}
-          </SimpleGrid>
+          <Box mb={5}>
+            <Row label="School email (not editable)" value={user.email} />
+          </Box>
 
+          {tried && missing.length > 0 && (
+            <Text fontSize="sm" color="red.500" mb={3} textAlign="right" role="alert">{missingSentence(missing)}</Text>
+          )}
           <HStack justify="flex-end" spacing={3}>
             <Button variant="ghost" onClick={onClose} isDisabled={saving}>Cancel</Button>
-            <Button colorScheme="blue" onClick={() => save()} isDisabled={!canSave} isLoading={saving}>Save changes</Button>
+            <Button colorScheme="blue" onClick={() => save()} isDisabled={!anyChange} isLoading={saving}>Save changes</Button>
           </HStack>
         </ModalBody>
       </ModalContent>

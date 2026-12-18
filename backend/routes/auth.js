@@ -13,6 +13,7 @@ const { isApprovedFacultyPosition } = require('../utils/facultyPositions');
 const { isProgram, programOfPosition, effectiveProgram } = require('../utils/programs');
 const { isEmploymentType } = require('../utils/employment');
 const { isValidCohort, cohortLabel } = require('../utils/studentCohort');
+const { missingAccountField } = require('../utils/accountRequired');
 const { appendHistoryEvent } = require('../utils/historyEvents');
 const { trackedValues, profileUpdate } = require('../utils/accountChanges');
 const HistoryEvent = require('../models/HistoryEvent');
@@ -165,7 +166,7 @@ router.get('/me', requireAuth(['STUDENT', 'FACULTY', 'DEAN', 'ADMIN']), async (r
     res.json({
       name: user.name, email: user.email, role: user.role, gender: user.gender || '',
       programPosition: user.programPosition || '', schoolId: user.schoolId || '', facultyId: user.facultyId || '',
-      program: user.role === 'FACULTY' ? effectiveProgram(user) : '', employmentType: user.employmentType || '',
+      program: ['FACULTY', 'DEAN'].includes(user.role) ? effectiveProgram(user) : '', employmentType: user.role === 'FACULTY' ? (user.employmentType || '') : '',
       privacyAcceptedAt: user.privacyAcceptedAt, profileComplete: isProfileComplete(user), avatar: user.avatar || '',
       credentialConfirmationRequired: requiresCredentialConfirmation(user),
       credentialFieldsLocked: !!user.credentialsConfirmedAt,
@@ -325,10 +326,11 @@ router.patch('/profile', requireAuth(['STUDENT', 'FACULTY', 'DEAN']), async (req
       if (headProgram) user.program = headProgram;
     }
 
-    // Faculty also keep their program and employment type. A Program Head's program comes from the position.
+    // Faculty also keep their program and employment type; a Dean keeps a program only. A Program Head's program comes from the position.
     const studentCohortProgram = reviewingCredentials && user.role === 'STUDENT' && program !== undefined && employmentType === undefined;
     if ((program !== undefined || employmentType !== undefined) && !studentCohortProgram) {
-      if (user.role !== 'FACULTY') return res.status(400).json({ error: 'Only faculty have a program and an employment type.' });
+      if (!['FACULTY', 'DEAN'].includes(user.role)) return res.status(400).json({ error: 'Only faculty and Deans have a program.' });
+      if (user.role === 'DEAN' && employmentType !== undefined) return res.status(400).json({ error: 'A Dean has no employment type.' });
       if (program !== undefined) {
         if (programOfPosition(user.programPosition)) return res.status(400).json({ error: "A Program Head's program comes from the position and cannot be changed here." });
         if (!isProgram(program)) return res.status(400).json({ error: 'Program must be BS INFO, BS COMSCI or BLIS.' });
@@ -373,7 +375,7 @@ router.patch('/profile', requireAuth(['STUDENT', 'FACULTY', 'DEAN']), async (req
         name: user.name, gender: user.gender || '', schoolId: user.schoolId || '', facultyId: user.facultyId || '',
         avatar: user.avatar || '', profileComplete: isProfileComplete(user),
         programPosition: user.programPosition || '',
-        program: user.role === 'FACULTY' ? effectiveProgram(user) : '', employmentType: user.employmentType || '',
+        program: ['FACULTY', 'DEAN'].includes(user.role) ? effectiveProgram(user) : '', employmentType: user.role === 'FACULTY' ? (user.employmentType || '') : '',
         credentialConfirmationRequired: requiresCredentialConfirmation(user),
       }
     });
@@ -391,29 +393,9 @@ router.post('/profile/confirm-credentials', requireAuth(['STUDENT', 'FACULTY', '
       return res.status(409).json({ error: 'This account has no details waiting to be confirmed.' });
     }
     if (req.body?.privacyAccepted !== true) return res.status(400).json({ error: 'Please accept the Privacy Policy.' });
-    const confirmedName = String(user.name || '').replace(/\s+/g, ' ').trim();
-    if (confirmedName.length < 2 || confirmedName.length > 100 || !['Male', 'Female'].includes(user.gender)) {
-      return res.status(400).json({ error: 'Please correct your name and choose Male or Female before confirming.' });
-    }
-
-    if (user.role === 'STUDENT') {
-      const idCheck = validateId(user.schoolId, 'STUDENT');
-      const match = String(user.programPosition || '').match(/^(.+)\s+(\d+)([A-Za-z])$/);
-      if (!idCheck.ok) return res.status(400).json({ error: idCheck.error });
-      if (!match || !isValidCohort(match[1], match[2], match[3].toUpperCase())) {
-        return res.status(400).json({ error: 'Please correct your program, year and section before confirming.' });
-      }
-    } else {
-      const idCheck = validateId(user.facultyId, 'EMPLOYEE');
-      if (!idCheck.ok) return res.status(400).json({ error: idCheck.error });
-      if (!isApprovedFacultyPosition(user.programPosition)) {
-        return res.status(400).json({ error: 'Please correct your academic position before confirming.' });
-      }
-      if (user.role === 'FACULTY') {
-        if (user.program && !isProgram(user.program)) return res.status(400).json({ error: 'Please correct your program before confirming.' });
-        if (user.employmentType && !isEmploymentType(user.employmentType)) return res.status(400).json({ error: 'Please correct your employment type before confirming.' });
-      }
-    }
+    // Every detail but gender is required before the details lock (CCIS Sync 10, same rule as the Admin's Edit account).
+    const missing = missingAccountField(user);
+    if (missing) return res.status(400).json({ error: `${missing.error} Edit your profile, then confirm.`, field: missing.field });
 
     user.privacyAcceptedAt = new Date();
     user.noIdYet = false;

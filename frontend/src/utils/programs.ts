@@ -1,4 +1,4 @@
-import { cohortConfig } from '../data/cohortConfig';
+import { cohortConfig } from '../data/cohortConfig.ts';
 
 // The programs a faculty member can belong to: the same three as the student programs (BS INFO, BS COMSCI, BLIS).
 export const PROGRAMS: string[] = Object.keys(cohortConfig);
