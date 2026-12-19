@@ -103,3 +103,23 @@ test('blocking ownership and overlap messages do not expose OCR names', () => {
   assert.doesNotMatch(mismatch, /OCR PERSON/);
   assert.match(overlap, /Move or remove the class at Tue 10:00 to 11:30/);
 });
+
+import { scheduleClashes, blockingIssueMessage as clashMessage, rowCheckMessages as clashRowMessages } from './scheduleImportMessages.ts';
+
+test('Doc 11: clashes with another schedule keep the server words, blocked apart from the ones to check', () => {
+  const report = {
+    errors: [
+      { code: 'CLASS_IN_OTHER_SCHEDULE', message: 'Monday 8:00 AM: TEST 101 (BLIS 1-A) is already in another faculty member\'s schedule at this time.', ref: { type: 'class', id: 'c1' } },
+      { code: 'ROOM_IN_USE', message: 'Monday 10:00 AM: room RM 301 is already used at this time in another faculty member\'s schedule.', ref: { type: 'class', id: 'c2' } },
+      { code: 'CONSULT_TOTAL', message: 'x', ref: null },
+    ],
+    warnings: [{ code: 'SECTION_BUSY', message: 'Wednesday 10:00 AM: section BLIS 2-B already has another class at this time.', ref: { type: 'class', id: 'c3' } }],
+  };
+  const out = scheduleClashes(report);
+  assert.equal(out.blocked.length, 2);
+  assert.deepEqual(out.check, ['Wednesday 10:00 AM: section BLIS 2-B already has another class at this time.']);
+  assert.equal(clashMessage(report.errors[0]), report.errors[0].message);
+  assert.deepEqual(scheduleClashes(null), { blocked: [], check: [] });
+  const row = { id: 'c3', dayOfWeek: 3, startTime: '10:00', endTime: '11:30', needsReview: false, reviewReasons: [] };
+  assert.match(clashRowMessages('class', row, report.warnings).join(' '), /another faculty member's schedule/);
+});

@@ -22,6 +22,7 @@ const User = require('../models/User');
 const people = { [FACULTY]: { _id: FACULTY, name: 'Maria Santos', role: 'FACULTY', googleSub: 'g', accountStatus: 'ACTIVE' }, [ADMIN]: { _id: ADMIN, name: 'Admin', role: 'ADMIN', accountStatus: 'ACTIVE' } };
 User.findById = (id) => query(copy(people[String(id)] || null));
 User.findOne = (f) => query(String(f._id) === FACULTY ? copy(people[FACULTY]) : null);
+User.find = () => query([]); // no other accounts, so no class clashes (Doc 11; tested in scheduleConflicts.test.js)
 require('../models/Appointment').find = () => query(copy(appointments));
 const ScheduleSet = require('../models/ScheduleSet');
 ScheduleSet.findOne = (f) => query(copy(sets.find((s) => s._id === String(f._id)) || null));
