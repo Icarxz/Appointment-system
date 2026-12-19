@@ -24,9 +24,11 @@ test('effectivity date must be a real date within a year of today', () => {
   for (const bad of ['2026-02-30', '2026-13-01', 'March 9, 2026', '', null, '2024-01-01', '2029-01-01']) assert.strictEqual(checkEffectivityDate(bad, today).ok, false, String(bad));
 });
 
-test('revalidate: the real Percy rows pass once the reviewer confirms the covered name', () => {
+test('revalidate: the real Percy rows pass with a covered name, which is only a warning now (Doc 11)', () => {
   assert.strictEqual(revalidate(input(), ctx({ identityConfirmed: true })).ok, true);
-  assert.strictEqual(revalidate(input(), ctx({ identityConfirmed: false })).ok, false);
+  const unconfirmed = revalidate(input(), ctx({ identityConfirmed: false }));
+  assert.strictEqual(unconfirmed.ok, true);
+  assert.ok(unconfirmed.warnings.some(w => w.code === 'IDENTITY_UNREADABLE'));
 });
 
 test('revalidate: stored rows are checked again, so a tampered row or a new approved appointment blocks', () => {
