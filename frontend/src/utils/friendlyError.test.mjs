@@ -31,3 +31,9 @@ test('an allowed status still never shows an empty or technical text', () => {
   assert.equal(friendlyError(error(403, ''), 'Try again.', [403]), "You don't have permission to do that.");
   assert.equal(friendlyError(error(403, '<!doctype html>'), 'Try again.', [403]), 'Try again.');
 });
+
+test('a request that never reaches the server does not blame the internet connection', () => {
+  const text = friendlyError(new TypeError('Failed to fetch'), 'Could not log in.');
+  assert.equal(text, "Can't reach the server right now. Try again in a few minutes, or from another network.");
+  assert.doesNotMatch(text, /internet connection/);
+});
