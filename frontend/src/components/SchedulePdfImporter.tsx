@@ -15,7 +15,7 @@ import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleCh
 import { affectedLine, MAX_TAB_NAME } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabsInfo } from '../utils/scheduleTabs';
 import {
-  blockingIssueMessage, detailsNote, IMPORT_BLOCKING_ACTION, IMPORT_CHECK_LINE, pagesNote, pendingRequestsNote, skippedText,
+  blockingIssueMessage, detailsNote, IMPORT_BLOCKING_ACTION, IMPORT_CHECK_LINE, pagesNote, pendingRequestsNote, scheduleClashes, skippedText,
 } from '../utils/scheduleImportMessages';
 
 const API = import.meta.env.VITE_API_URL;
@@ -51,6 +51,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   const details = parsed ? detailsNote(parsed.metadata, parsed.warnings) : '';
   const unreadPages = pagesNote(parsed?.warnings || []);
   const pendingRequests = pendingRequestsNote(report?.warnings || [], classes);
+  const otherSchedules = scheduleClashes(report);
   const single = state.kind === 'single';
   const isNew = single && state.newScheduleName !== null;
   const newName = state.newScheduleName || '';
@@ -281,6 +282,24 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                   {report.ok
                     ? <Alert status="success" borderRadius="md"><AlertIcon /><Text fontSize="sm"><b>Ready to confirm.</b> {isNew ? 'Nothing has been added yet.' : datedByForm ? 'Nothing has been changed yet: set the effectivity date and press Confirm.' : 'Nothing has been changed yet.'}</Text></Alert>
                     : <Alert status="error" borderRadius="md"><AlertIcon /><VStack align="start" spacing={0}><Text fontSize="sm" fontWeight="700">{IMPORT_BLOCKING_ACTION}</Text><Text fontSize="sm">{report.errors.length} issue(s) need to be fixed before confirming.</Text></VStack></Alert>}
+                  {otherSchedules.blocked.length > 0 && (
+                    <Alert status="error" variant="left-accent" py={2} alignItems="start">
+                      <AlertIcon />
+                      <Box fontSize="sm">
+                        <Text fontWeight="700">These classes are already in another schedule. Fix them before you can continue.</Text>
+                        <Box as="ul" pl={5}>{otherSchedules.blocked.map((m, i) => <li key={i}>{m}</li>)}</Box>
+                      </Box>
+                    </Alert>
+                  )}
+                  {otherSchedules.check.length > 0 && (
+                    <Alert status="warning" variant="left-accent" py={2} alignItems="start">
+                      <AlertIcon />
+                      <Box fontSize="sm">
+                        <Text fontWeight="700">Check these classes. You can still continue.</Text>
+                        <Box as="ul" pl={5}>{otherSchedules.check.map((m, i) => <li key={i}>{m}</li>)}</Box>
+                      </Box>
+                    </Alert>
+                  )}
                   {report.errors.filter(issue => !issue.ref).map((issue, index) => (
                     <Alert key={index} status="error" variant="left-accent" py={2}>
                       <AlertIcon />

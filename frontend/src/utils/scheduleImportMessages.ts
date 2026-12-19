@@ -49,6 +49,8 @@ export function blockingIssueMessage(issue: ImportIssue, row?: ImportRow): strin
       return `Move or remove the consultation block at ${rowTime(row)}; it overlaps a class.`;
     case 'NEW_SCHEDULE_NAME':
     case 'NEW_SCHEDULE_LIMIT':
+    case 'CLASS_IN_OTHER_SCHEDULE': // Doc 11: the server's words already leave out another account's name for a faculty member or Dean
+    case 'ROOM_IN_USE':
       return issue.message;
     case 'CONSULT_TOTAL':
       return 'Adjust consultation hours to total exactly 4 hours per week.';
@@ -69,7 +71,18 @@ export function rowCheckMessages(type: 'class' | 'consult', row: ImportRow, warn
   return [
     ...(doubtful ? [`Double-check this ${type === 'class' ? 'class' : 'consultation block'}.`] : []),
     ...(warnings.some(w => w.code === 'PENDING_OVERLAP') ? ['A pending student request is in this class time. The import does not change it.'] : []),
+    ...(warnings.some(w => w.code === 'SECTION_BUSY') ? ['This section already has another class at this time in another faculty member\'s schedule. Check the section and time.'] : []),
   ];
+}
+
+/** Doc 11: classes that clash with another account's schedule. Blocked ones (same class, same room) and the ones that only
+ *  need a look (same section), each in the server's words. */
+export const CLASH_CODES = ['CLASS_IN_OTHER_SCHEDULE', 'ROOM_IN_USE'];
+export function scheduleClashes(report: { errors: ImportIssue[]; warnings: ImportIssue[] } | null | undefined): { blocked: string[]; check: string[] } {
+  return {
+    blocked: (report?.errors || []).filter(e => CLASH_CODES.includes(e.code)).map(e => e.message),
+    check: (report?.warnings || []).filter(w => w.code === 'SECTION_BUSY').map(w => w.message),
+  };
 }
 
 /** "5 entries were skipped.", or '' when nothing was. */
@@ -121,5 +134,6 @@ export function fileNotes(data: Pick<ImportParsed, 'metadata' | 'workload' | 'cl
     hours && !hours.matches ? `${hours.text} were found, so a class may be missing or a time may be wrong.` : '',
     data.warnings.some(w => w.code === 'date-format-assumed') ? 'The PDF shows the effectivity date in numbers only, so check it in Review.' : '',
     pendingRequestsNote(checkWarnings, data.classes),
+    ...scheduleClashes({ errors: [], warnings: checkWarnings }).check,
   ].filter(Boolean);
 }
