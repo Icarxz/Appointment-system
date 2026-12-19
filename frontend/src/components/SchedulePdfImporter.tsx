@@ -15,7 +15,7 @@ import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleCh
 import { affectedLine, MAX_TAB_NAME } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabsInfo } from '../utils/scheduleTabs';
 import {
-  blockingIssueMessage, detailsNote, IMPORT_BLOCKING_ACTION, IMPORT_CHECK_LINE, pagesNote, pendingRequestsNote, skippedText,
+  blockingIssueMessage, detailsNote, IMPORT_BLOCKING_ACTION, IMPORT_CHECK_LINE, pagesNote, pendingRequestsNote, skippedText, sameFileNote,
 } from '../utils/scheduleImportMessages';
 
 const API = import.meta.env.VITE_API_URL;
@@ -219,6 +219,9 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
               </Box>
               {/* Yellow says one thing only: check the words and the times (owner, Dec 15, 2026). Other news has its own line. */}
               <Alert status="warning" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{IMPORT_CHECK_LINE}</Text></Alert>
+              {parsed.alreadyImported && (
+                <Alert status="warning" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{sameFileNote(parsed.alreadyImported.effectivityDate)}</Text></Alert>
+              )}
               {unreadPages && <Alert status="info" borderRadius="md" py={2}><AlertIcon /><Text fontSize="sm">{unreadPages}</Text></Alert>}
               {skipped.length > 0 && (
                 <Box fontSize="sm">

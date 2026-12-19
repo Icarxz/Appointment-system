@@ -40,6 +40,7 @@ const { checkPdf, MAX_PDF_BYTES } = require('../utils/pdfUpload');
 const { runOcr, OcrError } = require('../utils/ocrRunner');
 const { appendHistoryEvent } = require('../utils/historyEvents');
 const { appendScheduleEvent } = require('../utils/scheduleSnapshotStore'); // history events with a schedule snapshot
+const { findFileReuse, fileReuseMessage } = require('../utils/fileReuse');
 
 const router = express.Router();
 const ALLOWED = ['FACULTY', 'DEAN', 'ADMIN'];
@@ -63,11 +64,15 @@ router.post('/preview', requireAuth(ALLOWED), previewLimiter, express.raw({ type
     const check = checkPdf(req.body);
     if (!check.ok) return res.status(400).json({ error: check.error });
 
+    // CCIS Sync 11: a file already imported for another account is refused before it is read; the same account only gets a note.
+    const reuse = await findFileReuse(check.hash, facultyId);
+    if (reuse.other) return res.status(409).json({ error: fileReuseMessage(reuse.other, req.user.role), code: 'FILE_ALREADY_IMPORTED' });
+
     const draft = await runOcr(req.body);
     if (draft.status === 'FAILED') console.error('[ocr] PDF not read:', draft.error); // the reader's reason, for the log only
     const rows = fromOcrDraft(draft);
     if (rows.error) return res.status(422).json({ error: rows.error });
-    res.json({ ...rows, fileHash: check.hash });
+    res.json({ ...rows, fileHash: check.hash, ...(reuse.mine ? { alreadyImported: { effectivityDate: reuse.mine.effectivityDate } } : {}) });
   } catch (error) {
     if (error instanceof OcrError) return res.status(OCR_STATUS[error.code] || 502).json({ error: error.message, code: error.code });
     if (error && error.type === 'entity.too.large') return res.status(413).json({ error: 'That PDF is larger than 4.5 MB.' });
@@ -229,7 +234,14 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
     const target = await loadTarget(req, res, facultyId);
     if (!target) return;
     const today = manilaNow().dateStr;
-    if (asksNew(newSchedule)) return await withLock(facultyId, res, () => confirmNew(req, res, target, today));
+    // CCIS Sync 11: checked again here (the hash is the one /preview sent to the browser), inside the lock for a new schedule and before the other changes.
+    const refuseReused = async () => {
+      const reuse = await findFileReuse(fileHash, facultyId);
+      if (!reuse.other) return false;
+      res.status(409).json({ error: fileReuseMessage(reuse.other, req.user.role), code: 'FILE_ALREADY_IMPORTED' });
+      return true;
+    };
+    if (asksNew(newSchedule)) return await withLock(facultyId, res, async () => (await refuseReused()) || confirmNew(req, res, target, today));
     // Doc 8 Part C (owner, Dec 15, 2026: option 1): the date a schedule starts is set at "Set active", so an import from Edit Schedule
     // sends no date and is applied today. Several PDFs at once still send the date of each form, which is checked as before.
     const given = req.body.effectivityDate;
@@ -246,6 +258,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
     const forTab = tab.name ? ` (${tab.name})` : '';
 
     return await withLock(facultyId, res, async () => {
+      if (await refuseReused()) return;
       // Check everything again on the server, against the appointments as they are right now
       const { approved, pending } = await upcoming(facultyId, store.setId);
       const check = revalidate({ classes, consultationHours, metadata, workload }, { identityConfirmed: identityConfirmed === true, targetName: target.name, approved, pending });
