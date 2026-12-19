@@ -17,6 +17,11 @@ function rowTime(row?: ImportRow): string {
   return `${DAY_SHORT[row.dayOfWeek] || 'Unknown day'} ${row.startTime} to ${row.endTime}`;
 }
 
+/** Doc 11: the printed name could not be read, so it was not checked (a notice, not a block). name '' = the person's own schedule. */
+export function unreadableNameNote(name: string): string {
+  return `The printed name could not be read, so it was not checked. Make sure this is ${name ? `${name}'s` : 'your'} schedule.`;
+}
+
 export function blockingIssueMessage(issue: ImportIssue, row?: ImportRow): string {
   const message = issue.message.toLowerCase();
   switch (issue.code) {
