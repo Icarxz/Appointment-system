@@ -4,7 +4,9 @@ type ErrorDetails = {
   response?: { status?: unknown };
 };
 
-const NETWORK_ERROR = "Can't reach the server. Check your internet connection and try again.";
+// The browser cannot tell a lost connection from a server that is starting up or a block on the hosting side (a Cloudflare
+// check in front of Render answers without CORS headers and looks the same), so the text does not blame the person's internet.
+const NETWORK_ERROR = "Can't reach the server right now. Try again in a few minutes, or from another network.";
 const SERVER_ERROR = 'Something went wrong on our side. Please try again. If it keeps happening, tell your administrator.';
 
 export function responseError(response: Pick<Response, 'status'>, message: unknown): Error & { status: number } {

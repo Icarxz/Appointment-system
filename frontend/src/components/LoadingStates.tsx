@@ -100,7 +100,7 @@ export function OfflineState({ offline, message, onRetry }: { offline?: boolean;
       <Text fontSize="sm" color={muted} mt={1} mb={5} maxW="420px" mx="auto">
         {offline
           ? 'Check your Wi-Fi or mobile data. This page will reload by itself once you are back online.'
-          : (message || 'We could not reach the server. Check your connection and try again.')}
+          : (message || "Can't reach the server right now. Try again in a few minutes, or from another network.")}
       </Text>
       <Button colorScheme="blue" size="sm" onClick={retry} isLoading={busy}>Try again</Button>
 
