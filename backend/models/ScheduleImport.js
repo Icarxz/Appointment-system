@@ -9,7 +9,7 @@ const ScheduleImportSchema = new mongoose.Schema({
   facultyId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   uploaderRole: { type: String, enum: ['FACULTY', 'DEAN', 'ADMIN'], required: true },
-  fileHash: { type: String, default: '' },
+  fileHash: { type: String, default: '', index: true }, // CCIS Sync 11: looked up to refuse a file another account already imported
   parserVersion: { type: String, default: '' },
   term: { type: String, default: '' },
   academicYear: { type: String, default: '' },

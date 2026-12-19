@@ -10,7 +10,7 @@ import { friendlyError, responseError } from '../utils/friendlyError';
 import type { ScheduleChange } from '../utils/scheduleChanges';
 import { importDateBody, importTargetBody, suggestedName } from '../utils/scheduleTabs';
 import type { AffectedAppointment } from '../utils/scheduleTabs';
-import { pdfFileProblem } from '../utils/scheduleImportMessages';
+import { pdfFileProblem, fileRefusal, duplicateInBatch, DUPLICATE_IN_BATCH } from '../utils/scheduleImportMessages';
 
 // The PDF import answers these statuses with a sentence written for the user: reading the PDF (busy, too many uploads,
 // took too long, could not be read) and applying the schedule (500: whether the old schedule was changed or not).
@@ -67,6 +67,8 @@ export interface ImportParsed {
     facultyNameNeedsReview: boolean;
   };
   workload: { lectureHours: number | null; laboratoryHours: number | null; totalHours?: number | null };
+  /** CCIS Sync 11: this exact file was already imported for this same account (a note only). */
+  alreadyImported?: { effectivityDate: string };
   classes: ImportRow[];
   consultationHours: ImportRow[];
   warnings: ImportIssue[];
@@ -132,6 +134,8 @@ export interface ImportFile {
   nameOverrideConfirmed: boolean;
   alreadyImported: string;
   importAgain: boolean;
+  /** CCIS Sync 11: the server refused this file because another account already imported it. */
+  fileBlocked?: boolean;
   importState: 'pending' | 'imported' | 'scheduled';
   reviewDraft?: ImportDraftSnapshot;
   batchCheck?: ImportFileBatchCheck;
@@ -434,7 +438,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       });
       const data = await res.json().catch(() => ({}));
       if (generation !== draftGenerationRef.current) return;
-      if (!res.ok) { setUploadErrorState(friendlyError(responseError(res, data.error), 'Could not read that PDF.', READ_STATUSES)); return; }
+      if (!res.ok) { setUploadErrorState(fileRefusal(data) || friendlyError(responseError(res, data.error), 'Could not read that PDF.', READ_STATUSES)); return; }
       showDraft(data);
     } catch (error) { if (generation === draftGenerationRef.current) setUploadErrorState(friendlyError(error, 'Could not reach the server.')); }
     finally { if (generation === draftGenerationRef.current) setReading(false); }
@@ -538,7 +542,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       if (generation !== draftGenerationRef.current) return;
       if (!res.ok) {
         setReport(null);
-        toast({ title: 'The schedule was not applied', description: friendlyError(responseError(res, data.error), 'Please check the schedule again.', APPLY_STATUSES), status: 'error', duration: 8000, isClosable: true });
+        toast({ title: 'The schedule was not applied', description: fileRefusal(data) || friendlyError(responseError(res, data.error), 'Please check the schedule again.', APPLY_STATUSES), status: 'error', duration: 8000, isClosable: true });
         return;
       }
       if (kind === 'bulk' && reviewId) {
@@ -618,10 +622,12 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
           if (generation !== generationRef.current) return;
-          patch(it.id, { ocr: 'done', data, fileHash: data.fileHash || '', error: '' });
+          patch(it.id, { ocr: 'done', data, fileHash: data.fileHash || '', error: '', fileBlocked: false });
           await checkOne(it.id, generation);
           return;
         }
+        const refused = fileRefusal(data);
+        if (refused) { if (generation === generationRef.current) patch(it.id, { ocr: 'failed', error: refused, fileBlocked: true }); return; }
         message = friendlyError(responseError(res, data.error), message, READ_STATUSES);
         if (data.code === 'OCR_BUSY' && attempt < 3) { await sleep(6000); continue; }
         break;
@@ -658,7 +664,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
       patch(id, { facultyId: fid, identity: fid ? 'checking' : 'unchecked', ownershipConfirmed: false, nameOverrideConfirmed: nameOverrideRequired, reviewDraft: undefined, alreadyImported: '', importAgain: false });
       if (fid) void checkOne(id, generationRef.current);
     } else {
-      patch(id, { facultyId: fid, ocr: fid ? 'queued' : 'waiting', ownershipConfirmed: false, nameOverrideConfirmed: nameOverrideRequired, reviewDraft: undefined });
+      patch(id, { facultyId: fid, ocr: fid ? 'queued' : 'waiting', error: '', fileBlocked: false, ownershipConfirmed: false, nameOverrideConfirmed: nameOverrideRequired, reviewDraft: undefined });
       if (fid) void pump();
     }
   };
@@ -709,6 +715,8 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
           const facultyName = facultyListRef.current.find(faculty => faculty._id === current.facultyId)?.name || current.facultyId;
           blocker = `Check the box to confirm this document belongs to ${facultyName}.`;
         }
+        else if (current.fileBlocked) blocker = current.error;
+        else if (duplicateInBatch(itemsRef.current, current)) blocker = DUPLICATE_IN_BATCH;
         else if (current.ocr !== 'done' || !current.data) blocker = 'Wait for this PDF to finish reading, or retry it before batch submission.';
         else if (current.identity === 'checking') blocker = 'Wait for the faculty account check to finish.';
         else if (current.identity === 'mismatch') blocker = 'Choose the correct faculty account or remove this PDF.';
@@ -846,7 +854,7 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
             patch(current.id, {
               batchCheck: {
                 status: 'submitFailed',
-                message: friendlyError(responseError(res, data.error), 'The schedule was not submitted. Review it and check again.', APPLY_STATUSES),
+                message: fileRefusal(data) || friendlyError(responseError(res, data.error), 'The schedule was not submitted. Review it and check again.', APPLY_STATUSES),
                 report: { ...report, ok: false, errors },
                 snapshot,
               },
