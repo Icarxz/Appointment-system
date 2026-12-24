@@ -22,9 +22,9 @@ export default function ImportSessionMinimizedBar() {
       || (i.batchCheck && i.batchCheck.status !== 'checking')).length;
     const submitted = state.files.filter(i => i.importState !== 'pending'
       || i.batchCheck?.status === 'submitFailed').length;
-    const attention = pending.filter(i => !i.facultyId || !i.ownershipConfirmed || i.ocr === 'failed' || i.identity === 'mismatch'
+    const attention = pending.filter(i => !i.facultyId || i.ocr === 'failed' || i.identity === 'mismatch'
       || i.batchCheck?.status === 'blocked' || i.batchCheck?.status === 'failed' || i.batchCheck?.status === 'submitFailed').length;
-    const ready = pending.filter(i => i.facultyId && i.ownershipConfirmed && i.ocr === 'done'
+    const ready = pending.filter(i => i.facultyId && i.ocr === 'done'
       && i.identity !== 'mismatch' && i.identity !== 'checking'
       && i.batchCheck?.status !== 'blocked' && i.batchCheck?.status !== 'failed' && i.batchCheck?.status !== 'submitFailed'
       && (!i.alreadyImported || i.importAgain)).length;

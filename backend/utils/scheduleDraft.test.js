@@ -91,11 +91,15 @@ test('fromOcrDraft: the OCR name warning is not copied (the identity check repla
   assert.ok(!rows().warnings.some(w => w.code === 'faculty-name-needs-review'));
 });
 
-test('identity: a garbled read (the real Percy sheet) is UNREADABLE, not a mismatch, and a person can confirm it', () => {
+test('identity: a garbled read (the real Percy sheet) is UNREADABLE, not a mismatch, and only warns (Doc 11: no checkbox)', () => {
   const d = rows();
   assert.strictEqual(identityOf(d.metadata, 'Carl Spence Percy').status, 'unreadable');
   const no = validateDraft(d, { identityConfirmed: false, targetName: 'Carl Spence Percy' });
-  assert.deepStrictEqual(codes(no), ['IDENTITY_NOT_CONFIRMED']);
+  assert.deepStrictEqual(codes(no), []);
+  assert.strictEqual(no.ok, true);
+  assert.ok(no.warnings.some(w => w.code === 'IDENTITY_UNREADABLE'));
+  const mismatch = validateDraft({ ...d, metadata: { ...d.metadata, facultyName: 'Someone Else Entirely', facultyNameConfidence: 99, facultyNameNeedsReview: false } }, { targetName: 'Carl Spence Percy' });
+  assert.ok(codes(mismatch).includes('IDENTITY_MISMATCH')); // a clear other name still blocks
   const yes = check(d);
   assert.deepStrictEqual(yes.errors, []);
   assert.strictEqual(yes.ok, true);

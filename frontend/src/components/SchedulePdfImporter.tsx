@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, AlertIcon, Badge, Box, Button, Checkbox, HStack, Input, Modal, ModalBody, ModalCloseButton, ModalContent,
+  Alert, AlertIcon, Badge, Box, Button, HStack, Input, Modal, ModalBody, ModalCloseButton, ModalContent,
   ModalHeader, ModalOverlay, Spinner, Table, TableContainer, Tbody, Td, Text, Th, Thead, Tr, VStack, useColorModeValue, useToast,
 } from '@chakra-ui/react';
 import ConfirmAction from './ConfirmAction';
@@ -15,7 +15,7 @@ import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleCh
 import { affectedLine, MAX_TAB_NAME } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabsInfo } from '../utils/scheduleTabs';
 import {
-  blockingIssueMessage, detailsNote, IMPORT_BLOCKING_ACTION, IMPORT_CHECK_LINE, pagesNote, pendingRequestsNote, scheduleClashes, skippedText, sameFileNote,
+  blockingIssueMessage, detailsNote, unreadableNameNote, IMPORT_BLOCKING_ACTION, IMPORT_CHECK_LINE, pagesNote, pendingRequestsNote, scheduleClashes, skippedText, sameFileNote,
 } from '../utils/scheduleImportMessages';
 
 const API = import.meta.env.VITE_API_URL;
@@ -40,9 +40,8 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   const { state, actions } = useImportSession();
   const toast = useToast();
   const muted = useColorModeValue('#64748b', '#8fa6c4');
-  const { parsed, classes, hours, identity, report, busy, reading, uploadError, fileHash, effDate, outcome, confirming } = state;
+  const { parsed, classes, hours, report, busy, reading, uploadError, fileHash, effDate, outcome, confirming } = state;
   const bulkFile = state.reviewId ? state.files.find(file => file.id === state.reviewId) : undefined;
-  const bulkOwnershipRequired = state.kind === 'bulk' && bulkFile?.identity === 'unreadable' && !identity;
   const [confirmCfg, setConfirmCfg] = useState<ConfirmConfig | null>(null);
   const [history, setHistory] = useState<HistoryItem[] | null>(null);
   const [tabs, setTabs] = useState<TabList | null>(null);
@@ -241,6 +240,9 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
 
               <ScheduleDraftCalendar />
 
+              {/* Doc 11: no "This document belongs to me" checkbox; an unreadable printed name is only a yellow notice. */}
+              {(report?.identity?.status === 'mismatch' || report?.identity?.status === 'match' || bulkFile?.identity === 'match'
+                || report?.identity?.status === 'unreadable' || bulkFile?.identity === 'unreadable') && (
               <Box borderWidth="1px" borderRadius="md" p={3}>
                 {report?.identity?.status === 'mismatch' ? (
                   <VStack align="start" spacing={0}>
@@ -249,18 +251,11 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                   </VStack>
                 ) : report?.identity?.status === 'match' || bulkFile?.identity === 'match' ? (
                   <Text fontSize="sm" color="green.500" fontWeight={600}>The document matches the selected faculty account.</Text>
-                ) : state.kind === 'bulk' ? (
-                  <Text fontSize="sm" color={identity ? 'green.500' : 'orange.500'} fontWeight={600}>
-                    {identity
-                      ? `Ownership confirmed for ${facultyName} in the bulk list.`
-                      : `Go back to the list and check that this document belongs to ${facultyName}.`}
-                  </Text>
                 ) : (
-                  <Checkbox isChecked={identity} onChange={e => actions.setIdentity(e.target.checked)}>
-                    {mode === 'faculty' ? 'This document belongs to me' : <>This document belongs to <b>{facultyName}</b></>}
-                  </Checkbox>
+                  <Text fontSize="sm" color="orange.500" fontWeight={600}>{unreadableNameNote(mode === 'faculty' ? '' : facultyName)}</Text>
                 )}
               </Box>
+              )}
 
               {isNew && (
                 <HStack borderWidth="1px" borderRadius="md" p={3} spacing={3} align="end" wrap="wrap">
@@ -365,7 +360,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                   <Button variant="ghost" onClick={close}>Minimize</Button>
                   {state.kind === 'single' && <Button variant="ghost" onClick={reset} title={fileHash ? `File fingerprint ${fileHash.slice(0, 12)}` : undefined}>Choose another file</Button>}
                 </HStack>
-                <Button colorScheme="blue" onClick={check} isLoading={busy} isDisabled={bulkOwnershipRequired}>Check schedule</Button>
+                <Button colorScheme="blue" onClick={check} isLoading={busy}>Check schedule</Button>
               </HStack>
             </VStack>
           )}

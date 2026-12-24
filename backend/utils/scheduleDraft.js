@@ -125,7 +125,8 @@ function validateDraft({ classes = [], consultationHours = [], metadata = {}, wo
   if (identity.status === 'mismatch') {
     err('IDENTITY_MISMATCH', `The printed name "${identity.read}" does not match the selected account "${targetName}". Choose the right faculty account or a different document.`);
   } else if (identity.status === 'unreadable' && !identityConfirmed) {
-    err('IDENTITY_NOT_CONFIRMED', 'The printed faculty name is missing, hard to read or covered by a signature, so it cannot be checked automatically. Compare the scan with the selected account and confirm it belongs to them.');
+    // Doc 11 (owner, Dec 19, 2026): the "This document belongs to me" checkbox is gone; an unreadable name is a yellow notice only.
+    warn('IDENTITY_UNREADABLE', 'The printed faculty name is missing, hard to read or covered by a signature, so it was not checked. Make sure this is the right faculty member\'s schedule.');
   }
   for (const k of ['term', 'academicYear', 'effectivityDate']) {
     if (!metadata[k]) warn('METADATA_MISSING', `${k === 'academicYear' ? 'Academic year' : k === 'effectivityDate' ? 'Effectivity date' : 'Term'} was not read from the document. Enter it when confirming.`);

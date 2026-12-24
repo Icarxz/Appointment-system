@@ -104,6 +104,13 @@ test('blocking ownership and overlap messages do not expose OCR names', () => {
   assert.match(overlap, /Move or remove the class at Tue 10:00 to 11:30/);
 });
 
+import { unreadableNameNote } from './scheduleImportMessages.ts';
+
+test('Doc 11: an unreadable printed name is a notice for the person or for the chosen faculty member', () => {
+  assert.equal(unreadableNameNote(''), 'The printed name could not be read, so it was not checked. Make sure this is your schedule.');
+  assert.equal(unreadableNameNote('Pat Example'), "The printed name could not be read, so it was not checked. Make sure this is Pat Example's schedule.");
+});
+
 import { scheduleClashes, blockingIssueMessage as clashMessage, rowCheckMessages as clashRowMessages } from './scheduleImportMessages.ts';
 
 test('Doc 11: clashes with another schedule keep the server words, blocked apart from the ones to check', () => {

@@ -9,7 +9,7 @@ import type { ConfirmConfig } from './ConfirmAction';
 import type { ImportFile } from '../context/ImportSessionContext';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import { needsNameConfirmation } from '../utils/facultyMatch';
-import { fileNotes, IMPORT_CHECK_LINE, duplicateInBatch, DUPLICATE_IN_BATCH, scheduleClashes } from '../utils/scheduleImportMessages';
+import { fileNotes, IMPORT_CHECK_LINE, duplicateInBatch, DUPLICATE_IN_BATCH, scheduleClashes, unreadableNameNote } from '../utils/scheduleImportMessages';
 
 const MAX_FILES = 10;
 
@@ -62,7 +62,6 @@ export default function BulkSchedulePdfImporter() {
     if (i.ocr === 'failed') return <Badge colorScheme="red">Could not read</Badge>;
     if (i.ocr !== 'done' || i.identity === 'checking') return <Badge>{i.ocr === 'queued' ? 'Waiting' : 'Reading'}</Badge>;
     if (i.identity === 'mismatch') return <Badge colorScheme="red">Wrong faculty member</Badge>;
-    if (!i.ownershipConfirmed) return <Badge colorScheme="orange">Confirm owner</Badge>;
     if (i.alreadyImported) return <Badge colorScheme="orange">Double-check</Badge>;
     return <Badge colorScheme="green">Ready to review</Badge>;
   };
@@ -76,12 +75,9 @@ export default function BulkSchedulePdfImporter() {
     if (nameMismatch) {
       return { status: 'error', message: 'The file name does not match this faculty member. Choose the right one, or confirm if the file name has a typo.' };
     }
-    // A refused or repeated file cannot be fixed with the checkbox, so say that first.
+    // A refused or repeated file cannot be fixed in Review, so say that first.
     if (i.fileBlocked) return { status: 'error', message: i.error };
     if (duplicateInBatch(items, i)) return { status: 'error', message: DUPLICATE_IN_BATCH };
-    if (!i.ownershipConfirmed) {
-      return { status: 'error', message: `Check the box to confirm this document belongs to ${nameOf(selectedFacultyId)}.` };
-    }
     if (i.ocr === 'failed') return { status: 'error', message: 'We could not read this PDF. Retry it or remove it.' };
     if (i.identity === 'mismatch') {
       return { status: 'error', message: 'This PDF does not seem to belong to the selected faculty member. Choose another faculty member or a different PDF.' };
@@ -103,6 +99,7 @@ export default function BulkSchedulePdfImporter() {
     if (selectedFacultyId && i.importState === 'pending' && flags.perFaculty[selectedFacultyId] > 1) {
       return { status: 'warning', message: `Several PDFs are assigned to ${nameOf(selectedFacultyId)}. Review them before submitting.` };
     }
+    if (i.identity === 'unreadable' && i.importState === 'pending') return { status: 'warning', message: unreadableNameNote(nameOf(selectedFacultyId)) };
     return null;
   };
 
@@ -206,12 +203,6 @@ export default function BulkSchedulePdfImporter() {
                                   </Select>
                                   {i.nameOverrideConfirmed && !pendingChoice && (
                                     <Text fontSize="xs" color="yellow.600">Name differs from the file name. Confirmed by you.</Text>
-                                  )}
-                                  {selectedFacultyId && !nameMismatch && (
-                                    <Checkbox size="sm" isChecked={i.ownershipConfirmed} isDisabled={batchBusy || i.importState !== 'pending'}
-                                      onChange={e => actions.setFileOwnership(i.id, e.target.checked)}>
-                                      This document belongs to <b>{nameOf(selectedFacultyId)}</b>
-                                    </Checkbox>
                                   )}
                                   {i.alreadyImported && (
                                     <Checkbox size="sm" isChecked={i.importAgain} isDisabled={batchBusy || i.importState !== 'pending'}

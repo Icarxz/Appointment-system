@@ -711,10 +711,6 @@ export default function ImportSessionProvider({ children }: { children: ReactNod
         else if (needsNameConfirmation(current.file.name, current.facultyId, facultyListRef.current) && !current.nameOverrideConfirmed) {
           blocker = 'The file name does not match this faculty member. Choose the right one, or confirm if the file name has a typo.';
         }
-        else if (!current.ownershipConfirmed) {
-          const facultyName = facultyListRef.current.find(faculty => faculty._id === current.facultyId)?.name || current.facultyId;
-          blocker = `Check the box to confirm this document belongs to ${facultyName}.`;
-        }
         else if (current.fileBlocked) blocker = current.error;
         else if (duplicateInBatch(itemsRef.current, current)) blocker = DUPLICATE_IN_BATCH;
         else if (current.ocr !== 'done' || !current.data) blocker = 'Wait for this PDF to finish reading, or retry it before batch submission.';
