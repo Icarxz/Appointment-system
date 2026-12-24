@@ -6,6 +6,24 @@ import { DAY_SHORT } from './daySettings.ts';
 export const IMPORT_CHECK_LINE = 'Please double-check the subject names and times before saving.';
 export const IMPORT_BLOCKING_ACTION = 'Fix this before you can continue.';
 
+/** CCIS Sync 11: a PDF already imported for another account is refused by the server (code FILE_ALREADY_IMPORTED). The server
+ *  writes the text, because only the Admin may be told whose file it is; this is the faculty / Dean wording if none came. */
+export const FILE_USED_ELSEWHERE = 'This file was already imported for another account. If it is your schedule, contact the System Administrator.';
+export function fileRefusal(data: { code?: unknown; error?: unknown } | null | undefined): string {
+  if (!data || data.code !== 'FILE_ALREADY_IMPORTED') return '';
+  return typeof data.error === 'string' && data.error.trim() ? data.error : FILE_USED_ELSEWHERE;
+}
+/** The same file imported again for the same account: a note only (owner, Dec 19, 2026). */
+export const sameFileNote = (effectivityDate: string): string =>
+  `This exact PDF was already imported for this account${effectivityDate ? ` (schedule effective ${effectivityDate})` : ''}. You can still continue.`;
+/** Several PDFs at once: the same file twice in the list. The later one is blocked. */
+export const DUPLICATE_IN_BATCH = 'This is the same file as another PDF in this list. Remove one of them.';
+export function duplicateInBatch(items: { id: string; fileHash: string }[], item: { id: string; fileHash: string }): boolean {
+  if (!item.fileHash) return false;
+  const first = items.find(i => i.fileHash === item.fileHash);
+  return !!first && first.id !== item.id;
+}
+
 /** Why a chosen file cannot be uploaded, or '' when it can. Same size limit as backend/utils/pdfUpload.js. */
 export function pdfFileProblem(file: Pick<File, 'name' | 'type' | 'size'>): string {
   if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return 'Choose a PDF file.';

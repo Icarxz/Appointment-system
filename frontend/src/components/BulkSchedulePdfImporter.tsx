@@ -9,7 +9,7 @@ import type { ConfirmConfig } from './ConfirmAction';
 import type { ImportFile } from '../context/ImportSessionContext';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import { needsNameConfirmation } from '../utils/facultyMatch';
-import { fileNotes, IMPORT_CHECK_LINE, scheduleClashes } from '../utils/scheduleImportMessages';
+import { fileNotes, IMPORT_CHECK_LINE, duplicateInBatch, DUPLICATE_IN_BATCH, scheduleClashes } from '../utils/scheduleImportMessages';
 
 const MAX_FILES = 10;
 
@@ -26,20 +26,18 @@ export default function BulkSchedulePdfImporter() {
   const batchBusy = state.bulkChecking || state.bulkSubmitting;
 
   const flags = useMemo(() => {
-    const firstByHash: Record<string, string> = {};
     const perFaculty: Record<string, number> = {};
     items.forEach(i => {
-      if (i.fileHash && !firstByHash[i.fileHash]) firstByHash[i.fileHash] = i.file.name;
       if (i.facultyId && i.importState === 'pending') perFaculty[i.facultyId] = (perFaculty[i.facultyId] || 0) + 1;
     });
-    return { firstByHash, perFaculty };
+    return { perFaculty };
   }, [items]);
 
   const counts = useMemo(() => {
     const imported = items.filter(i => i.importState === 'imported').length;
     const scheduled = items.filter(i => i.importState === 'scheduled').length;
     const pending = items.filter(i => i.importState === 'pending');
-    const attention = pending.filter(i => !i.facultyId || i.ocr === 'failed' || i.identity === 'mismatch'
+    const attention = pending.filter(i => !i.facultyId || i.ocr === 'failed' || i.identity === 'mismatch' || duplicateInBatch(items, i)
       || i.batchCheck?.status === 'blocked' || i.batchCheck?.status === 'failed' || i.batchCheck?.status === 'submitFailed').length;
     const busyNow = pending.filter(i => i.facultyId && i.ocr !== 'failed' && i.identity !== 'mismatch'
       && (i.ocr === 'queued' || i.ocr === 'reading' || i.identity === 'checking')).length;
@@ -47,12 +45,14 @@ export default function BulkSchedulePdfImporter() {
   }, [items]);
 
   const canReview = (i: ImportFile) => i.importState === 'pending' && i.ocr === 'done' && !!i.data
-    && !!i.facultyId && i.identity !== 'mismatch' && i.identity !== 'checking';
+    && !!i.facultyId && i.identity !== 'mismatch' && i.identity !== 'checking' && !duplicateInBatch(items, i);
 
   const statusCell = (i: ImportFile, nameMismatch: boolean) => {
     if (i.importState === 'imported') return <Badge colorScheme="green">Imported</Badge>;
     if (i.importState === 'scheduled') return <Badge colorScheme="blue">Scheduled</Badge>;
     if (nameMismatch) return <Badge colorScheme="red">Name does not match</Badge>;
+    if (i.fileBlocked) return <Badge colorScheme="red">Used by another account</Badge>;
+    if (duplicateInBatch(items, i)) return <Badge colorScheme="red">Same file twice</Badge>;
     if (i.batchCheck?.status === 'checking') return <Badge colorScheme="blue">Checking</Badge>;
     if (i.batchCheck?.status === 'submitting') return <Badge colorScheme="blue">Submitting</Badge>;
     if (i.alreadyImported && !i.importAgain) return <Badge colorScheme="orange">Already imported</Badge>;
@@ -63,7 +63,7 @@ export default function BulkSchedulePdfImporter() {
     if (i.ocr !== 'done' || i.identity === 'checking') return <Badge>{i.ocr === 'queued' ? 'Waiting' : 'Reading'}</Badge>;
     if (i.identity === 'mismatch') return <Badge colorScheme="red">Wrong faculty member</Badge>;
     if (!i.ownershipConfirmed) return <Badge colorScheme="orange">Confirm owner</Badge>;
-    if (i.alreadyImported || (i.fileHash && flags.firstByHash[i.fileHash] !== i.file.name)) return <Badge colorScheme="orange">Double-check</Badge>;
+    if (i.alreadyImported) return <Badge colorScheme="orange">Double-check</Badge>;
     return <Badge colorScheme="green">Ready to review</Badge>;
   };
 
@@ -76,6 +76,9 @@ export default function BulkSchedulePdfImporter() {
     if (nameMismatch) {
       return { status: 'error', message: 'The file name does not match this faculty member. Choose the right one, or confirm if the file name has a typo.' };
     }
+    // A refused or repeated file cannot be fixed with the checkbox, so say that first.
+    if (i.fileBlocked) return { status: 'error', message: i.error };
+    if (duplicateInBatch(items, i)) return { status: 'error', message: DUPLICATE_IN_BATCH };
     if (!i.ownershipConfirmed) {
       return { status: 'error', message: `Check the box to confirm this document belongs to ${nameOf(selectedFacultyId)}.` };
     }
@@ -96,9 +99,6 @@ export default function BulkSchedulePdfImporter() {
         return { status: 'error', message: 'Add an effectivity date in Review before submitting this PDF.' };
       }
       return { status: 'error', message: 'We could not check or submit this PDF. Open Review and try again.' };
-    }
-    if (!i.alreadyImported && i.fileHash && flags.firstByHash[i.fileHash] !== i.file.name) {
-      return { status: 'warning', message: 'This PDF may be a duplicate. Double-check it before submitting.' };
     }
     if (selectedFacultyId && i.importState === 'pending' && flags.perFaculty[selectedFacultyId] > 1) {
       return { status: 'warning', message: `Several PDFs are assigned to ${nameOf(selectedFacultyId)}. Review them before submitting.` };
@@ -228,7 +228,7 @@ export default function BulkSchedulePdfImporter() {
                               </Td>
                               <Td>
                                 <HStack spacing={1} justify="flex-end">
-                                  {i.ocr === 'failed' && <Button size="xs" variant="outline" isDisabled={batchBusy} onClick={() => actions.retryFile(i.id)}>Retry</Button>}
+                                  {i.ocr === 'failed' && !i.fileBlocked && <Button size="xs" variant="outline" isDisabled={batchBusy} onClick={() => actions.retryFile(i.id)}>Retry</Button>}
                                   {i.importState === 'pending' && <Button size="xs" colorScheme="blue" isDisabled={batchBusy || !canReview(i)}
                                     onClick={() => { if (!reviewId) actions.openReview(i.id); }}>
                                     {i.alreadyImported && !readyToSubmit ? 'Review anyway' : 'Review'}
