@@ -23,6 +23,7 @@ const ConsultationHours = require('../models/ConsultationHours');
 const { notify, fmtDate } = require('../utils/notify');
 const { fingerprint, replaceSchedule } = require('../utils/scheduleSwap');
 const { checkEffectivityDate, revalidate, applyImport, checkRestore } = require('../utils/scheduleImportService');
+const { classConflicts, withConflicts } = require('../utils/scheduleConflicts');
 const { activeImportsFilter } = require('../utils/scheduleStore');
 const { importTarget, newTabFor, markChanged, appointmentsForTab, effectiveDateFor } = require('../utils/importTab');
 const { ensureScheduleSets, loadTabContexts } = require('../utils/scheduleSetStore');
@@ -103,6 +104,7 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
     if (asksNew(newSchedule)) {
       const plan = await newTabFor(facultyId, newSchedule.name);
       const report = validateDraft(rows, { identityConfirmed: identityConfirmed === true, targetName: target.name });
+      withConflicts(report, await classConflicts(facultyId, rows.classes, req.user.role)); // Doc 11: classes in other accounts' schedules
       if (plan.error) { report.errors.push({ ...plan.error, ref: null }); report.ok = false; report.summary.errorCount += 1; }
       return res.json({ ...report, classes: rows.classes, consultationHours: rows.consultationHours, metadata: rows.metadata, workload: rows.workload,
         scheduleSetId: null, scheduleName: plan.name || null, clashes: [],
@@ -126,6 +128,7 @@ router.post('/validate', requireAuth(ALLOWED), async (req, res) => {
       approved: mine.filter(a => a.status === 'APPROVED'),
       pending: mine.filter(a => a.status === 'PENDING'),
     });
+    withConflicts(report, await classConflicts(facultyId, rows.classes, req.user.role)); // Doc 11: classes in other accounts' schedules
     // The fingerprint is of the tab the import fills.
     const current = await tab.store.load(facultyId);
     res.json({ ...report, classes: rows.classes, consultationHours: rows.consultationHours, metadata: rows.metadata, workload: rows.workload,
@@ -184,6 +187,7 @@ async function confirmNew(req, res, target, today) {
   const plan = await newTabFor(facultyId, newSchedule.name);
   if (plan.error) return res.status(400).json({ error: plan.error.message, code: plan.error.code });
   const check = revalidate({ classes, consultationHours, metadata, workload }, { identityConfirmed: identityConfirmed === true, targetName: target.name, approved: [], pending: [] });
+  if (check.rows) withConflicts(check, await classConflicts(facultyId, check.rows.classes, req.user.role));
   if (!check.ok) return res.status(422).json({ error: 'The schedule still has problems, so it was not applied.', errors: check.errors, warnings: check.warnings });
 
   const rows = check.rows;
@@ -262,6 +266,7 @@ router.post('/confirm', requireAuth(ALLOWED), async (req, res) => {
       // Check everything again on the server, against the appointments as they are right now
       const { approved, pending } = await upcoming(facultyId, store.setId);
       const check = revalidate({ classes, consultationHours, metadata, workload }, { identityConfirmed: identityConfirmed === true, targetName: target.name, approved, pending });
+      if (check.rows) withConflicts(check, await classConflicts(facultyId, check.rows.classes, req.user.role));
       if (!check.ok) return res.status(422).json({ error: 'The schedule still has problems, so it was not applied.', errors: check.errors, warnings: check.warnings });
 
       const rows = check.rows;

@@ -9,7 +9,7 @@ import type { ConfirmConfig } from './ConfirmAction';
 import type { ImportFile } from '../context/ImportSessionContext';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import { needsNameConfirmation } from '../utils/facultyMatch';
-import { fileNotes, IMPORT_CHECK_LINE, duplicateInBatch, DUPLICATE_IN_BATCH } from '../utils/scheduleImportMessages';
+import { fileNotes, IMPORT_CHECK_LINE, duplicateInBatch, DUPLICATE_IN_BATCH, scheduleClashes } from '../utils/scheduleImportMessages';
 
 const MAX_FILES = 10;
 
@@ -86,6 +86,8 @@ export default function BulkSchedulePdfImporter() {
     if (i.identity === 'mismatch') {
       return { status: 'error', message: 'This PDF does not seem to belong to the selected faculty member. Choose another faculty member or a different PDF.' };
     }
+    const clash = scheduleClashes(i.batchCheck?.report).blocked[0];
+    if (clash) return { status: 'error', message: clash };
     if (i.batchCheck?.report?.errors.length) {
       return { status: 'error', message: 'Fix the schedule issues in Review before submitting this PDF.' };
     }
