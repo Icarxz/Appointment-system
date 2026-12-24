@@ -110,3 +110,19 @@ test('Doc 11: an unreadable printed name is a notice for the person or for the c
   assert.equal(unreadableNameNote(''), 'The printed name could not be read, so it was not checked. Make sure this is your schedule.');
   assert.equal(unreadableNameNote('Pat Example'), "The printed name could not be read, so it was not checked. Make sure this is Pat Example's schedule.");
 });
+
+// CCIS Sync 11
+import { fileRefusal, FILE_USED_ELSEWHERE, sameFileNote, duplicateInBatch } from './scheduleImportMessages.ts';
+
+test('a file refused because another account imported it shows the server text, else the wording without a name', () => {
+  assert.equal(fileRefusal({ code: 'FILE_ALREADY_IMPORTED', error: 'This file was already imported for Test Faculty Two (schedule from Aug 10, 2026).' }), 'This file was already imported for Test Faculty Two (schedule from Aug 10, 2026).');
+  assert.equal(fileRefusal({ code: 'FILE_ALREADY_IMPORTED' }), FILE_USED_ELSEWHERE);
+  assert.equal(fileRefusal({ code: 'OCR_BUSY', error: 'busy' }), '');
+  assert.equal(fileRefusal(null), '');
+});
+
+test('the same file for the same account is a note, and the later copy in one list is the one blocked', () => {
+  assert.equal(sameFileNote('2026-06-01'), 'This exact PDF was already imported for this account (schedule effective 2026-06-01). You can still continue.');
+  const items = [{ id: 'a', fileHash: 'h1' }, { id: 'b', fileHash: 'h2' }, { id: 'c', fileHash: 'h1' }, { id: 'd', fileHash: '' }, { id: 'e', fileHash: '' }];
+  assert.deepEqual(items.map((i) => duplicateInBatch(items, i)), [false, false, true, false, false]);
+});
