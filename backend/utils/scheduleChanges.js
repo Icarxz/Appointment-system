@@ -37,9 +37,10 @@ function changeText(change) {
   const before = change.before && { type: change.type, ...change.before };
   const after = change.after && { type: change.type, ...change.after };
   if (!before || !after) return `${KIND_NAMES[change.kind]}: ${entryText(after || before)}`;
+  // "Old" / "New", the words the screens use for the two sides of a change (owner, Dec 27 2026).
   return nameText(before) === nameText(after)
-    ? `Changed: ${nameText(after)}, was ${whenText(before)}, now ${whenText(after)}`
-    : `Changed: was ${entryText(before)}, now ${entryText(after)}`;
+    ? `Changed: ${nameText(after)}. Old: ${whenText(before)}. New: ${whenText(after)}`
+    : `Changed: Old: ${entryText(before)}. New: ${entryText(after)}`;
 }
 
 // ---- comparing -----------------------------------------------------------------------------------------------------
