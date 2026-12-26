@@ -8,6 +8,7 @@ const startOutcomePrompt = require('./jobs/outcomePrompt');
 const startScheduleImportActivation = require('./jobs/scheduleImportActivation');
 const startSemesterCarryOver = require('./jobs/semesterCarryOver');
 const startAddedHoursExpiry = require('./jobs/addedHoursExpiry');
+const startRescheduleExpiry = require('./jobs/rescheduleExpiry'); // CCIS Sync 17: unanswered new-time offers lapse
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -44,6 +45,7 @@ app.use(express.json()); // Allows the server to accept JSON data in requests
 const facultyRoutes = require('./routes/faculty');
 app.use('/api/faculty', facultyRoutes);
 app.use('/api/faculty', require('./routes/scheduleSets')); // Doc 4: schedule tabs (add, rename, delete, Set active, per-tab save)
+app.use('/api/faculty', require('./routes/reschedule')); // CCIS Sync 17: a new time for an approved consultation appointment
 
 const authRoutes = require('./routes/auth');
 app.use('/api/auth', authRoutes); // This adds the /api/auth prefix
@@ -72,6 +74,7 @@ mongoose.connect(process.env.MONGO_URI)
     startScheduleImportActivation();
     startSemesterCarryOver();
     startAddedHoursExpiry();
+    startRescheduleExpiry();
 
     // Doc 1: say plainly if schedule rows still have no semester (scripts/migrateScheduleSemesters.js has not run).
     // The server keeps working either way: such rows are read as each faculty member's only schedule.

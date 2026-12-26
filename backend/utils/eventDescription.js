@@ -1,5 +1,15 @@
 const ROLE_LABELS = { STUDENT: 'Student', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admin' };
 
+// "Dec 9, 2026 at 3:30 PM" from a date "2026-12-09" and a time "15:30" (CCIS Sync 17 history lines).
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function dateTimeText(date, time) {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''));
+  const t = /^(\d{1,2}):(\d{2})$/.exec(String(time || ''));
+  if (!d || !t) return 'another time';
+  const h = Number(t[1]);
+  return `${MONTHS[Number(d[2]) - 1]} ${Number(d[3])}, ${d[1]} at ${((h + 11) % 12) + 1}:${t[2]} ${h >= 12 ? 'PM' : 'AM'}`;
+}
+
 const termName = (details) => [details.term, details.academicYear].filter(Boolean).join(' ') || 'unnamed';
 
 function describeEvent(event = {}) {
@@ -113,6 +123,18 @@ function describeEvent(event = {}) {
       return 'Consultation completed.';
     case 'CONSULTATION_LOG_UPDATED':
       return 'Consultation log updated.';
+    case 'APPOINTMENT_RESCHEDULED': {
+      const old = dateTimeText(details.fromDate, details.fromTime);
+      const next = dateTimeText(details.toDate, details.toTime);
+      switch (details.action) {
+        case 'OFFERED': return `New time offered: ${next} (the appointment is on ${old}).`;
+        case 'ACCEPTED': return `The student accepted the new time. Appointment moved from ${old} to ${next}.`;
+        case 'DECLINED': return `The student declined the new time (${next}). The appointment stays on ${old}.`;
+        case 'CHOSEN': return `The student chose another time. Appointment moved from ${old} to ${next}.`;
+        case 'LAPSED': return `The new time (${next}) was not answered in time. The appointment stays on ${old}.`;
+        default: return 'Appointment time changed.';
+      }
+    }
     case 'APPEAL_SUBMITTED':
       return 'Reason added to a missed or cancelled appointment.';
     default:

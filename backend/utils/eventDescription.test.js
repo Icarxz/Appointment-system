@@ -91,3 +91,12 @@ test('log in, log out and term events read plainly', () => {
   assert.deepEqual(eventDetailLines({ eventType: 'TERM_UPDATED', details: { ...term, changes: [{ field: 'endDate', from: '2026-07-03', to: '2026-07-10' }] } }),
     ['End date: Jul 3, 2026 to Jul 10, 2026']);
 });
+
+test('CCIS Sync 17: a new time offered for an approved appointment, and each answer, with the old and new time', () => {
+  const ev = (action) => describeEvent({ eventType: 'APPOINTMENT_RESCHEDULED', details: { action, fromDate: '2026-12-09', fromTime: '14:30', toDate: '2026-12-10', toTime: '09:00' } });
+  assert.equal(ev('OFFERED'), 'New time offered: Dec 10, 2026 at 9:00 AM (the appointment is on Dec 9, 2026 at 2:30 PM).');
+  assert.equal(ev('ACCEPTED'), 'The student accepted the new time. Appointment moved from Dec 9, 2026 at 2:30 PM to Dec 10, 2026 at 9:00 AM.');
+  assert.equal(ev('DECLINED'), 'The student declined the new time (Dec 10, 2026 at 9:00 AM). The appointment stays on Dec 9, 2026 at 2:30 PM.');
+  assert.equal(ev('CHOSEN'), 'The student chose another time. Appointment moved from Dec 9, 2026 at 2:30 PM to Dec 10, 2026 at 9:00 AM.');
+  assert.equal(ev('LAPSED'), 'The new time (Dec 10, 2026 at 9:00 AM) was not answered in time. The appointment stays on Dec 9, 2026 at 2:30 PM.');
+});
