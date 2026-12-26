@@ -28,7 +28,7 @@ const {
   touchSemester, appointmentsInSemester, batchStore, adoptLegacyRows, editorSemesters, weekPatternOn, loadSemesterSchedule,
 } = require('../utils/scheduleResolver');
 const ScheduleSet = require('../models/ScheduleSet');
-const { onDatesUsingTab, offersClearOfClasses } = require('../utils/tabReads');
+const { onDatesUsingTab, offersClearOfClasses, weekHours } = require('../utils/tabReads');
 const { validateEntryShape, findConflicts, entriesConflict, describe: describeEntry, WEEK_SETS, effectiveSet, isExpired } = require('../utils/scheduleRules');
 const { planBatch, applyWrites, invertWrites } = require('../utils/scheduleBatch');
 const { isValidDateString } = require('../utils/termCalendar');
@@ -1245,11 +1245,19 @@ router.post('/added-hours', requireAuth(['FACULTY', 'DEAN']), async (req, res) =
 });
 
 // Weekly ("Every week") added hours of any faculty member in effect on a date; "This week only" ones are not included.
+// CCIS Sync 16: ?withDated=1 also gives the "This week only" hours dated Monday to Sunday of that week, with repeat and
+// date (the Master Schedule draws both kinds).
 router.get('/added-hours/of/:facultyId', requireAuth(ALL_ROLES), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.facultyId)) return res.status(400).json({ error: 'Invalid faculty id.' });
     const date = readDate(req);
     if (!date) return res.status(400).json({ error: 'Use a date like 2026-08-10.' });
+    if (req.query.withDated === '1') {
+      const rows = weekHours(await loadDatedSchedule(req.params.facultyId), date).added;
+      return res.json(rows.sort(byDayTime).map(({ _id, dayOfWeek, startTime, endTime, weekSet, repeat, date: on }) => ({
+        _id, dayOfWeek, startTime, endTime, weekSet: weekSet || 'ALL', repeat: repeat !== false, ...(repeat === false ? { date: on } : {}),
+      })));
+    }
     const rows = (await weekPatternOn(req.params.facultyId, date)).added; // Doc 4: the tab in use that week
     res.json(rows.sort(byDayTime)
       .map(({ _id, dayOfWeek, startTime, endTime, weekSet }) => ({ _id, dayOfWeek, startTime, endTime, weekSet: weekSet || 'ALL' })));
