@@ -174,6 +174,57 @@
   .consultation-print-counts th { font-size: 8.5px; font-weight: 700; text-transform: uppercase; }
   .consultation-print-counts tfoot td { font-weight: 700; }
 
+  /* CCIS Sync 14: the printable weekly schedule (SchedulePrintSheet.tsx). The sheet sits directly in <body>; while
+     body.printing-schedule is set, everything but the sheet being printed (.schedule-print-target) is left out. One landscape page. */
+  body.printing-schedule > :not(.schedule-print-target) { display: none !important; }
+  body.printing-schedule .schedule-print-target,
+  body.printing-schedule .schedule-print-target * { visibility: visible; }
+  .schedule-print-root:not(.schedule-print-target) { display: none !important; } /* never a blank page under another print */
+  @page schedule-sheet { size: A4 landscape; margin: 0; }
+  .schedule-print-sheet {
+    page: schedule-sheet;
+    box-sizing: border-box;
+    height: 209mm; /* A4 landscape (210 mm) less a hair, so it never spills onto a second page */
+    padding: 8mm 9mm 7mm;
+    display: flex;
+    flex-direction: column;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 9px;
+    line-height: 1.2;
+    color: #000;
+    background: #fff;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .schedule-print-head { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 3mm; border-bottom: 1.5px solid #000; margin-bottom: 2mm; font-size: 10px; }
+  .schedule-print-name { font-size: 15px; font-weight: 700; margin-bottom: 1px; }
+  .schedule-print-status { margin-top: 2px; font-weight: 700; }
+  .schedule-print-date { font-size: 9px; }
+  .schedule-print-grid { flex: 1; display: grid; grid-template-rows: 6mm 1fr; min-height: 0; border: 1px solid #000; }
+  .schedule-print-corner,
+  .schedule-print-day { border-bottom: 1px solid #000; border-left: 1px solid #000; font-weight: 700; font-size: 10px; display: flex; align-items: center; justify-content: center; }
+  .schedule-print-corner { border-left: 0; }
+  .schedule-print-times,
+  .schedule-print-col { position: relative; }
+  .schedule-print-col { border-left: 1px solid #000; }
+  .schedule-print-times span { position: absolute; right: 1.5mm; transform: translateY(-50%); font-size: 7.5px; white-space: nowrap; }
+  .schedule-print-times span:first-child { transform: none; }
+  .schedule-print-times span:last-child { transform: translateY(-100%); }
+  .schedule-print-rule { position: absolute; left: 0; right: 0; border-top: 0.5px solid #bbb; }
+  .schedule-print-block {
+    position: absolute; left: 0.8mm; right: 0.8mm; box-sizing: border-box; overflow: hidden;
+    padding: 0.6mm 1mm; border: 1px solid #000; border-radius: 1mm; background: #fff; font-size: 8px; line-height: 1.15;
+  }
+  .schedule-print-block.is-consultation { background: #e5e5e5; }
+  .schedule-print-block.is-added { border-style: dashed; border-width: 1.2px; }
+  .schedule-print-title { font-weight: 700; }
+  .schedule-print-key { display: flex; gap: 6mm; margin-top: 2mm; font-size: 8.5px; align-items: center; }
+  .schedule-print-key span { display: inline-flex; align-items: center; gap: 1.5mm; }
+  .schedule-print-swatch { display: inline-block; width: 4mm; height: 3mm; border: 1px solid #000; border-radius: 0.6mm; background: #fff; }
+  .schedule-print-swatch.is-consultation { background: #e5e5e5; }
+  .schedule-print-swatch.is-added { border-style: dashed; }
+
   /* Analytics reports: ExportBar adds this class to <body> while the print dialog is open. */
   body.printing-report #printable-report,
   body.printing-report #printable-report * { visibility: visible; }

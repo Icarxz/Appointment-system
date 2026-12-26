@@ -11,6 +11,9 @@ import { friendlyError, responseError } from '../utils/friendlyError';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import { fileNameQuestion } from '../utils/facultyMatch';
 import ScheduleChangeList from './ScheduleChangeList';
+import SchedulePrintSheet from './SchedulePrintSheet';
+import { printSchedule } from '../utils/printSchedule';
+import { draftPrintEntries } from '../utils/schedulePrint';
 import { changeSummary, effectiveDate, effectiveText } from '../utils/scheduleChanges';
 import { affectedLine, MAX_TAB_NAME } from '../utils/scheduleTabs';
 import type { AffectedAppointment, TabsInfo } from '../utils/scheduleTabs';
@@ -361,6 +364,8 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
                   <Button variant="ghost" onClick={discard}>Cancel / Discard</Button>
                   <Button variant="ghost" onClick={close}>Minimize</Button>
                   {state.kind === 'single' && <Button variant="ghost" onClick={reset} title={fileHash ? `File fingerprint ${fileHash.slice(0, 12)}` : undefined}>Choose another file</Button>}
+                  {/* Panelist request 3 (owner, Dec 26 2026): the New schedule can be checked on paper before it is saved. */}
+                  {single && hasDraft && <Button variant="outline" colorScheme="blue" onClick={() => printSchedule('printable-schedule-new')} title="Print the New schedule on one page, or save it as a PDF. It is not saved yet.">Print / Save as PDF</Button>}
                 </HStack>
                 <Button colorScheme="blue" onClick={check} isLoading={busy}>Check schedule</Button>
               </HStack>
@@ -369,6 +374,11 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
         </ModalBody>
       </ModalContent>
       <ConfirmAction config={confirmCfg} onClose={() => setConfirmCfg(null)} />
+      {isOpen && single && hasDraft && (
+        <SchedulePrintSheet sheetId="printable-schedule-new" personName={facultyName} scheduleName={chosen?.name || newName || 'New schedule'}
+          term={[parsed?.metadata.term, parsed?.metadata.academicYear ? `AY ${parsed.metadata.academicYear}` : ''].filter(Boolean).join(', ')}
+          status="New schedule, not saved yet" entries={draftPrintEntries(classes, hours)} />
+      )}
     </Modal>
   );
 }
