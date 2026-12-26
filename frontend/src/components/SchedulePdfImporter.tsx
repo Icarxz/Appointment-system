@@ -66,6 +66,8 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
   const datedByForm = state.kind === 'bulk'; // Doc 8 Part C: only several PDFs at once keep the form's date; Edit Schedule applies it today
   const startsOn = datedByForm && effDate > today ? effDate : today;
   const scheduleTabs = single && chosen ? tabs : null; // the bulk import fills the schedule in use on the date
+  // The first day of the New schedule, for "Old (until ...)" / "New (from ...)" in the list; null while it is on standby or the date is not chosen yet.
+  const newFrom = !isNew && (dateChosen || !datedByForm) ? effectiveDate(scheduleTabs, chosen?._id || '', startsOn) : null;
   const effective = isNew ? effectiveText({ date: null, today, name: report?.scheduleName || newName || 'the new schedule' }) : dateChosen || !datedByForm
     ? effectiveText({ date: effectiveDate(scheduleTabs, chosen?._id || '', startsOn), today, from: startsOn, name: chosen?.name || '' })
     : '';
@@ -331,7 +333,7 @@ export default function SchedulePdfImporter({ facultyId, facultyName, mode, isOp
               {report?.changes ? (
                 <Box borderWidth="1px" borderRadius="md" p={3} role="group" aria-label="What changed">
                   <Text fontWeight={700} mb={2}>{isNew ? `What is in ${report.scheduleName || newName || 'the new schedule'}` : `What changed${chosen ? ` in ${chosen.name}` : ''}`}</Text>
-                  <ScheduleChangeList changes={report.changes} effective={effective || 'the effectivity date you choose before you confirm'}
+                  <ScheduleChangeList changes={report.changes} from={newFrom} effective={effective || 'the effectivity date you choose before you confirm'}
                     emptyText="Nothing changed: this PDF has the same classes and consultation hours as the current schedule." />
                   {datedByForm && dateChosen && effDate < today && <Text fontSize="xs" color={muted}>The effectivity date, {effDate}, has passed, so the schedule takes effect when you confirm it.</Text>}
                 </Box>

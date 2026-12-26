@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Badge, Box, Button, List, ListItem, Text, useColorModeValue } from '@chakra-ui/react';
-import { changeParts, changeSummary, KIND_NAMES, KINDS } from '../utils/scheduleChanges';
+import { changeParts, changeSummary, KIND_NAMES, KINDS, sideLabels } from '../utils/scheduleChanges';
 import type { ChangeKind, EventChanges, ScheduleChange } from '../utils/scheduleChanges';
 
 const COLORS: Record<ChangeKind, string> = { added: 'green', removed: 'red', changed: 'orange' };
@@ -15,9 +15,12 @@ interface Props {
   /** The Admin's view: consultation hours changed too, but only the faculty member sees them. */
   hoursChanged?: boolean;
   emptyText?: string;
+  /** The first day of the new schedule ('YYYY-MM-DD'), for "Old (until ...)" and "New (from ...)"; leave out when not known. */
+  from?: string | null;
 }
 
-export default function ScheduleChangeList({ changes, effective, heading, hoursChanged, emptyText = 'Nothing changed.' }: Props) {
+export default function ScheduleChangeList({ changes, effective, heading, hoursChanged, emptyText = 'Nothing changed.', from }: Props) {
+  const side = sideLabels(from);
   const muted = useColorModeValue('gray.600', 'gray.400');
   const line = useColorModeValue('gray.200', 'whiteAlpha.300');
   return (
@@ -37,8 +40,8 @@ export default function ScheduleChangeList({ changes, effective, heading, hoursC
                 return (
                   <ListItem key={i}>
                     {p.name && <Text>{p.name}</Text>}
-                    <Text color={muted}>Was: {p.was}</Text>
-                    <Text>Now: {p.now}</Text>
+                    <Text color={muted}><b>{side.old}:</b> {p.was}</Text>
+                    <Text><b>{side.new}:</b> {p.now}</Text>
                   </ListItem>
                 );
               })}
@@ -56,7 +59,7 @@ export default function ScheduleChangeList({ changes, effective, heading, hoursC
 export function EventChangeList({ info }: { info: EventChanges }) {
   const [open, setOpen] = useState(false);
   const muted = useColorModeValue('gray.600', 'gray.400');
-  const { changes, effective, scheduleName, hoursChanged } = info;
+  const { changes, effective, scheduleName, hoursChanged, fromDay } = info;
   const count = changes && (changes.length ? changeSummary(changes) : hoursChanged ? 'Consultation hours changed' : 'Nothing changed');
   return (
     <Box pb={2}>
@@ -67,7 +70,7 @@ export function EventChangeList({ info }: { info: EventChanges }) {
             {open ? 'Hide what changed' : 'Show what changed'}
           </Button>
           <Box mt={1} display={open ? 'block' : 'none'} sx={{ '@media print': { display: 'block' } }}>
-            <ScheduleChangeList changes={changes} hoursChanged={hoursChanged} />
+            <ScheduleChangeList changes={changes} hoursChanged={hoursChanged} from={fromDay} />
           </Box>
         </>
       )}

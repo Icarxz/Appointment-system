@@ -14,6 +14,7 @@ import {
   resizeInterval, timeToMinutes, type CalendarPlacement,
 } from '../utils/calendarMath';
 import { CLASS_DAYS, CONSULTATION_DAYS, DAY_LONG, DAY_SHORT, visibleDays } from '../utils/daySettings';
+import { TERMS } from '../utils/terms';
 import {
   blockingIssueMessage, classHoursLabel, IMPORT_BLOCKING_ACTION, rowCheckMessages,
 } from '../utils/scheduleImportMessages';
@@ -126,6 +127,16 @@ function displayDay(day: number): number {
   return Number.isInteger(day) && day >= 0 && day <= 6 ? day : 1;
 }
 
+// In "Both" (panelist request 4) every block says which schedule it is in, in words, so the two can be told apart
+// without colour: a small "Current" or "New" tag, on its own line when the block is tall enough, else before the name.
+const TAG_LINE_MIN_HEIGHT = 40; // px: room for the tag, the name and the time (a 1-hour block is 46px)
+function LayerTag({ label, ownLine }: { label: string; ownLine: boolean }) {
+  return (
+    <Box as="span" display={ownLine ? 'table' : 'inline-block'} mb={ownLine ? '1px' : 0} mr="3px" px="3px" lineHeight="12px" fontSize="8px" fontWeight="800" textTransform="uppercase"
+      letterSpacing="0.04em" borderWidth="1px" borderColor="currentColor" borderRadius="sm" verticalAlign="1px">{label}</Box>
+  );
+}
+
 function isFutureDate(date: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(date)
     && date > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
@@ -149,6 +160,10 @@ export default function ScheduleDraftCalendar() {
   const currentConsultBg = useColorModeValue('#dcfce7', '#1f2937');
   const errorBg = useColorModeValue('#fee2e2', '#4c1d1d');
   const warningBg = useColorModeValue('#fef3c7', '#4a3a12');
+  const currentEdge = useColorModeValue('#64748b', '#94a3b8');
+  const errorFg = useColorModeValue('red.900', 'red.100'); // dark mode: light text, else it vanishes on the dark red
+  const warningFg = useColorModeValue('orange.900', 'orange.100');
+  const currentFg = useColorModeValue('#334155', '#cbd5e1');
   const { classes, hours, facultyId, report, parsed, effDate, minimized, scheduleSetId, kind, newScheduleName } = state;
   // Doc 4: compare with the schedule tab the import fills (single import), else with the week in use today.
   const tabId = kind === 'single' ? scheduleSetId : '';
@@ -383,7 +398,7 @@ export default function ScheduleDraftCalendar() {
           px={1}
           py="1px"
           bg={hasError ? errorBg : hasWarning ? warningBg : item.type === 'class' ? classBg : consultBg}
-          color={hasError ? 'red.900' : hasWarning ? 'orange.900' : item.type === 'class' ? classFg : consultFg}
+          color={hasError ? errorFg : hasWarning ? warningFg : item.type === 'class' ? classFg : consultFg}
           borderWidth="1px"
           borderColor={hasError ? 'red.500' : hasWarning ? 'orange.500' : 'transparent'}
           borderStyle={hasWarning && !hasError ? 'dashed' : 'solid'}
@@ -399,7 +414,8 @@ export default function ScheduleDraftCalendar() {
           }}
         >
           <Box minW={0} textAlign="left">
-            <Text fontSize="10px" fontWeight="700" noOfLines={1}>{eventName(item)}</Text>
+            {split && position.height >= TAG_LINE_MIN_HEIGHT && <LayerTag label={TERMS.scheduleNew} ownLine />}
+            <Text fontSize="10px" fontWeight="700" noOfLines={1}>{split && position.height < TAG_LINE_MIN_HEIGHT && <LayerTag label={TERMS.scheduleNew} ownLine={false} />}{eventName(item)}</Text>
             <Text fontSize="9px" noOfLines={1}>{formatClock(item.startTime)}–{formatClock(item.endTime)}</Text>
           </Box>
           <Box
@@ -438,16 +454,18 @@ export default function ScheduleDraftCalendar() {
         zIndex={1}
         overflow="hidden"
         borderRadius="sm"
-        borderWidth="1px"
-        borderColor={border}
+        borderWidth="2px"
+        borderStyle="dotted"
+        borderColor={currentEdge}
         bg={bg}
-        opacity={0.45}
+        color={currentFg}
         pointerEvents="none"
         px={1}
         py="1px"
-        title={`Current: ${item.subject || item.label || 'Consultation hours'} ${formatClock(item.startTime)}–${formatClock(item.endTime)}`}
+        title={`${TERMS.scheduleCurrent}: ${item.subject || item.label || 'Consultation hours'} ${formatClock(item.startTime)}–${formatClock(item.endTime)}`}
       >
-        <Text fontSize="10px" fontWeight="600" noOfLines={1}>{item.subject || item.label || 'Consultation hours'}</Text>
+        {split && position.height >= TAG_LINE_MIN_HEIGHT && <LayerTag label={TERMS.scheduleCurrent} ownLine />}
+        <Text fontSize="10px" fontWeight="600" noOfLines={1}>{split && position.height < TAG_LINE_MIN_HEIGHT && <LayerTag label={TERMS.scheduleCurrent} ownLine={false} />}{item.subject || item.label || 'Consultation hours'}</Text>
         <Text fontSize="9px" noOfLines={1}>{formatClock(item.startTime)}–{formatClock(item.endTime)}</Text>
       </Box>
     );
@@ -485,7 +503,7 @@ export default function ScheduleDraftCalendar() {
               aria-pressed={view === option}
               onClick={() => setView(option)}
             >
-              {option === 'current' ? 'Current' : option === 'imported' ? 'Imported' : 'Both'}
+              {option === 'current' ? TERMS.scheduleCurrent : option === 'imported' ? TERMS.scheduleNew : 'Both'}
             </Button>
           ))}
         </HStack>}
@@ -604,10 +622,11 @@ export default function ScheduleDraftCalendar() {
       </Box>
 
       <HStack spacing={4} fontSize="xs" color={muted} wrap="wrap">
-        <HStack><Box w="12px" h="12px" bg={classBg} borderRadius="sm" /><Text>Imported class</Text></HStack>
-        <HStack><Box w="12px" h="12px" bg={consultBg} borderRadius="sm" /><Text>Imported consultation hours</Text></HStack>
+        <HStack><Box w="12px" h="12px" bg={classBg} borderRadius="sm" /><Text>{isNew ? 'Class' : `${TERMS.scheduleNew} class`}</Text></HStack>
+        <HStack><Box w="12px" h="12px" bg={consultBg} borderRadius="sm" /><Text>{isNew ? 'Consultation hours' : `${TERMS.scheduleNew} consultation hours`}</Text></HStack>
         <HStack><Box w="12px" h="12px" bg={warningBg} borderWidth="1px" borderStyle="dashed" borderColor="orange.500" borderRadius="sm" /><Text>Double-check</Text></HStack>
-        {!isNew && <HStack><Box w="12px" h="12px" bg={currentClassBg} opacity={0.5} borderWidth="1px" borderColor={border} borderRadius="sm" /><Text>Current schedule (faint)</Text></HStack>}
+        {!isNew && <HStack><Box w="12px" h="12px" bg={currentClassBg} borderWidth="2px" borderStyle="dotted" borderColor={currentEdge} borderRadius="sm" /><Text>{TERMS.scheduleCurrent} schedule (dotted outline)</Text></HStack>}
+        {view === 'both' && <Text>In Both: {TERMS.scheduleCurrent} on the left of each day, {TERMS.scheduleNew} on the right.</Text>}
       </HStack>
       <Text fontSize="xs" color={muted}>Click a class or consultation block to edit it, drag it to move it, or drag its bottom edge to change its length. Click an empty 30-minute slot to add a class or consultation block.</Text>
 
