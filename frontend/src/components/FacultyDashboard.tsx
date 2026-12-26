@@ -49,6 +49,8 @@ import { GENDER_OPTIONS, matchesGender, parseCohort, GenderBadge, PersonCell, Fi
 import HistoryPage from './HistoryPage';
 import { usePersistentPage } from '../utils/usePersistentPage';
 import { weekdayColumn } from '../utils/weekUtils';
+import { buildMasterEvents, gridHours } from '../utils/masterScheduleEvents.ts';
+import MasterScheduleBlock from './MasterScheduleBlock';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TYPES
@@ -56,22 +58,6 @@ import { weekdayColumn } from '../utils/weekUtils';
 
 type Page      = "status" | "schedule" | "requests" | "log" | "analytics" | "profile" | "hours" | "history";
 type ViewMode  = "week" | "day";
-type EventType = "teaching" | "appointment" | "consultation" | "note";
-
-interface ScheduleEvent {
-  id:          string;
-  subject:     string;     
-  section:     string;     
-  room:        string;     
-  type:        EventType;
-  completed?:  boolean;
-  dayOfWeek:   number;
-  startHour:   number;
-  startMinute: number;
-  endHour:     number;
-  endMinute:   number;
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // CONSTANTS & HELPERS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -81,8 +67,6 @@ const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 // Stored day (0 = Sunday ... 6 = Saturday) -> column on screen (0 = Monday ... 6 = Sunday)
 const columnOfStoredDay = (d: number) => (d + 6) % 7;
 const timeToMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
-const START_HOUR = 7;
-const END_HOUR   = 20;
 const SLOT_PX = 30;
 
 const INTERVENTION_OPTIONS = [
@@ -100,8 +84,6 @@ const interventionChoice = (value = '') =>
 const interventionOtherText = (value = '') =>
   value && value !== 'Others' && !INTERVENTION_OPTIONS.includes(value as typeof INTERVENTION_OPTIONS[number]) ? value : '';
 
-const TOTAL_SLOTS = (END_HOUR - START_HOUR) * 2;
-const GRID_HEIGHT = TOTAL_SLOTS * SLOT_PX;
 
 function getWeekDates(offset: number): Date[] {
   const today  = new Date();
@@ -168,15 +150,6 @@ function minutesToTime(mins: number): string {
 // True if the time range aStart-aEnd overlaps bStart-bEnd at all (times given as 'HH:MM')
 function timeRangesOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
   return timeToMinutes(aStart) < timeToMinutes(bEnd) && timeToMinutes(bStart) < timeToMinutes(aEnd);
-}
-
-function getEventPos(event: ScheduleEvent): { top: number; height: number } {
-  const startSlot = (event.startHour - START_HOUR) * 2 + event.startMinute / 30;
-  const endSlot   = (event.endHour   - START_HOUR) * 2 + event.endMinute   / 30;
-  return {
-    top:    Math.max(0, startSlot) * SLOT_PX,
-    height: Math.max(28, (endSlot - startSlot) * SLOT_PX - 2),
-  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -259,6 +232,8 @@ export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canIm
   // Added (extra weekly) consultation hours, read only here: the notice date picker shows them. They are edited in
   // Master Schedule > Edit Schedule (ScheduleEditor.tsx).
   const [addedHours, setAddedHours] = useState<any[]>([]);
+  // The Master Schedule grid's added hours: every week ones and the "This week only" ones of the week shown.
+  const [weekAddedHours, setWeekAddedHours] = useState<any[]>([]);
   useEffect(() => {
     authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/added-hours`)
       .then(res => res.json())
@@ -404,10 +379,22 @@ const saveConsultLogChanges = async (apt: any) => {
   const weekDates = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
   // The Monday of the week shown, "YYYY-MM-DD": with Alternate weekly on, another week may use another schedule (Doc 4).
   const shownMonday = `${weekDates[0].getFullYear()}-${String(weekDates[0].getMonth() + 1).padStart(2, '0')}-${String(weekDates[0].getDate()).padStart(2, '0')}`;
-  // Monday to Friday always. Saturday / Sunday only when this faculty has a class that day, or "Show weekend" is on
-  // (a weekend column that holds a class is always shown). Weekend columns are for notes only: no consultation hours or requests.
-  const weekColumns = visibleDays({ classDays: mySchedule.map((c: any) => c.dayOfWeek), showWeekend }).map(columnOfStoredDay);
-  const weekendHasClass = mySchedule.some((c: any) => c.dayOfWeek === 0 || c.dayOfWeek === 6);
+  // ── MASTER SCHEDULE BLOCKS (CCIS Sync 16, utils/masterScheduleEvents.ts) ──────
+  // Classes, official and added consultation hours, approved / completed consultations at their real length, pending
+  // requests and notes of the week shown; the grid stretches its hours to show every block.
+  const masterEvents = useMemo(() => buildMasterEvents({
+    weekDates: weekDates.map(toISODate),
+    classes: mySchedule, official: myConsultHours, added: weekAddedHours,
+    appointments: myAppointments, notes: personalEvents,
+  }), [mySchedule, myConsultHours, weekAddedHours, myAppointments, personalEvents, weekDates]);
+  const { startHour: gridStartHour, endHour: gridEndHour } = gridHours(masterEvents);
+  const totalSlots = (gridEndHour - gridStartHour) * 2;
+  const gridHeight = totalSlots * SLOT_PX;
+  // Monday to Friday always. Saturday / Sunday only when that day holds a class, added consultation hours or a
+  // consultation / request this week (CCIS Sync 16; added hours may be on a weekend, Doc 3 Q4), or "Show weekend" is on.
+  const weekendInUse = masterEvents.filter(e => e.kind !== 'note' && e.column >= 5).map(e => (e.column + 1) % 7);
+  const weekColumns = visibleDays({ classDays: [...mySchedule.map((c: any) => c.dayOfWeek), ...weekendInUse], showWeekend }).map(columnOfStoredDay);
+  const weekendHasClass = weekendInUse.length > 0;
   const weekLabel = formatWeekLabel(weekDates.slice(0, Math.max(...weekColumns) + 1));
   const visibleDayIndices = viewMode === "week" ? weekColumns : [focusDay];
 
@@ -431,6 +418,9 @@ const saveConsultLogChanges = async (apt: any) => {
     consult: "#8b5cf6", // purple, distinct from teach (blue) and appt (green)
     consultBg:   dk ? "#241b42" : "#ede9fe",
     consultText: dk ? "#c4b5fd" : "#5b21b6",
+    added:     "#c026d3", // fuchsia: added consultation hours, next to the official ones (purple) but told apart
+    addedBg:   dk ? "#3b1340"   : "#fae8ff",
+    addedText: dk ? "#f0abfc"   : "#86198f",
     appt:      "#059669",
     apptBg:    dk ? "#0d2e22"   : "#d1fae5",
     apptText:  dk ? "#6ee7b7"   : "#065f46",
@@ -460,6 +450,8 @@ const saveConsultLogChanges = async (apt: any) => {
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-outcomes/${userId}`), setLogOutcomes);
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}?date=${shownMonday}`), setMySchedule);
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}?date=${shownMonday}`), setMyConsultHours);
+    // CCIS Sync 16: the added consultation hours of the week shown, "This week only" ones included (Master Schedule grid).
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/added-hours/of/${userId}?date=${shownMonday}&withDated=1`), setWeekAddedHours);
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notices/mine`), setMyNotices);
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notes/${userId}`), setPersonalEvents);
   };
@@ -605,13 +597,10 @@ const saveConsultLogChanges = async (apt: any) => {
 
   // A note can't be placed on top of a teaching block or consultation hours for that day/date.
   // (Overlapping an already-approved appointment is still blocked too, to keep the slot unambiguous.)
+  // Added hours, pending requests and other notes do not block a note (as before CCIS Sync 16).
   const isSlotBlocked = (dayIndex: number, startTime: string, endTime: string): boolean => {
-    const dayEvts = dynamicEvents.filter(e => e.dayOfWeek === dayIndex && e.type !== "note");
-    return dayEvts.some(e => {
-      const evStart = `${String(e.startHour).padStart(2, '0')}:${String(e.startMinute).padStart(2, '0')}`;
-      const evEnd = `${String(e.endHour).padStart(2, '0')}:${String(e.endMinute).padStart(2, '0')}`;
-      return timeRangesOverlap(startTime, endTime, evStart, evEnd);
-    });
+    const dayEvts = masterEvents.filter(e => e.column === dayIndex && (e.kind === "teaching" || e.kind === "consultation" || e.kind === "appointment"));
+    return dayEvts.some(e => timeRangesOverlap(startTime, endTime, minutesToTime(e.start), minutesToTime(e.end)));
   };
 
   const handleSaveNote = async () => {
@@ -805,85 +794,6 @@ const saveConsultLogChanges = async (apt: any) => {
     } finally { setMissBusy(false); }
   };
 
-  // ── DYNAMIC DATA TRANSLATOR ──────────────────────────────────
-  const dynamicEvents = useMemo(() => {
-    const generated: ScheduleEvent[] = [];
-
-    myConsultHours.forEach(block => {
-      const [sH, sM] = block.startTime.split(':').map(Number);
-      const [eH, eM] = block.endTime.split(':').map(Number);
-      generated.push({
-        id: block._id,
-        subject: "Consultation Hours",
-        section: "",
-        room: "",
-        type: "consultation",
-        dayOfWeek: columnOfStoredDay(block.dayOfWeek),
-        startHour: sH, startMinute: sM,
-        endHour: eH, endMinute: eM
-      });
-    });
-
-    mySchedule.forEach(sched => {
-      const [sH, sM] = sched.startTime.split(':').map(Number);
-      const [eH, eM] = sched.endTime.split(':').map(Number);
-      
-      let subject = sched.subject;
-      let section = "";
-      if (subject.includes('(')) {
-          const parts = subject.split('(');
-          subject = parts[0].trim();
-          section = parts[1].replace(')', '').trim();
-      }
-
-      generated.push({
-        id: sched._id,
-        subject,
-        section,
-        room: sched.room,
-        type: "teaching",
-        dayOfWeek: columnOfStoredDay(sched.dayOfWeek), 
-        startHour: sH,
-        startMinute: sM,
-        endHour: eH,
-        endMinute: eM
-      });
-    });
-
-    // Keep completed consultations visible on the master schedule too, so the
-    // weekly grid still shows who/when even after sign-off — just labeled.
-    const approvedApts = myAppointments.filter(a => a.status === 'APPROVED' || a.status === 'COMPLETED');
-    approvedApts.forEach(apt => {
-        const aptDate = new Date(apt.date);
-        const dayIndex = weekDates.findIndex(wd => 
-          wd.getFullYear() === aptDate.getFullYear() && 
-          wd.getMonth() === aptDate.getMonth() && 
-          wd.getDate() === aptDate.getDate()
-        );
-        
-        if (dayIndex !== -1) {
-          const [sH, sM] = apt.time.split(':').map(Number);
-          let eH = sH + 1; 
-          if (eH > 20) eH = 20; 
-          
-          generated.push({
-              id: apt._id,
-              subject: apt.studentName,
-              section: apt.studentSection || '',
-              room: apt.reason,
-              type: "appointment",
-              completed: apt.status === 'COMPLETED',
-              dayOfWeek: dayIndex,
-              startHour: sH,
-              startMinute: sM,
-              endHour: eH,
-              endMinute: sM
-          });
-        }
-    });
-
-    return generated;
-  }, [mySchedule, myAppointments, weekDates, myConsultHours]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER
@@ -994,7 +904,7 @@ const saveConsultLogChanges = async (apt: any) => {
                 )}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                <button className="touch-target" aria-pressed={showWeekend} title={weekendHasClass ? "A weekend column that has classes is always shown" : "Show empty Saturday and Sunday columns (weekends are for notes only)"} onClick={() => setShowWeekend(v => !v)} style={{ ...btnBase, padding: "6px 12px", borderRadius: "6px", border: `1px solid ${C.border}`, background: showWeekend ? "#2563eb" : C.surface, color: showWeekend ? "#fff" : C.textMid, fontSize: "12px" }}>Show weekend</button>
+                <button className="touch-target" aria-pressed={showWeekend} title={weekendHasClass ? "A weekend column that has classes, consultation hours or consultations is always shown" : "Show empty Saturday and Sunday columns"} onClick={() => setShowWeekend(v => !v)} style={{ ...btnBase, padding: "6px 12px", borderRadius: "6px", border: `1px solid ${C.border}`, background: showWeekend ? "#2563eb" : C.surface, color: showWeekend ? "#fff" : C.textMid, fontSize: "12px" }}>Show weekend</button>
                 <div className="toolbar-divider" style={{ width: "1px", height: "24px", background: C.border }} />
                 <button className="touch-target" onClick={() => { setWeekOffset(0); setFocusDay(weekdayColumn(new Date())); }} style={{ ...btnBase, padding: "6px 12px", borderRadius: "6px", border: `1px solid ${C.border}`, background: C.surface, color: C.textMid, fontSize: "12px" }}>Today</button>
                 <div style={{ display: "flex" }}>
@@ -1028,10 +938,10 @@ const saveConsultLogChanges = async (apt: any) => {
                   })}
                 </div>
 
-                <div style={{ display: "flex", height: `${GRID_HEIGHT}px`, position: "relative" }}>
+                <div style={{ display: "flex", height: `${gridHeight}px`, position: "relative" }}>
                   <div style={{ width: "58px", flexShrink: 0, borderRight: `1px solid ${C.border}`, position: "relative" }}>
-                    {Array.from({ length: TOTAL_SLOTS }).map((_, i) => {
-                      const hour = START_HOUR + Math.floor(i / 2);
+                    {Array.from({ length: totalSlots }).map((_, i) => {
+                      const hour = gridStartHour + Math.floor(i / 2);
                       const isHour = i % 2 === 0;
                       return (
                         <div key={i} style={{ position: "absolute", top: `${i * SLOT_PX}px`, height: `${SLOT_PX}px`, width: "100%", borderBottom: `1px solid ${isHour ? C.border : C.borderFaint}`, display: "flex", alignItems: "flex-start", justifyContent: "flex-end", paddingRight: "8px", paddingTop: "4px", boxSizing: "border-box" }}>
@@ -1044,9 +954,8 @@ const saveConsultLogChanges = async (apt: any) => {
                   {visibleDayIndices.map((di, col) => {
                     const date = weekDates[di];
                     const active = isToday(date) && weekOffset === 0;
-                    const dayEvts = dynamicEvents.filter(e => e.dayOfWeek === di);
+                    const dayEvts = masterEvents.filter(e => e.column === di);
                     const isoDate = toISODate(date);
-                    const dayNotes = personalEvents.filter((n: any) => n.date === isoDate);
                     const isLast = col === visibleDayIndices.length - 1;
 
                     return (
@@ -1062,9 +971,9 @@ const saveConsultLogChanges = async (apt: any) => {
                           const rect = e.currentTarget.getBoundingClientRect();
                           const offsetY = e.clientY - rect.top;
                           const slotIndex = Math.max(0, Math.floor(offsetY / SLOT_PX));
-                          const startMin = START_HOUR * 60 + slotIndex * 30;
+                          const startMin = gridStartHour * 60 + slotIndex * 30;
                           const startTime = minutesToTime(startMin);
-                          const endTime = minutesToTime(Math.min(END_HOUR * 60, startMin + 60));
+                          const endTime = minutesToTime(Math.min(gridEndHour * 60, startMin + 60));
                           if (isSlotBlocked(di, startTime, endTime)) {
                             toast({ title: "That time is taken", description: "Notes can't be added on class or consultation hours.", status: "info", duration: 4000 });
                             return;
@@ -1081,48 +990,17 @@ const saveConsultLogChanges = async (apt: any) => {
                           if (viewMode === "week" && !active) e.currentTarget.style.background = "transparent";
                         }}
                       >
-                        {Array.from({ length: TOTAL_SLOTS }).map((_, i) => (
+                        {Array.from({ length: totalSlots }).map((_, i) => (
                           <div key={i} style={{ position: "absolute", top: `${i * SLOT_PX}px`, width: "100%", height: `${SLOT_PX}px`, borderBottom: `1px solid ${i % 2 === 0 ? C.border : C.borderFaint}`, pointerEvents: "none" }} />
                         ))}
                         
-                        {dayEvts.map(event => {
-                          const { top, height } = getEventPos(event);
-                          const isTeach = event.type === "teaching";
-                          const isConsult = event.type === "consultation";
-                          const isAppt = event.type === "appointment"; // approved or completed (green): click opens the details panel
-                          const accent = isTeach ? C.teach : isConsult ? C.consult : C.appt;
-                          const bg = isTeach ? C.teachBg : isConsult ? C.consultBg : C.apptBg;
-                          const textCol = isTeach ? C.teachText : isConsult ? C.consultText : C.apptText;
-
-                          return (
-                            <div key={event.id} title={`${event.subject} · ${event.section} · ${event.room}${event.completed ? ' · Completed' : ''}${isAppt ? ' · Click for details' : ''}`}
-                              {...(isAppt ? { role: "button", tabIndex: 0, "aria-label": `Details of the consultation with ${event.subject}`, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setDetailsId(String(event.id)); } } } : {})}
-                              onClick={(e) => { e.stopPropagation(); if (isAppt) setDetailsId(String(event.id)); }} style={{ position: "absolute", left: "3px", right: "3px", top: `${top}px`, height: `${height}px`, background: bg, borderLeft: `3px solid ${accent}`, borderRadius: "4px", padding: "4px 7px", overflow: "hidden", cursor: isAppt ? "pointer" : "default", zIndex: 1, boxSizing: "border-box", opacity: event.completed ? 0.7 : 1 }}>
-                              <div style={{ fontSize: "11px", fontWeight: 700, color: textCol, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{event.subject}</div>
-                              {height > 44 && (<div style={{ fontSize: "10px", color: textCol, opacity: 0.72, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{event.section}</div>)}
-                              {event.completed && height > 44 && (<div style={{ fontSize: "9.5px", fontWeight: 700, color: textCol, opacity: 0.75, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: "1px", fontStyle: "italic" }}>(Completed)</div>)}
-                              {!event.completed && height > 62 && (<div style={{ fontSize: "9.5px", color: textCol, opacity: 0.55, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: "1px" }}>{event.room}</div>)}
-                            </div>
-                          );
-                        })}
-
-                        {dayNotes.map((note: any) => {
-                          const { top, height } = getEventPos({
-                            id: note._id, subject: note.text, section: '', room: '', type: 'note', dayOfWeek: di,
-                            startHour: Math.floor(timeToMinutes(note.startTime) / 60), startMinute: timeToMinutes(note.startTime) % 60,
-                            endHour: Math.floor(timeToMinutes(note.endTime) / 60), endMinute: timeToMinutes(note.endTime) % 60,
-                          });
-                          return (
-                            <div
-                              key={note._id}
-                              title={note.text}
-                              onClick={(e) => { e.stopPropagation(); setNoteModal({ date: note.date, startTime: note.startTime, endTime: note.endTime, text: note.text, editingId: note._id }); }}
-                              style={{ position: "absolute", left: "3px", right: "3px", top: `${top}px`, height: `${height}px`, background: C.noteBg, borderLeft: `3px solid ${C.note}`, borderRadius: "4px", padding: "4px 7px", overflow: "hidden", cursor: "pointer", zIndex: 1, boxSizing: "border-box" }}
-                            >
-                              <div style={{ fontSize: "11px", fontWeight: 700, color: C.noteText, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>📝 {note.text}</div>
-                            </div>
-                          );
-                        })}
+                        {dayEvts.map(event => <MasterScheduleBlock key={`${event.kind}-${event.id}`} event={event} C={C}
+                          overBack={event.layer === 1 && dayEvts.some(b => b.layer === 0 && b.start < event.end && event.start < b.end)}
+                          startHour={gridStartHour}
+                          onOpen={() => {
+                            if (event.kind === 'appointment' || event.kind === 'pending') setDetailsId(String(event.id));
+                            else if (event.kind === 'note') setNoteModal({ date: event.date || isoDate, startTime: minutesToTime(event.start), endTime: minutesToTime(event.end), text: event.title, editingId: event.id });
+                          }} />)}
                       </div>
                     );
                   })}
@@ -1133,9 +1011,9 @@ const saveConsultLogChanges = async (apt: any) => {
               <Flex justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="16px">
                 <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
                   <span style={{ fontSize: "10px", color: C.textMid, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>Legend</span>
-                  {[{ color: C.teach, label: "Class" }, { color: C.appt, label: "Approved Consultation" }, { color: C.consult, label: "Consultation Hours" }, { color: C.note, label: "Personal Note" }].map(({ color, label }) => (
+                  {[{ color: C.teach, label: "Class" }, { color: C.appt, label: "Approved Consultation" }, { color: C.appt, label: "Pending Request", dashed: true }, { color: C.consult, label: "Consultation Hours" }, { color: C.added, label: "Added Consultation Hours" }, { color: C.note, label: "Personal Note" }].map(({ color, label, dashed }) => (
                     <div key={label} style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <div style={{ width: "10px", height: "10px", borderRadius: "3px", background: color }} />
+                      <div style={dashed ? { width: "10px", height: "10px", borderRadius: "3px", border: `1.5px dashed ${color}`, boxSizing: "border-box" } : { width: "10px", height: "10px", borderRadius: "3px", background: color }} />
                       <span style={{ fontSize: "11px", color: C.textMid }}>{label}</span>
                     </div>
                   ))}
