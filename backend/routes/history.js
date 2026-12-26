@@ -238,7 +238,9 @@ async function loadPersonalHistory(userId, { own = true } = {}) {
   return {
     activatedAt: user.activatedAt,
     appointments: personalAppointments,
-    events: events.map(presentEvent),
+    // An appointment event is written for each person with the side they were on (details.recordRole); a hidden side's
+    // events are left out of the person's own history too.
+    events: events.filter(event => !(event.details && hidden.includes(event.details.recordRole))).map(presentEvent),
     statuses,
     // Status & Notices tab (Phase 4): every status and notice with how it stands now (utils/statusTimeline.js)
     statusLog: statusTimeline({ entries: statusEntries, events, legacy: statuses, now: new Date() }),

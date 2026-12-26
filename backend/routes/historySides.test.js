@@ -29,7 +29,10 @@ Appointment.countDocuments = async (filter) => mine(filter).length;
 // The rest of /me is empty here; only its consultations are looked at.
 require('../utils/scheduleResolver').loadDatedSchedule = async () => ({ oneTimeAdded: [] });
 require('../utils/tabReads').weekPattern = () => ({ classes: [], official: [], added: [] });
-for (const model of ['HistoryEvent', 'ScheduleImport', 'StatusHistory', 'FacultyStatusEntry']) require(`../models/${model}`).find = () => query([]);
+for (const model of ['ScheduleImport', 'StatusHistory', 'FacultyStatusEntry']) require(`../models/${model}`).find = () => query([]);
+// Appointment events are written for each person with the side they were on.
+const event = (recordRole) => ({ _id: recordRole, userId: PERSON, eventType: 'APPOINTMENT_REQUESTED', actorRole: 'STUDENT', occurredAt: new Date('2025-01-10T01:00:00Z'), details: { recordRole, date: '2025-01-10', time: '09:00' } });
+require('../models/HistoryEvent').find = () => query([event('STUDENT'), event('FACULTY')]);
 
 const app = express().use('/api/history', require('./history'));
 let server, base;
@@ -69,6 +72,9 @@ test('a side the Admin hid is left out of the person\'s own list, CSV and histor
   assert.equal(csv.text.includes('Exam'), true);
   const history = await call('/me');
   assert.deepEqual([history.body.appointments.length, history.body.appointments.every((a) => a.historyRole === 'FACULTY')], [5, true]);
+  assert.deepEqual(history.body.events.map((e) => e.details.recordRole), ['FACULTY']);
+  const meCsv = (await call('/me/export.csv')).text;
+  assert.deepEqual([meCsv.includes('""recordRole"":""STUDENT""'), meCsv.includes('""recordRole"":""FACULTY""')], [false, true]);
 });
 
 test('the Admin sees both sides of that person whatever was chosen, and is told what is hidden', async () => {
@@ -78,4 +84,5 @@ test('the Admin sees both sides of that person whatever was chosen, and is told 
   assert.deepEqual([all.body.total, all.body.sides, all.body.hiddenSides], [8, { STUDENT: 3, FACULTY: 5 }, ['STUDENT']]);
   assert.equal((await call(`/users/${PERSON}/consultations`, { side: 'STUDENT' })).body.total, 3);
   assert.ok((await call(`/users/${PERSON}/consultations/export.csv`)).text.includes('Thesis Consultation'));
+  assert.deepEqual((await call(`/users/${PERSON}`)).body.events.map((e) => e.details.recordRole), ['STUDENT', 'FACULTY']);
 });

@@ -180,6 +180,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   const [status, setStatus] = useState('');
   const [purpose, setPurpose] = useState('');
   // CCIS Sync 12: As employee | As student, starting on the current role; used only while the person has both sides.
+  // Each side has its own Purpose list, so a switch clears the Purpose.
   const [chosenSide, setChosenSide] = useState<ConsultationSide>(() => sideOfRole(subject ? subject.role : localStorage.getItem('userRole') || ''));
   const [sideCounts, setSideCounts] = useState<SideCounts | null>(null);
   const side = activeSide(sideCounts, chosenSide);
@@ -341,7 +342,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                     <ButtonGroup size="sm" isAttached variant="outline" colorScheme="blue" role="group" aria-label="Consultations as employee or as student">
                       {SIDE_ORDER.map((value) => (
                         <Button key={value} variant={chosenSide === value ? 'solid' : 'outline'} aria-pressed={chosenSide === value}
-                          onClick={() => { setChosenSide(value); setPage(1); }}>{SIDE_LABELS[value]}</Button>
+                          onClick={() => { setChosenSide(value); setPurpose(''); setPage(1); }}>{SIDE_LABELS[value]}</Button>
                       ))}
                     </ButtonGroup>
                   </Box>
