@@ -555,7 +555,7 @@ router.put('/schedule/:id', requireAuth(SCHEDULE_EDITORS), async (req, res) => {
     });
     const faculty = await User.findById(block.facultyId).select('googleSub privacyAcceptedAt');
     if (hasSignedIn(faculty) && !actorIsOwner(req, block.facultyId)) {
-      await notify(block.facultyId, { type: 'SCHEDULE_CHANGED', title: 'A class in your schedule was changed', message: `${before} is now ${classLine(check.value)}.`, page: 'schedule' });
+      await notify(block.facultyId, { type: 'SCHEDULE_CHANGED', title: 'A class in your schedule was changed', message: `Old: ${before}. New: ${classLine(check.value)}.`, page: 'schedule' });
     }
     res.json({ message: 'Class updated.', schedule: block });
   } catch (error) {

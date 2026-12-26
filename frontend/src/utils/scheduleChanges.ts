@@ -53,7 +53,8 @@ export function changeParts(change: ScheduleChange): { name: string; was: string
 }
 export function changeText(change: ScheduleChange): string {
   const p = changeParts(change);
-  return `${KIND_NAMES[change.kind]}: ${'text' in p ? p.text : `${p.name ? `${p.name}, ` : ''}was ${p.was}, now ${p.now}`}`;
+  // "Old" / "New", as the change list on screen labels the two sides (owner, Dec 27 2026).
+  return `${KIND_NAMES[change.kind]}: ${'text' in p ? p.text : `${p.name ? `${p.name}. ` : ''}${TERMS.scheduleOld}: ${p.was}. ${TERMS.scheduleNew}: ${p.now}`}`;
 }
 
 /** The two sides of a change (panelist request 4): "Old (until Jan 12, 2027)" and "New (from Jan 12, 2027)".

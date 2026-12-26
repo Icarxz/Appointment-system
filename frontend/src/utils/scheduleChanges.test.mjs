@@ -19,7 +19,7 @@ test('the unsaved changes become the list: added, removed, changed, in week orde
   assert.deepEqual(changesFromEdit(editOf(saved, working)).map(changeText), [
     'Added: CS 104, Friday 8:00 AM - 9:00 AM, R1',
     'Removed: CS 102, Tuesday 8:00 AM - 9:00 AM, R1',
-    'Changed: CS 101, was Monday 8:00 AM - 9:00 AM, R1, now Thursday 8:00 AM - 9:00 AM, R1',
+    'Changed: CS 101. Old: Monday 8:00 AM - 9:00 AM, R1. New: Thursday 8:00 AM - 9:00 AM, R1',
   ]);
   assert.deepEqual(changesFromEdit(editOf(saved, saved)), []);
 });

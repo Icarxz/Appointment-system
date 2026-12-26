@@ -17,14 +17,14 @@
       "text": "Removed: Consultation hours, Wednesday 1:00 PM - 3:00 PM"
     },
     {
-      "name": "a moved class says where it was and where it is now",
+      "name": "a moved class says its old and its new time (Old / New, as on screen)",
       "change": { "kind": "changed", "type": "class", "before": { "dayOfWeek": 1, "startTime": "08:00", "endTime": "09:30", "subject": "CS 101", "room": "Room 5" }, "after": { "dayOfWeek": 2, "startTime": "08:00", "endTime": "09:30", "subject": "CS 101", "room": "Room 7" } },
-      "text": "Changed: CS 101, was Monday 8:00 AM - 9:30 AM, Room 5, now Tuesday 8:00 AM - 9:30 AM, Room 7"
+      "text": "Changed: CS 101. Old: Monday 8:00 AM - 9:30 AM, Room 5. New: Tuesday 8:00 AM - 9:30 AM, Room 7"
     },
     {
       "name": "a renamed class shows both names",
       "change": { "kind": "changed", "type": "class", "before": { "dayOfWeek": 1, "startTime": "08:00", "endTime": "09:30", "subject": "CS 101", "room": "Room 5" }, "after": { "dayOfWeek": 1, "startTime": "08:00", "endTime": "09:30", "subject": "CS 102", "room": "Room 5" } },
-      "text": "Changed: was CS 101, Monday 8:00 AM - 9:30 AM, Room 5, now CS 102, Monday 8:00 AM - 9:30 AM, Room 5"
+      "text": "Changed: Old: CS 101, Monday 8:00 AM - 9:30 AM, Room 5. New: CS 102, Monday 8:00 AM - 9:30 AM, Room 5"
     }
   ]
 }

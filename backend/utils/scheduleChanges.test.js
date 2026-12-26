@@ -29,7 +29,7 @@ test('a saved batch becomes a list: added, then removed, then changed, each in w
     'Added: CS 103, Thursday 8:00 AM - 9:00 AM, R1',
     'Added: CS 104, Friday 8:00 AM - 9:00 AM, R1',
     'Removed: CS 102, Tuesday 8:00 AM - 9:00 AM, R1',
-    'Changed: CS 101, was Monday 8:00 AM - 9:00 AM, R1, now Wednesday 8:00 AM - 9:00 AM, R1',
+    'Changed: CS 101. Old: Monday 8:00 AM - 9:00 AM, R1. New: Wednesday 8:00 AM - 9:00 AM, R1',
   ]);
   assert.equal(JSON.stringify(changes).includes('_id'), false, 'no database ids are stored');
 });
@@ -43,21 +43,21 @@ test('an import is compared with the schedule it replaces: the same rows are not
 test('an import that moves a class reads as Changed, and only for the meeting that moved', () => {
   const before = { classes: [cls(1, '08:00', '09:00', 'CS 101'), cls(3, '08:00', '09:00', 'CS 101')], hours: [] };
   const after = { classes: [cls(1, '08:00', '09:00', 'CS 101'), cls(3, '10:00', '11:00', 'cs 101')], hours: [] };
-  assert.deepEqual(brief(changesBetween(before, after)), ['Changed: was CS 101, Wednesday 8:00 AM - 9:00 AM, R1, now cs 101, Wednesday 10:00 AM - 11:00 AM, R1']);
+  assert.deepEqual(brief(changesBetween(before, after)), ['Changed: Old: CS 101, Wednesday 8:00 AM - 9:00 AM, R1. New: cs 101, Wednesday 10:00 AM - 11:00 AM, R1']);
 });
 
 test('two meetings of one subject pair with the same day first', () => {
   const before = { classes: [cls(1, '08:00', '09:00', 'CS 101'), cls(3, '08:00', '09:00', 'CS 101')], hours: [] };
   const after = { classes: [cls(3, '10:00', '11:00', 'CS 101'), cls(1, '13:00', '14:00', 'CS 101')], hours: [] };
   assert.deepEqual(brief(changesBetween(before, after)), [
-    'Changed: CS 101, was Monday 8:00 AM - 9:00 AM, R1, now Monday 1:00 PM - 2:00 PM, R1',
-    'Changed: CS 101, was Wednesday 8:00 AM - 9:00 AM, R1, now Wednesday 10:00 AM - 11:00 AM, R1',
+    'Changed: CS 101. Old: Monday 8:00 AM - 9:00 AM, R1. New: Monday 1:00 PM - 2:00 PM, R1',
+    'Changed: CS 101. Old: Wednesday 8:00 AM - 9:00 AM, R1. New: Wednesday 10:00 AM - 11:00 AM, R1',
   ]);
 });
 
 test('another subject at the same day and time is a change; at another time it is removed and added', () => {
   assert.deepEqual(brief(changesBetween({ classes: [cls(1, '08:00', '09:00', 'CS 101')], hours: [] }, { classes: [cls(1, '08:00', '09:00', 'CS 101 (3A)')], hours: [] })),
-    ['Changed: was CS 101, Monday 8:00 AM - 9:00 AM, R1, now CS 101 (3A), Monday 8:00 AM - 9:00 AM, R1']);
+    ['Changed: Old: CS 101, Monday 8:00 AM - 9:00 AM, R1. New: CS 101 (3A), Monday 8:00 AM - 9:00 AM, R1']);
   assert.deepEqual(brief(changesBetween({ classes: [cls(1, '08:00', '09:00', 'CS 101')], hours: [] }, { classes: [cls(2, '08:00', '09:00', 'IT 201')], hours: [] })),
     ['Added: IT 201, Tuesday 8:00 AM - 9:00 AM, R1', 'Removed: CS 101, Monday 8:00 AM - 9:00 AM, R1']);
 });
@@ -66,7 +66,7 @@ test('consultation hours pair on the same day; another day is removed and added'
   assert.deepEqual(brief(changesBetween({ classes: [], hours: [hour(1, '08:00', '10:00'), hour(2, '08:00', '10:00')] }, { classes: [], hours: [hour(1, '09:00', '11:00'), hour(4, '08:00', '10:00')] })), [
     'Added: Consultation hours, Thursday 8:00 AM - 10:00 AM',
     'Removed: Consultation hours, Tuesday 8:00 AM - 10:00 AM',
-    'Changed: Consultation hours, was Monday 8:00 AM - 10:00 AM, now Monday 9:00 AM - 11:00 AM',
+    'Changed: Consultation hours. Old: Monday 8:00 AM - 10:00 AM. New: Monday 9:00 AM - 11:00 AM',
   ]);
 });
 
