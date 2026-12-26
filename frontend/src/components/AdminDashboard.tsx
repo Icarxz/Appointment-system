@@ -209,14 +209,15 @@ export default function AdminDashboard() {
   }, [consultationRecords, recordsSearch, recordsFaculty, recordsCase, recordsSort, recordsFrom, recordsTo]);
 
   // The printable form of the chosen faculty: the same data the faculty's own form uses (GET /consultation-log/:id, oldest first).
-  const [printLog, setPrintLog] = useState<{ facultyId: string; rows: any[] } | null>(null);
+  // CCIS Sync 13: also the missed and cancelled ones, for the count per month at the end of a printed log.
+  const [printLog, setPrintLog] = useState<{ facultyId: string; rows: any[]; outcomes: any[] } | null>(null);
   useEffect(() => {
     if (!recordsFaculty) { setPrintLog(null); return; }
     let cancelled = false;
-    authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-log/${recordsFaculty}`)
-      .then(r => (r.ok ? r.json() : []))
-      .then(rows => { if (!cancelled) setPrintLog({ facultyId: recordsFaculty, rows: Array.isArray(rows) ? rows : [] }); })
-      .catch(() => { if (!cancelled) setPrintLog({ facultyId: recordsFaculty, rows: [] }); });
+    const list = (path: string) => authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/${path}/${recordsFaculty}`)
+      .then(r => (r.ok ? r.json() : [])).then(rows => (Array.isArray(rows) ? rows : [])).catch(() => []);
+    Promise.all([list('consultation-log'), list('consultation-outcomes')])
+      .then(([rows, outcomes]) => { if (!cancelled) setPrintLog({ facultyId: recordsFaculty, rows, outcomes }); });
     return () => { cancelled = true; };
   }, [recordsFaculty, consultationRecords.length]);
   const printReady = !!recordsFaculty && printLog?.facultyId === recordsFaculty;
@@ -1159,7 +1160,7 @@ export default function AdminDashboard() {
 
             {/* The whole saved log of that faculty member, so the forms match the faculty's own print. */}
             {printReady && printLog && (
-              <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} entries={printLog.rows}
+              <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} entries={printLog.rows} outcomes={printLog.outcomes}
                 startPeriod={recordsFrom || recordsTo ? recordsPeriod : undefined}
                 facultyName={facultyList.find(f => f._id === recordsFaculty)?.name || filteredRecords.find(r => r.facultyId?._id === recordsFaculty)?.facultyId?.name || ''} />
             )}

@@ -82,6 +82,7 @@ const { hoursTotalError } = require('../utils/consultationHoursRule');
 const { checkWeeklyLimit, limitMessage, weekBounds, COUNTED_STATUSES } = require('../utils/weeklyLimit');
 const { BOOKING_LEAD_HOURS, CANCEL_CUTOFF_HOURS } = require('../utils/appointmentTime'); // 1 hour to book, 1 hour to cancel
 const { crossesSides, hiddenSidesAfterRoleChange } = require('../utils/consultationSides');
+const { COUNTED_STATUSES: MONTHLY_STATUSES } = require('../utils/monthlyCounts');
 const hoursUntil = (date, time) => (manilaDate(date, time).getTime() - Date.now()) / 36e5;
 const appendActor = (req) => ({ actorId: req.user.userId, actorRole: req.user.role });
 // The Admin changed an account's details: record what changed, with the old and new values of the identity facts.
@@ -2412,6 +2413,20 @@ router.patch('/appointment/:id/faculty-missed', requireAuth(['STUDENT']), async 
     res.json({ message: 'Reported as Missed by Faculty.', appointment: marked });
   } catch (error) {
     res.status(500).json({ error: 'Server error reporting the missed consultation.' });
+  }
+});
+
+// CCIS Sync 13: the faculty member's missed and cancelled consultations, for the count per month on the Consultation Log page and at
+// the end of its printed log (the log itself lists the completed ones). Only what the page's filters read: date, status, Purpose,
+// the student's name, section and gender.
+router.get('/consultation-outcomes/:facultyId', requireAuth(['FACULTY','ADMIN','DEAN']), ownerOrStaff(r => r.params.facultyId), async (req, res) => {
+  try {
+    const rows = await Appointment.find({ facultyId: req.params.facultyId, status: { $in: MONTHLY_STATUSES.filter(s => s !== 'COMPLETED') } })
+      .select('date status reason studentName studentSection studentId -_id').populate('studentId', 'gender -_id').lean();
+    res.json(rows.map(row => ({ date: row.date, status: row.status, reason: row.reason, studentName: row.studentName, studentSection: row.studentSection,
+      studentId: { gender: (row.studentId && row.studentId.gender) || '' } })));
+  } catch (error) {
+    res.status(500).json({ error: 'Server error fetching the consultation counts.' });
   }
 });
 

@@ -78,3 +78,12 @@ test('the Admin gets the same filter for one user, and nobody else does', async 
   assert.deepEqual([status, body.total, body.purposes.length], [200, 1, 4]);
   for (const as of ['STUDENT', 'FACULTY', 'DEAN']) assert.equal((await call(`/users/${STUDENT_ID}/consultations`, {}, as, OTHER_ID)).status, 403, as);
 });
+
+// CCIS Sync 13: the count per month follows the period and the Purpose, not the Status filter.
+test('the count per month comes with the list and ignores the Status filter', async () => {
+  const october = { from: '2026-10-01', to: '2026-10-31' };
+  const all = (await call('/consultations', october)).body.monthlyCounts;
+  assert.deepEqual(all.rows.map((r) => [r.label, r.completed, r.total]), [['October 2026', 3, 3]]); // the PENDING one is not counted
+  assert.deepEqual((await call('/consultations', { ...october, status: 'PENDING' })).body.monthlyCounts, all);
+  assert.equal((await call('/consultations', { ...october, purpose: 'Thesis Consultation' })).body.monthlyCounts.total.total, 2);
+});

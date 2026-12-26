@@ -23,6 +23,8 @@ import { ROLE_LABELS, rolePeriodText, roleTimeline } from '../utils/roleTimeline
 import { countText } from '../utils/weekUtils.ts';
 import { activeSide, hiddenSideNote, showSideSwitch, sideOfRole, SIDE_LABELS, SIDE_ORDER } from '../utils/consultationRoles.ts';
 import type { ConsultationSide, SideCounts } from '../utils/consultationRoles.ts';
+import MonthlyCountTable, { PrintedMonthlyCounts } from './MonthlyCountTable';
+import type { MonthlyCounts } from '../utils/monthlyCounts.ts';
 
 interface Consultation {
   _id: string;
@@ -100,6 +102,7 @@ interface ConsultationResponse {
   statusCounts: Record<string, number>;
   purposes: string[]; // every Purpose in this person's history, for the filter
   sides?: SideCounts; // CCIS Sync 12: consultations as student and as employee over the whole history
+  monthlyCounts?: MonthlyCounts; // CCIS Sync 13: per month for the period, side and Purpose (not the Status filter)
   hiddenSides?: ConsultationSide[]; // the Admin's view only: what this person no longer sees in their own History
 }
 
@@ -392,6 +395,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
               </Tbody>
             </Table>
           ) : <Text>No consultations match these filters.</Text>}
+          {consultations?.monthlyCounts && <PrintedMonthlyCounts counts={consultations.monthlyCounts} />}
         </Box>
       )}
 
@@ -409,6 +413,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
             </Flex>
           )}
 
+          {!loading && <MonthlyCountTable counts={consultations?.monthlyCounts} />}
           {loading && <Flex justify="center" py={8}><Spinner /></Flex>}
           {!loading && !error && !consultations?.appointments.length && (
             <HistoryCard><Text color={muted}>No consultations match these filters.</Text></HistoryCard>
