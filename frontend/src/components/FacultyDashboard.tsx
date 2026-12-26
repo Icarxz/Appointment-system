@@ -30,6 +30,8 @@ import ApproveTogetherModal from './ApproveTogetherModal';
 import { matchLine } from '../utils/groupMates';
 import ConfirmAction from './ConfirmAction';
 import ConsultationFormsDialog from './ConsultationFormsDialog';
+import MonthlyCountTable from './MonthlyCountTable';
+import { monthlyCounts } from '../utils/monthlyCounts.ts';
 import type { ConfirmConfig } from './ConfirmAction';
 import { PAGE_PAD, useNavPalette } from '../utils/uiTokens';
 import { visibleDays } from '../utils/daySettings';
@@ -266,6 +268,7 @@ export default function FacultyDashboard({ embeddedPage, role = 'FACULTY', canIm
   }, [activePage]);
 
   const [consultLog, setConsultLog] = useState<any[]>([]);
+  const [logOutcomes, setLogOutcomes] = useState<any[]>([]); // missed and cancelled (CCIS Sync 13)
   const [logForm, setLogForm] = useState<{ [id: string]: { casePresented: string; interventionTaken: string } }>({});
   const [savingLogId, setSavingLogId] = useState<string | null>(null);
   // Shown right after a consultation is successfully signed off.
@@ -275,6 +278,11 @@ const fetchLog = () => {
   authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-log/${userId}`)
     .then(r => r.json())
     .then(data => setConsultLog(Array.isArray(data) ? data : []))
+    .catch(() => {});
+  // CCIS Sync 13: the missed and cancelled ones, for the count per month (the log itself lists the completed ones).
+  authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-outcomes/${userId}`)
+    .then(r => (r.ok ? r.json() : []))
+    .then(data => setLogOutcomes(Array.isArray(data) ? data : []))
     .catch(() => {});
 };
 useEffect(() => { fetchLog(); }, []);
@@ -383,6 +391,10 @@ const saveConsultLogChanges = async (apt: any) => {
   const pendingSignOff = signOffAll.filter(a => matchesLogFilters(a) && (!logDay || requestedDayOf(a) === logDay));
   const savedAnyDate = filterSaved(consultLog.filter(a => matchesLogFilters(a) && (!logDay || savedDayOf(a) === logDay)), { from: '', to: '', purpose: savedPurpose });
   const savedLog = filterSaved(savedAnyDate, { ...savedRange, purpose: '' });
+  // CCIS Sync 13: Consultations per month for the saved consultations' period, Purpose and filters. Completed = the rows listed;
+  // missed and cancelled ones follow the same filters, except Day (they have no saved day).
+  const outcomesAnyDate = filterSaved(logOutcomes.filter(a => matchesLogFilters(a)), { from: '', to: '', purpose: savedPurpose });
+  const savedCounts = monthlyCounts([...savedLog.map(a => ({ date: a.date, status: 'COMPLETED' })), ...outcomesAnyDate], savedRange);
   const signOffGroups = groupByDay(pendingSignOff, requestedDayOf, a => a.createdAt || '', logSort);
   const savedGroups = groupByDay(savedLog, savedDayOf, a => a.completedAt || '', logSort);
   const dayRow = (day: string, verb: string, none: string) => (
@@ -1598,6 +1610,9 @@ const saveConsultLogChanges = async (apt: any) => {
                   <Text fontSize="sm" color={mutedText} pb={1} aria-live="polite">Showing {savedLog.length} of {consultLog.length}</Text>
                 </Flex>
               </Box>
+              <Box mb={4}>
+                <MonthlyCountTable counts={savedCounts} note={logDay ? 'Missed and cancelled consultations have no saved day, so the Day filter does not apply to them.' : undefined} />
+              </Box>
               <Box overflowX="auto">
                 <Table size="sm" minW="1120px" variant="simple">
                   <Thead>
@@ -1672,7 +1687,7 @@ const saveConsultLogChanges = async (apt: any) => {
             </Tabs>
 
             {/* Only the saved consultations that match the filters above go on the forms. The dialog has its own period; it opens on the one chosen here. */}
-            <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} facultyName={userName || ''} entries={savedAnyDate}
+            <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} facultyName={userName || ''} entries={savedAnyDate} outcomes={outcomesAnyDate}
               startPeriod={savedRange.from || savedRange.to ? savedPeriod : undefined}
               note={logNarrowed ? 'Only saved consultations that match the filters on this page are included.' : ''} />
           </Box>

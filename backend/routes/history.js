@@ -13,6 +13,7 @@ const FacultyStatusEntry = require('../models/FacultyStatusEntry');
 const { statusTimeline } = require('../utils/statusTimeline');
 const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForSelf, historyForStaff } = require('../utils/personalHistory');
 const { SIDES } = require('../utils/consultationSides');
+const { monthlyCounts } = require('../utils/monthlyCounts');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
 const { endTimeOf } = require('../utils/timeMath');
@@ -111,11 +112,13 @@ async function loadConsultations(userId, query, { own = true } = {}) {
     counts[appointment.status] = (counts[appointment.status] || 0) + 1;
     return counts;
   }, {});
+  // CCIS Sync 13: the count per month follows the period, the side and the Purpose, not the Status filter (like statusCounts).
+  const months = monthlyCounts(termFiltered, { from: filters.dates.from || '', to: filters.dates.to || '' });
   const records = filters.status
     ? termFiltered.filter((appointment) => appointment.status === filters.status)
     : termFiltered;
   const academicYears = [...new Set(termFiltered.map((appointment) => appointment.academicYear).filter(Boolean))].sort().reverse();
-  return { records, statusCounts, academicYears, purposes: purposeOptions(reasons), sides: { STUDENT: asStudent, FACULTY: asFaculty }, hidden: chosen };
+  return { records, statusCounts, academicYears, purposes: purposeOptions(reasons), monthlyCounts: months, sides: { STUDENT: asStudent, FACULTY: asFaculty }, hidden: chosen };
 }
 
 async function resolveUserIds(value) {
@@ -368,6 +371,7 @@ async function sendConsultations(req, res) {
       statusCounts: result.statusCounts,
       academicYears: result.academicYears,
       purposes: result.purposes,
+      monthlyCounts: result.monthlyCounts,
       sides: result.sides,
       // Only the Admin is told which side this person no longer sees in their own History.
       ...(own ? {} : { hiddenSides: result.hidden }),
