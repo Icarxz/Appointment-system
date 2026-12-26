@@ -20,3 +20,16 @@ test('canViewAppointment: people who were not part of the appointment still cann
   assert.equal(canViewAppointment({ role: 'FACULTY', userId: 'U1' }, { facultyId: 'F9' }), false);
   assert.equal(canViewAppointment({ role: 'GUEST', userId: 'U1' }, apt), false);
 });
+
+// CCIS Sync 12: a side the Admin hid at a role change is closed here too, so a notification link cannot reopen it.
+test('canViewAppointment: a hidden side cannot be opened; the other side and staff are unaffected', () => {
+  const asStudent = { studentId: 'U1', facultyId: 'F9' };
+  const asFaculty = { studentId: 'S5', facultyId: 'U1' };
+  const me = { role: 'FACULTY', userId: 'U1' };
+  assert.equal(canViewAppointment(me, asStudent, ['STUDENT']), false);
+  assert.equal(canViewAppointment(me, asFaculty, ['STUDENT']), true);
+  assert.equal(canViewAppointment(me, asStudent, []), true);
+  assert.equal(canViewAppointment(me, asStudent, undefined), true);
+  assert.equal(canViewAppointment({ role: 'STUDENT', userId: 'U1' }, asFaculty, ['FACULTY']), false);
+  assert.equal(canViewAppointment({ role: 'ADMIN', userId: 'A1' }, asStudent, ['STUDENT']), true);
+});

@@ -15,7 +15,8 @@ const at = (path, row) => path.split('.').reduce((v, k) => v && v[k], row);
 const matches = (filter, row) => Object.entries(filter).every(([k, v]) => String(at(k, row)) === String(v));
 
 let role, rows, events;
-require('../models/User').findById = (id) => query({ _id: id, name: 'Ana Cruz', role, accountStatus: 'ACTIVE' });
+let hidden;
+require('../models/User').findById = (id) => query({ _id: id, name: 'Ana Cruz', role, accountStatus: 'ACTIVE', hiddenConsultationSides: hidden });
 require('../models/Term').find = () => query([]);
 const Appointment = require('../models/Appointment');
 Appointment.findById = (id) => query(rows.find((r) => r._id === String(id)) || null);
@@ -38,7 +39,7 @@ const event = (toStatus, over = {}) => ({
   actorId: { _id: FACULTY_ID, name: 'Ana Cruz' }, details: { appointmentId: APT, fromStatus: 'PENDING', toStatus }, ...over,
 });
 test.beforeEach(() => {
-  role = 'STUDENT'; events = [];
+  role = 'STUDENT'; events = []; hidden = undefined;
   rows = [
     { _id: APT, studentId: STUDENT_ID, facultyId: { _id: FACULTY_ID, name: 'Ana Cruz' }, studentName: 'Maria Santos', date: '2026-12-17', time: '10:30', duration: 45, reason: 'Exam', status: 'APPROVED' },
     { _id: APT2, studentId: STUDENT_ID, facultyId: { _id: FACULTY_ID, name: 'Ana Cruz' }, studentName: 'Maria Santos', date: '2026-12-18', time: '09:00', reason: 'Exam', status: 'APPROVED' },
@@ -89,4 +90,14 @@ test('the consultation history CSV has the end time and the length', async () =>
   assert.match(lines.find((l) => /Date/.test(l) && /Purpose/.test(l)), /Date.*Start time.*End time.*Length \(minutes\).*Faculty/);
   assert.match(lines.find((l) => l.includes('2026-12-17')), /10:30.*11:15.*45/);
   assert.match(lines.find((l) => l.includes('2026-12-18')), /09:00.*10:00.*60/); // an old record without a length
+});
+
+// CCIS Sync 12: the student who became faculty with "Keep their earlier consultation records visible" unticked.
+test('a request from a side the Admin hid cannot be opened from a link; the Admin still can', async () => {
+  role = 'FACULTY'; hidden = ['STUDENT'];
+  assert.equal((await get(`/faculty/appointment/${APT}`)).status, 404);
+  hidden = undefined;
+  assert.equal((await get(`/faculty/appointment/${APT}`)).status, 200);
+  role = 'ADMIN'; hidden = ['STUDENT'];
+  assert.equal((await get(`/faculty/appointment/${APT}`, OTHER_ID)).status, 200);
 });
