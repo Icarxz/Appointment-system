@@ -81,6 +81,7 @@ const { consultableFilter } = require('../utils/consultable');
 const { hoursTotalError } = require('../utils/consultationHoursRule');
 const { checkWeeklyLimit, limitMessage, weekBounds, COUNTED_STATUSES } = require('../utils/weeklyLimit');
 const { BOOKING_LEAD_HOURS, CANCEL_CUTOFF_HOURS } = require('../utils/appointmentTime'); // 1 hour to book, 1 hour to cancel
+const { crossesSides, hiddenSidesAfterRoleChange } = require('../utils/consultationSides');
 const hoursUntil = (date, time) => (manilaDate(date, time).getTime() - Date.now()) / 36e5;
 const appendActor = (req) => ({ actorId: req.user.userId, actorRole: req.user.role });
 // The Admin changed an account's details: record what changed, with the old and new values of the identity facts.
@@ -1627,7 +1628,8 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
     const previousValues = trackedValues(user);
     const wasStudent = user.role === 'STUDENT';
     let isStudent = wasStudent;
-    const { name, gender, idValue, program, year, section, employmentType, role: newRole, programPosition: newPosition, confirmedOpenAppointments } = req.body || {};
+    const { name, gender, idValue, program, year, section, employmentType, role: newRole, programPosition: newPosition, confirmedOpenAppointments, keepEarlierRecords } = req.body || {};
+    if (keepEarlierRecords !== undefined && typeof keepEarlierRecords !== 'boolean') return res.status(400).json({ error: 'keepEarlierRecords must be true or false.' });
 
     // Role change (Admin only, this route): Student, Faculty or Dean. The person's current sign-in stops working at once (see
     // requireAuth) and they sign in again with the new role. Switching to Student needs a valid program / year / section and a
@@ -1716,9 +1718,17 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
       }
       console.info(`[admin] role change: ${previousRole} -> ${user.role} for account ${user._id} by admin ${req.user.userId}`);
     }
+    // CCIS Sync 12: between Student and Faculty or Dean, the Admin chooses whether the person still sees their earlier-role
+    // consultations in their own History (ticked by default). Nothing is deleted, and the Admin always sees them.
+    const crossed = user.role !== previousRole && crossesSides(previousRole, user.role);
+    const keptEarlier = keepEarlierRecords !== false;
+    if (crossed) {
+      const hidden = hiddenSidesAfterRoleChange(user.hiddenConsultationSides, { fromRole: previousRole, toRole: user.role, keepEarlierRecords: keptEarlier });
+      user.hiddenConsultationSides = hidden.length ? hidden : undefined;
+    }
 
     await user.save({ validateModifiedOnly: true });
-    const changedProfileFields = Object.keys(req.body || {}).filter(field => !['role', 'programPosition', 'confirmedOpenAppointments'].includes(field));
+    const changedProfileFields = Object.keys(req.body || {}).filter(field => !['role', 'programPosition', 'confirmedOpenAppointments', 'keepEarlierRecords'].includes(field));
     await recordProfileUpdate(req, user, previousValues, changedProfileFields);
     const currentPosition = user.programPosition || '';
     if (user.role !== 'STUDENT' && previousPosition !== currentPosition) {
@@ -1730,7 +1740,7 @@ router.patch('/users/:id/profile', requireAuth(['ADMIN']), async (req, res) => {
     if (previousRole !== user.role) {
       await appendHistoryEvent({
         userId: user._id, eventType: 'ROLE_CHANGED', ...appendActor(req),
-        details: { fromRole: previousRole, toRole: user.role, previousRoleDetails },
+        details: { fromRole: previousRole, toRole: user.role, previousRoleDetails, ...(crossed ? { keepEarlierRecords: keptEarlier } : {}) },
       });
     }
     res.json({

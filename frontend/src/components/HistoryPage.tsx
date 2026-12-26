@@ -9,7 +9,7 @@ import { useTermCalendar } from '../utils/useTermCalendar.ts';
 import { useEffect, useState } from 'react';
 import type { ComponentProps } from 'react';
 import {
-  Badge, Box, Button, Flex, Heading, HStack, Select, Spinner, Table, Tbody, Td, Text, Th, Thead, Tr, VStack,
+  Badge, Box, Button, ButtonGroup, Flex, Heading, HStack, Select, Spinner, Table, Tbody, Td, Text, Th, Thead, Tr, VStack,
   useColorModeValue,
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
@@ -21,6 +21,8 @@ import { historyTabs, statusWindow } from '../utils/historyTabs.ts';
 import type { HistoryTab } from '../utils/historyTabs.ts';
 import { ROLE_LABELS, rolePeriodText, roleTimeline } from '../utils/roleTimeline.ts';
 import { countText } from '../utils/weekUtils.ts';
+import { activeSide, hiddenSideNote, showSideSwitch, sideOfRole, SIDE_LABELS, SIDE_ORDER } from '../utils/consultationRoles.ts';
+import type { ConsultationSide, SideCounts } from '../utils/consultationRoles.ts';
 
 interface Consultation {
   _id: string;
@@ -97,6 +99,8 @@ interface ConsultationResponse {
   pages: number;
   statusCounts: Record<string, number>;
   purposes: string[]; // every Purpose in this person's history, for the filter
+  sides?: SideCounts; // CCIS Sync 12: consultations as student and as employee over the whole history
+  hiddenSides?: ConsultationSide[]; // the Admin's view only: what this person no longer sees in their own History
 }
 
 const API = import.meta.env.VITE_API_URL;
@@ -175,6 +179,11 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   const [personalHistory, setPersonalHistory] = useState<PersonalHistory | null>(null);
   const [status, setStatus] = useState('');
   const [purpose, setPurpose] = useState('');
+  // CCIS Sync 12: As employee | As student, starting on the current role; used only while the person has both sides.
+  // Each side has its own Purpose list, so a switch clears the Purpose.
+  const [chosenSide, setChosenSide] = useState<ConsultationSide>(() => sideOfRole(subject ? subject.role : localStorage.getItem('userRole') || ''));
+  const [sideCounts, setSideCounts] = useState<SideCounts | null>(null);
+  const side = activeSide(sideCounts, chosenSide);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -192,6 +201,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
     const params = new URLSearchParams(extra);
     if (status) params.set('status', status);
     if (purpose) params.set('purpose', purpose);
+    if (side) params.set('side', side);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     return params;
@@ -206,8 +216,10 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
     const params = new URLSearchParams({ page: String(page), limit: '20' });
     if (status) params.set('status', status);
     if (purpose) params.set('purpose', purpose);
+    if (side) params.set('side', side);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
+    let askAgain = false;
     authFetch(`${API}${consultationsPath}?${params}`)
       .then(async (response) => {
         if (!response.ok) throw new Error();
@@ -215,12 +227,17 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
       })
       .then((consultationData) => {
         if (!active) return;
-        setConsultations(consultationData);
+        // The counts cover the whole history. When they first show both sides, the list is asked for again with the side,
+        // and this answer (every consultation) is not shown, so the count does not jump from 8 to 5.
+        const counts = consultationData.sides;
+        if (counts) setSideCounts((prev) => (prev && prev.STUDENT === counts.STUDENT && prev.FACULTY === counts.FACULTY ? prev : counts));
+        askAgain = activeSide(counts, chosenSide) !== side;
+        if (!askAgain) setConsultations(consultationData);
       })
       .catch(() => { if (active) setError(FRIENDLY_ERROR); })
-      .finally(() => { if (active) setLoading(false); });
+      .finally(() => { if (active && !askAgain) setLoading(false); });
     return () => { active = false; };
-  }, [status, purpose, from, to, page, waitingForSemesters, consultationsPath, loadsConsultations]);
+  }, [status, purpose, side, chosenSide, from, to, page, waitingForSemesters, consultationsPath, loadsConsultations]);
 
   // Every role has the Account tab, so the personal history is always loaded.
   useEffect(() => {
@@ -277,7 +294,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   const printHeading = (title: string, withFilters: boolean) => (
     <Box className="print-only" mb={3}>
       <Heading size="md" color="black">{title}</Heading>
-      <Text fontSize="sm">{personName} · {range.label}{withFilters && status ? ` · ${status}` : ''}{withFilters && purpose ? ` · Purpose: ${purpose}` : ''}</Text>
+      <Text fontSize="sm">{personName} · {range.label}{withFilters && side ? ` · ${SIDE_LABELS[side]}` : ''}{withFilters && status ? ` · ${status}` : ''}{withFilters && purpose ? ` · Purpose: ${purpose}` : ''}</Text>
       <Text fontSize="xs">Printed {new Date().toLocaleString(undefined, { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })}</Text>
     </Box>
   );
@@ -319,6 +336,17 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
           <Flex mt={4} justify="space-between" align="end" gap={3} flexWrap="wrap">
             {activeTab === 'consultations' ? (
               <HStack spacing={3} align="end" flexWrap="wrap">
+                {showSideSwitch(sideCounts) && (
+                  <Box>
+                    <Text fontSize="sm" mb={1}>Consultations</Text>
+                    <ButtonGroup size="sm" isAttached variant="outline" colorScheme="blue" role="group" aria-label="Consultations as employee or as student">
+                      {SIDE_ORDER.map((value) => (
+                        <Button key={value} variant={chosenSide === value ? 'solid' : 'outline'} aria-pressed={chosenSide === value}
+                          onClick={() => { setChosenSide(value); setPurpose(''); setPage(1); }}>{SIDE_LABELS[value]}</Button>
+                      ))}
+                    </ButtonGroup>
+                  </Box>
+                )}
                 <Box minW="220px">
                   <Text fontSize="sm" mb={1}>Status</Text>
                   {/* Requests are the PENDING status; pick it here to see only open requests. */}
@@ -370,6 +398,9 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
       {activeTab === 'consultations' && (
         <VStack align="stretch" spacing={4} className="no-print">
 
+          {subject && hiddenSideNote(subject.name, consultations?.hiddenSides, side) && (
+            <Text fontSize="sm" color={muted}>{hiddenSideNote(subject.name, consultations?.hiddenSides, side)}</Text>
+          )}
           {!!Object.keys(statusCounts).length && (
             <Flex gap={2} flexWrap="wrap" aria-label="Consultation counts by status">
               {Object.entries(statusCounts).sort(([a], [b]) => a.localeCompare(b)).map(([key, count]) => (
@@ -401,7 +432,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                   <Heading size="sm" color={heading}>{displayDate(appointment.date)}</Heading>
                   <HStack spacing={2} flexWrap="wrap">
                     <Badge colorScheme={statusColor(appointment.status)}>{appointmentStatusLabel(appointment)}</Badge>
-                    {earlierRole && <Badge colorScheme="purple">as {appointment.historyRole === 'STUDENT' ? 'Student' : 'Faculty'}</Badge>}
+                    {earlierRole && !side && <Badge colorScheme="purple">as {appointment.historyRole === 'STUDENT' ? 'Student' : 'Faculty'}</Badge>}
                   </HStack>
                 </Flex>
                 <Text mt={2}>{formatTimeRange(appointment.time, appointment.duration)} · {formatLength(appointment.duration)}</Text>

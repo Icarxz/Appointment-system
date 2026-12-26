@@ -20,10 +20,13 @@ const rows = [
   apt('Exam / Quiz (Result) Review', '2026-10-22'), apt('Exam', '2026-10-23', 'PENDING'), apt('My own topic: C++?', '2025-11-03'),
   apt('Someone else\'s topic', '2026-10-24', 'COMPLETED', OTHER_ID),
 ];
-const mine = (filter) => rows.filter((r) => filter.$or.some((f) => Object.entries(f).every(([k, v]) => r[k] === String(v))));
+// One side ({ studentId } or { facultyId }, CCIS Sync 12) or both ($or).
+const sidesOf = (filter) => filter.$or || [Object.fromEntries(Object.entries(filter).filter(([k]) => k === 'studentId' || k === 'facultyId'))];
+const mine = (filter) => rows.filter((r) => sidesOf(filter).some((f) => Object.entries(f).every(([k, v]) => r[k] === String(v))));
 const Appointment = require('../models/Appointment');
 Appointment.find = (filter) => query(mine(filter).filter((r) => !filter.date || ((!filter.date.$gte || r.date >= filter.date.$gte) && (!filter.date.$lte || r.date <= filter.date.$lte))));
 Appointment.distinct = async (field, filter) => [...new Set(mine(filter).map((r) => r[field]))];
+Appointment.countDocuments = async (filter) => mine(filter).length;
 
 const app = express().use('/api/history', require('./history'));
 let server, base;

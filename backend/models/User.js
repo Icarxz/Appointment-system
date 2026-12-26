@@ -90,6 +90,9 @@ facultyId: {
   // The IDs, program and employment type need no copy: a role change leaves them on the account.
   lastStudentCohort: { type: String },
   lastStaffPosition: { type: String },
+  // CCIS Sync 12: consultation sides hidden from this person's own History after a role change (utils/consultationSides.js).
+  // 'STUDENT' = the requests they made as a student. The Admin always sees every record; nothing is deleted.
+  hiddenConsultationSides: { type: [{ type: String, enum: ['STUDENT', 'FACULTY'] }], default: undefined },
   // DEAN only: the Dean can switch on student consultation requests (see utils/consultable.js). Off by default, so nothing changes for a Dean who does not want them.
   acceptsConsultations: { type: Boolean, default: false },
   // Most consultation requests ONE student may make with this person in a Monday-Sunday week (utils/weeklyLimit.js). Empty = no limit (all faculty). The Dean starts at 5.

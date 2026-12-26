@@ -21,6 +21,7 @@ const Appointment = require('../models/Appointment');
 Appointment.findById = (id) => query(rows.find((r) => r._id === String(id)) || null);
 Appointment.find = () => query(rows);
 Appointment.distinct = async () => [];
+Appointment.countDocuments = async () => 0;
 require('../models/HistoryEvent').findOne = (filter) => query(events.filter((e) => matches(filter, e)).at(-1) || null);
 
 const app = express().use('/api/faculty', require('./faculty')).use('/api/history', require('./history'));
