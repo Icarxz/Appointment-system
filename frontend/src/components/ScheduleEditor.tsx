@@ -25,6 +25,8 @@ import ScheduleChangeList from './ScheduleChangeList';
 import { useImportSession } from '../context/ImportSessionContextCore';
 import { fileNameQuestion } from '../utils/facultyMatch';
 import { pdfFileProblem } from '../utils/scheduleImportMessages';
+import SchedulePrintSheet from './SchedulePrintSheet';
+import { printSchedule } from '../utils/printSchedule';
 
 // Master Schedule > Edit Schedule (CCIS SYNC Doc 2, schedule tabs from Doc 4).
 // Up to 4 schedule tabs ("Schedule 1" ... by default, renameable). One tab is active (students see it), or two
@@ -580,6 +582,9 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
   const savedHoursProblem = edit && tabMeta?.inUse && working.entries.some(e => e.type === 'consultation') && !totalsProblem(edit, role) ? weeklyHoursProblem(working, role) : null;
   const selectedTab = tabs?.sets.find(s => s._id === selectedId) || null;
   const selectedInUse = Boolean(tabs && tabs.inUse.includes(selectedId));
+  // Panelist request 3 (CCIS Sync 14): the printed schedule is the SAVED rows of the open schedule, so unsaved changes wait.
+  // No school term on it: a schedule does not record its term, and the term of today could be the wrong one.
+  const unsavedHere = (pendingByTab[selectedId] || 0) > 0;
 
   if (loadError && !edit) {
     return (
@@ -642,6 +647,9 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
           <Button size="xs" variant="outline" colorScheme="blue" isDisabled={locked}
             title="Upload the scanned Faculty Individual Load form. You check it first; nothing changes until you confirm."
             onClick={() => importInto(selectedTab)}>Import PDF into this schedule</Button>
+          <Button size="xs" variant="outline" colorScheme="blue" isDisabled={!edit || unsavedHere}
+            title={unsavedHere ? 'Save or discard your changes first. The print shows the saved schedule.' : `Print ${selectedTab.name} on one page, or save it as a PDF.`}
+            onClick={() => printSchedule('printable-schedule-saved')}>Print / Save as PDF</Button>
           {!selectedInUse && (
             <>
               <Button size="xs" colorScheme="green" variant="outline" isDisabled={locked}
@@ -1071,6 +1079,9 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
           )}
         </ModalContent>
       </Modal>
+      {edit && selectedTab && (
+        <SchedulePrintSheet sheetId="printable-schedule-saved" personName={facultyName} scheduleName={selectedTab.name} entries={edit.saved.entries} />
+      )}
     </Box>
   );
 }
