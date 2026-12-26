@@ -53,6 +53,8 @@ test('distinguishes system appointment outcomes from people actions', () => {
     actorRole: 'SYSTEM',
     details: { toStatus: 'MISSED (FACULTY)' },
   }), 'Appointment automatically marked as missed by the system.');
+  // CCIS Sync 17
+  assert.equal(describeEvent({ eventType: 'APPOINTMENT_STATUS_CHANGED', actorRole: 'STUDENT', details: { toStatus: 'OFFER DECLINED' } }), 'The student declined the offered time.');
 });
 
 test('describes schedule and notice actions', () => {

@@ -24,3 +24,12 @@ test('the Status filter says that Rejected also holds the expired requests', () 
   assert.equal(statusFilterLabel('REJECTED'), 'Rejected or expired');
   assert.equal(statusFilterLabel('COMPLETED'), 'Completed');
 });
+
+test('CCIS Sync 17: "Offer declined", with its reason shown to both sides', async () => {
+  const { reasonLine } = await import('../components/appointmentStatus.ts');
+  assert.equal(appointmentStatusLabel({ status: 'OFFER DECLINED' }), 'Offer declined');
+  const apt = { status: 'OFFER DECLINED', cancelReason: 'The student declined the new time and cancelled.' };
+  assert.equal(reasonLine(apt, 'STUDENT'), 'Reason: The student declined the new time and cancelled.');
+  assert.equal(reasonLine(apt, 'FACULTY'), 'Reason: The student declined the new time and cancelled.');
+  assert.equal(reasonLine({ status: 'OFFER DECLINED' }, 'FACULTY'), '');
+});

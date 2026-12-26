@@ -132,3 +132,22 @@ test('weeklyCreatedSeries groups by the day the request was submitted in Manila 
   const scheduled = weeklySeries(rows, '2026-11-12');
   assert.equal(scheduled[scheduled.length - 1].value, 1);   // only the completed one is dated this week and counted
 });
+
+test('CCIS Sync 17: Offer declined is its own bucket, counted against neither side', () => {
+  const { outcomeCounts, buildStudentOutcomeRows, buildFacultyOutcomeRows, buildSharedReport } = require('./reportMetrics');
+  const { COUNTED_STATUSES } = require('./weeklyLimit');
+  const base = { facultyId: 'F1', studentId: 'S1', studentName: 'Ana Test', date: '2026-12-01', time: '09:00' };
+  const rows = [{ ...base, status: 'COMPLETED' }, { ...base, status: 'MISSED (STUDENT)' }, { ...base, status: 'OFFER DECLINED' }];
+  const c = outcomeCounts(rows);
+  assert.equal(c.offerDeclined, 1);
+  assert.equal(c.other, 0); // not shown as an unknown status
+  assert.equal(c.cancelledStudent + c.cancelledFaculty, 0);
+  const buckets = c.completed + c.upcoming + c.declined + c.expired + c.missed + c.cancelledStudent + c.cancelledFaculty + c.offerDeclined + c.other;
+  assert.equal(buckets, c.requests);
+  assert.equal(c.completionRate, 50); // rates use completed and missed only
+  assert.equal(buildStudentOutcomeRows(rows)[0].cancelledByStudent, 0);
+  assert.equal(buildFacultyOutcomeRows(rows, [{ _id: 'F1', name: 'Prof Test' }])[0].cancelledByFaculty, 0);
+  const report = buildSharedReport({ appointments: rows, users: [], todayIso: '2026-12-27' });
+  assert.equal(report.drilldown.cancelled.students.length + report.drilldown.cancelled.faculty.length, 0);
+  assert.ok(!COUNTED_STATUSES.includes('OFFER DECLINED')); // not in the Dean's weekly limit
+});

@@ -23,3 +23,9 @@ test('the line under a request says what can be done', () => {
   assert.equal(matchLine({ groupIds: ['x'], pendingIds: ['b'], seatsLeft: 2 }), 'You already approved this date, time and Purpose for 1 student. 2 spots are left.');
   assert.equal(matchLine({ groupIds: ['x', 'y'], pendingIds: [], seatsLeft: 1 }), 'You already approved this date, time and Purpose for 2 students. 1 spot is left.');
 });
+
+test('CCIS Sync 17: a student who declined the new time and cancelled has left the group', () => {
+  const me = apt('1');
+  assert.deepEqual(groupMates(me, [me, apt('2', { status: 'OFFER DECLINED' }), apt('3')]), ['Student 3']);
+  assert.deepEqual(groupMates(apt('2', { status: 'OFFER DECLINED' }), [me]), []);
+});

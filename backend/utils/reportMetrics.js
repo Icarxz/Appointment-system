@@ -29,6 +29,9 @@ const isMissedFaculty = (s) => s === 'MISSED (FACULTY)';
 const isMissed = (s) => isMissedStudent(s) || isMissedFaculty(s);
 const isCancelledStudent = (s) => s === 'CANCELLED BY STUDENT';
 const isCancelledFaculty = (s) => s === 'CANCELLED BY FACULTY' || s === 'CANCELLED (FACULTY ON LEAVE)';
+// CCIS Sync 17: the faculty member offered a new time and the student declined it and cancelled. Counted against neither
+// side: reported on its own, never as a student's or faculty member's cancellation, and never in the completion or missed rates.
+const isOfferDeclined = (s) => s === 'OFFER DECLINED';
 
 const pct = (num, den) => (den ? Math.round((num / den) * 1000) / 10 : null);
 const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
@@ -43,7 +46,7 @@ function parseCohort(text) {
 
 // Every non-pending status the outcome buckets below understand.
 const KNOWN_STATUS = (a) => a.status === 'COMPLETED' || a.status === 'APPROVED' || a.status === 'REJECTED'
-  || isMissed(a.status) || isCancelledStudent(a.status) || isCancelledFaculty(a.status);
+  || isMissed(a.status) || isCancelledStudent(a.status) || isCancelledFaculty(a.status) || isOfferDeclined(a.status);
 
 // All the headline counts for a set of appointments.
 function outcomeCounts(appointments) {
@@ -67,6 +70,7 @@ function outcomeCounts(appointments) {
     missed,
     cancelledStudent: by(isCancelledStudent),
     cancelledFaculty: by(isCancelledFaculty),
+    offerDeclined: by(isOfferDeclined),
     // A status this code does not know (an older or misspelled value) is kept in the totals and shown, not dropped.
     other: appointments.filter((a) => isCounted(a) && !KNOWN_STATUS(a)).length,
     completionRate: pct(completed, completed + missed),
@@ -364,7 +368,7 @@ function buildSharedReport({ appointments: all, users, hoursRows = [], todayIso,
 }
 
 module.exports = {
-  isCounted, isMissed, isMissedStudent, isMissedFaculty, isCancelledStudent, isCancelledFaculty, studentKey, studentName,
+  isCounted, isMissed, isMissedStudent, isMissedFaculty, isCancelledStudent, isCancelledFaculty, isOfferDeclined, studentKey, studentName,
   STUDENT_APPEAL_REASONS, parseCohort, outcomeCounts, windowCounts, actorList, buildHeatmap,
   buildAppealRows, buildAppealSummary, buildCohortRows, purposeRows, weeklySeries, weeklyCreatedSeries, manilaDateOf, monthlySeries, periodCharts, appointmentsIn,
   buildFacultyOutcomeRows, buildStudentOutcomeRows, buildGender, buildAccountHealth, buildSharedReport,

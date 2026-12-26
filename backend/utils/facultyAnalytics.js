@@ -22,7 +22,8 @@ function buildFacultyAnalytics({ appointments: all, official = [], added = [], t
   const c = outcomeCounts(appointments);
   // Share of reviewed requests that were approved: approved-or-later vs declined.
   // (Cancelled-by-student is left out: it may have been cancelled before any decision.)
-  const approvedOrLater = c.upcoming + c.completed + c.missed + c.cancelledFaculty;
+  // An offer declined was approved first (CCIS Sync 17: only approved consultations are offered a new time).
+  const approvedOrLater = c.upcoming + c.completed + c.missed + c.cancelledFaculty + c.offerDeclined;
   const approvalRate = approvedOrLater + c.declined ? Math.round((approvedOrLater / (approvedOrLater + c.declined)) * 1000) / 10 : null;
 
   const counted = appointments.filter((a) => a.status !== 'PENDING');
@@ -84,6 +85,7 @@ function buildFacultyAnalytics({ appointments: all, official = [], added = [], t
       missedByFaculty: c.missedFaculty,
       cancelledByStudent: c.cancelledStudent,
       cancelledByFaculty: c.cancelledFaculty,
+      offerDeclined: c.offerDeclined, // CCIS Sync 17: counted against neither side
       completionRate: c.completionRate,
       missedRate: c.missedRate,
       approvalRate,
