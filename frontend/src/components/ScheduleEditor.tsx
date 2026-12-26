@@ -477,7 +477,7 @@ export default function ScheduleEditor({ facultyId, facultyName, role, onDirtyCh
         <Box maxH="55vh" overflowY="auto" tabIndex={0} role="group" aria-label="What changed">
           {changed.map(([id, e]) => (
             <Box key={id} mb={3}>
-              <ScheduleChangeList heading={nameOf(id)} changes={changesFromEdit(e)}
+              <ScheduleChangeList heading={nameOf(id)} changes={changesFromEdit(e)} from={effectiveDate(tabs, id, day)}
                 effective={effectiveText({ date: effectiveDate(tabs, id, day), today: day, from: day, name: nameOf(id) })} />
             </Box>
           ))}

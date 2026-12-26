@@ -37,6 +37,11 @@ export const TERMS = {
   spots: 'spots',
   /** How requests for the same hour are answered (same Purpose, up to 3 students: owner, Dec 12, 2026). */
   answerRule: 'approves one, or up to 3 with the same Purpose together',
+  /** The two schedules side by side in the import review (panelist request 4, CCIS Sync 14). */
+  scheduleCurrent: 'Current',
+  scheduleNew: 'New',
+  /** The two sides of a change in a schedule: the Old one until the date, the New one from it. */
+  scheduleOld: 'Old',
 } as const;
 
 /** Words that must not appear in user-facing text, each with the word to use instead. Ask the owner before adding one. */

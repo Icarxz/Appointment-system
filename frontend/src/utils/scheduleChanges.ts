@@ -7,6 +7,7 @@ import { diffToOps } from './scheduleEditorState.ts';
 import type { EditorEntry, SemesterEdit } from './scheduleEditorState.ts';
 import type { EntryType } from './scheduleRules.ts';
 import type { TabsInfo } from './scheduleTabs.ts';
+import { TERMS } from './terms.ts';
 
 export type ChangeKind = 'added' | 'removed' | 'changed';
 export interface ChangedEntry {
@@ -53,6 +54,14 @@ export function changeParts(change: ScheduleChange): { name: string; was: string
 export function changeText(change: ScheduleChange): string {
   const p = changeParts(change);
   return `${KIND_NAMES[change.kind]}: ${'text' in p ? p.text : `${p.name ? `${p.name}, ` : ''}was ${p.was}, now ${p.now}`}`;
+}
+
+/** The two sides of a change (panelist request 4): "Old (until Jan 12, 2027)" and "New (from Jan 12, 2027)".
+ *  from: the first day of the new schedule; without one (on standby, or not known yet) just "Old" and "New". */
+export function sideLabels(from?: string | null): { old: string; new: string } {
+  if (!from || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return { old: TERMS.scheduleOld, new: TERMS.scheduleNew };
+  const day = dateText(from, 'short');
+  return { old: `${TERMS.scheduleOld} (until ${day})`, new: `${TERMS.scheduleNew} (from ${day})` };
 }
 
 /** "2 added, 1 changed" */
@@ -108,7 +117,7 @@ export function effectiveText({ date, today, name, from }: { date: string | null
 
 // ---- History ---------------------------------------------------------------------------------------------------------
 const STARTS = ['SCHEDULE_TAB_ACTIVATED', 'SCHEDULE_ALTERNATE_ON', 'SCHEDULE_ALTERNATE_CHANGED', 'SCHEDULE_ALTERNATE_OFF'];
-export interface EventChanges { changes: ScheduleChange[] | null; effective: string; scheduleName: string; hoursChanged: boolean }
+export interface EventChanges { changes: ScheduleChange[] | null; effective: string; scheduleName: string; hoursChanged: boolean; fromDay?: string }
 
 /** The list and date kept with a History entry; null for an entry without them (made before they were kept). */
 export function eventChanges(event: { eventType: string; details?: Record<string, unknown> }): EventChanges | null {
@@ -117,5 +126,6 @@ export function eventChanges(event: { eventType: string; details?: Record<string
   if (STARTS.includes(event.eventType)) return typeof d.from === 'string' ? { changes: null, effective: longDate(d.from), scheduleName, hoursChanged: false } : null;
   if (!Array.isArray(d.scheduleChanges)) return null;
   const effective = typeof d.effectiveFrom === 'string' ? longDate(d.effectiveFrom) : `when ${scheduleName || 'this schedule'} is set active`;
-  return { changes: d.scheduleChanges as ScheduleChange[], effective, scheduleName, hoursChanged: d.hoursChanged === true };
+  return { changes: d.scheduleChanges as ScheduleChange[], effective, scheduleName, hoursChanged: d.hoursChanged === true,
+    ...(typeof d.effectiveFrom === 'string' ? { fromDay: d.effectiveFrom } : {}) };
 }
