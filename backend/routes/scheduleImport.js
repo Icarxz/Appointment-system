@@ -46,8 +46,13 @@ const { findFileReuse, fileReuseMessage } = require('../utils/fileReuse');
 const router = express.Router();
 const ALLOWED = ['FACULTY', 'DEAN', 'ADMIN'];
 const asksNew = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-// The account being imported for must be a faculty account, or the Dean's own (importAccess already limits a Dean to himself).
-const targetRole = (user) => (user && user.role === 'DEAN' ? 'DEAN' : 'FACULTY');
+// The account being imported for: a faculty member's own account, the Dean's own, or (for the Admin) any faculty or Dean
+// account. importAccess already limits faculty and the Dean to their own account. Owner decision Dec 27, 2026: the
+// Admin may import for a Dean too (the Admin's picker lists Deans), with the same checks as for faculty.
+const targetRole = (user) => {
+  if (user && user.role === 'ADMIN') return { $in: ['FACULTY', 'DEAN'] };
+  return user && user.role === 'DEAN' ? 'DEAN' : 'FACULTY';
+};
 
 // Phase 5: upload the scanned PDF itself. The body is the raw PDF (no multipart, so no extra dependency).
 //   POST /api/schedule-import/preview?facultyId=<id>   Content-Type: application/pdf  -> same rows as /parse, plus fileHash
