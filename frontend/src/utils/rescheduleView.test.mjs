@@ -54,3 +54,11 @@ test('the times are grouped by date and say which hours they are in', () => {
   assert.equal(timeLabel(times[1]), '3:30 PM to 5:00 PM (consultation hours)');
   assert.equal(timeLabel(times[0]), '10:00 AM to 11:00 AM (vacant time)');
 });
+
+test("a group: while another student's offer is open, the faculty member waits (no second Reschedule)", () => {
+  const declined = { ...open, state: 'DECLINED' };
+  const groupOffer = { date: '2026-12-09', time: '15:30', expiresAt: '2026-12-09T05:30:00.000Z' };
+  assert.deepEqual(rescheduleView(apt({ reschedule: declined, groupOffer }), faculty, NOW), { kind: 'waiting', offered: 'Dec 9, 3:30 PM', by: '1:30 PM' });
+  assert.deepEqual(rescheduleView(apt({ reschedule: declined, groupOffer: { ...groupOffer, expiresAt: '2026-12-06T00:00:00.000Z' } }), faculty, NOW), { kind: 'canOffer', declined: true });
+  assert.equal(rescheduleView(apt({ reschedule: declined, groupOffer }), student, NOW).kind, 'choose'); // the student still chooses
+});

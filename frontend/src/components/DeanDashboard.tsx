@@ -381,7 +381,7 @@ export default function DeanDashboard() {
       </Box>
       )}
     </DashboardShell>
-    <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} />
+    <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} onChanged={fetchData} />
     </>
   );
 }

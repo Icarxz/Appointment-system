@@ -2022,7 +2022,15 @@ router.get('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
     const approved = await HistoryEvent.findOne({
       userId: apt.facultyId?._id || apt.studentId, eventType: 'APPOINTMENT_STATUS_CHANGED', 'details.appointmentId': apt._id, 'details.toStatus': 'APPROVED',
     }).select('actorId actorRole occurredAt').populate('actorId', 'name').sort({ occurredAt: -1 }).lean();
-    res.json({ ...apt, approval: approved && { name: approved.actorId?.name || '', byAdmin: approved.actorRole === 'ADMIN', at: approved.occurredAt } });
+    // CCIS Sync 17: in a group, the open new-time offer may sit on another student's record: the faculty member's panel
+    // shows it as waiting (and no second Reschedule) even when this student already declined.
+    let groupOffer = null;
+    if (apt.groupId && apt.status === 'APPROVED' && String(apt.facultyId?._id) === String(req.user.userId)) {
+      const open = await Appointment.findOne({ groupId: apt.groupId, facultyId: req.user.userId, status: 'APPROVED', date: apt.date, time: apt.time,
+        'reschedule.state': 'OPEN', 'reschedule.expiresAt': { $gt: new Date() } }).select('reschedule').lean();
+      if (open) groupOffer = { date: open.reschedule.date, time: open.reschedule.time, expiresAt: open.reschedule.expiresAt };
+    }
+    res.json({ ...apt, ...(groupOffer ? { groupOffer } : {}), approval: approved && { name: approved.actorId?.name || '', byAdmin: approved.actorRole === 'ADMIN', at: approved.occurredAt } });
   } catch (error) {
     res.status(500).json({ error: 'Server error fetching the appointment.' });
   }

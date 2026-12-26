@@ -1575,7 +1575,7 @@ const saveConsultLogChanges = async (apt: any) => {
         )}
     </Frame>
     <ConfirmAction config={confirmCfg} onClose={() => setConfirmCfg(null)} />
-    <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? (embedded ? null : aptId)} onClose={() => { setDetailsId(null); closeApt(); }} />
+    <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? (embedded ? null : aptId)} onClose={() => { setDetailsId(null); closeApt(); }} onChanged={fetchData} />
     </>
   );
 }
