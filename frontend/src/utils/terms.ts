@@ -42,6 +42,13 @@ export const TERMS = {
   scheduleNew: 'New',
   /** The two sides of a change in a schedule: the Old one until the date, the New one from it. */
   scheduleOld: 'Old',
+  /** CCIS Sync 17 (owner, Dec 27 2026): a faculty member or Dean offers a new time for an approved consultation appointment. */
+  reschedule: 'Reschedule',
+  newTimeOffered: 'New time offered',
+  acceptNewTime: 'Accept new time',
+  /** After declining the new time offered, the student's two choices. */
+  chooseAnotherTime: 'Choose another time',
+  cancelConsultation: 'Cancel the consultation',
 } as const;
 
 /** Words that must not appear in user-facing text, each with the word to use instead. Ask the owner before adding one. */
