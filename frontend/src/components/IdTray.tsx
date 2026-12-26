@@ -64,12 +64,13 @@ export function IdTray({ kind, value, onChange }: { kind: IdKind; value: string;
       <Text fontFamily="mono" fontSize="sm" color={muted} mb={2}>
         {kind === 'FACULTY' ? `Employee format: ${idHint(validationKind, currentYear)}` : `Student formats: ${idHint(validationKind, currentYear)}`}
       </Text>
-      <HStack spacing={1} justify="center" flexWrap="nowrap">
+      {/* The boxes shrink (down to 20px) to stay inside a phone-width modal; 34px wide when there is room. */}
+      <HStack spacing={{ base: 0.5, sm: 1 }} justify="center" flexWrap="nowrap" w="100%" maxW="100%">
         {segs.map((n, s) => {
           const start = offset; offset += n;
           return (
             <React.Fragment key={s}>
-              {s > 0 && <Text color={muted} px={0.5}>-</Text>}
+              {s > 0 && <Text color={muted} px={0.5} flexShrink={0}>-</Text>}
               {Array.from({ length: n }).map((_, k) => {
                 const i = start + k;
                 return (
@@ -77,8 +78,8 @@ export function IdTray({ kind, value, onChange }: { kind: IdKind; value: string;
                     key={i}
                     ref={(el) => { refs.current[i] = el; }}
                     value={raw[i] || ''}
-                    w="34px" h="44px" p={0} textAlign="center" fontFamily="mono" fontSize="lg" fontWeight="semibold"
-                    bg={boxBg} borderColor={boxLine} borderRadius="md" flexShrink={0}
+                    flex="0 1 34px" w="34px" minW="20px" h="44px" p={0} textAlign="center" fontFamily="mono" fontSize={{ base: 'md', sm: 'lg' }} fontWeight="semibold"
+                    bg={boxBg} borderColor={boxLine} borderRadius="md"
                     autoComplete="off" inputMode={/\d/.test(raw[i] || '') ? 'numeric' : 'text'}
                     onFocus={(e) => { if (i > raw.length) focusAt(raw.length); else e.target.select(); }}
                     onChange={(e) => {
