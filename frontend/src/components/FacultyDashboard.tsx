@@ -39,7 +39,7 @@ import { friendlyError, responseError } from '../utils/friendlyError';
 import ExportBar from './ExportBar';
 import HistoryToolbar from './HistoryToolbar';
 import { useTermCalendar } from '../utils/useTermCalendar.ts';
-import { newPeriod, periodRange } from '../utils/periods.ts';
+import { isThisMonth, periodRange, thisMonth } from '../utils/periods.ts';
 import { filterSaved, purposeOptions } from '../utils/savedLog.ts';
 import SearchableSelect from './SearchableSelect';
 import ScheduleEditor from './ScheduleEditor';
@@ -366,14 +366,14 @@ const saveConsultLogChanges = async (apt: any) => {
   const [logSort, setLogSort] = useState<'desc' | 'asc'>('desc'); // order of the day groups
   const [logDay, setLogDay] = useState(''); // one chosen day ("YYYY-MM-DD"): the day requested for pending rows, the day saved for saved rows
   // Saved consultations only: the period (by scheduled date) and the Purpose. "Consultations to complete" is never shortened by these two.
-  const [savedPeriod, setSavedPeriod] = useState(() => newPeriod('all'));
+  const [savedPeriod, setSavedPeriod] = useState(thisMonth);
   const [savedPurpose, setSavedPurpose] = useState('');
   const { calendar: logCalendar, failed: logCalendarFailed } = useTermCalendar(activePage === 'log');
   const savedRange = periodRange(savedPeriod, logCalendar);
-  const logFiltersActive = savedPeriod.kind !== 'all' || !!(savedPurpose || logSearch || logGender || logProgram || logYear || logSection || logDay || logSort !== 'desc');
+  const logFiltersActive = !isThisMonth(savedPeriod) || !!(savedPurpose || logSearch || logGender || logProgram || logYear || logSection || logDay || logSort !== 'desc');
   const logNarrowed = !!(savedPurpose || logSearch || logGender || logProgram || logYear || logSection || logDay); // filters that leave rows out (sorting does not)
   const [formsOpen, setFormsOpen] = useState(false);
-  const clearLogFilters = () => { setLogSearch(''); setLogGender(''); setLogProgram(''); setLogYear(''); setLogSection(''); setLogDay(''); setLogSort('desc'); setSavedPeriod(newPeriod('all')); setSavedPurpose(''); };
+  const clearLogFilters = () => { setLogSearch(''); setLogGender(''); setLogProgram(''); setLogYear(''); setLogSection(''); setLogDay(''); setLogSort('desc'); setSavedPeriod(thisMonth()); setSavedPurpose(''); };
   const matchesLogFilters = (apt: any) => {
     const section = apt.studentSection || '';
     const c = parseCohort(section);
@@ -1688,9 +1688,10 @@ const saveConsultLogChanges = async (apt: any) => {
               </TabPanels>
             </Tabs>
 
-            {/* Only the saved consultations that match the filters above go on the forms. The dialog has its own period; it opens on the one chosen here. */}
+            {/* Only the saved consultations that match the filters above go on the forms. The dialog has its own period; it opens on the one chosen here,
+                or on the week (the official form) while the page is still on its starting month. */}
             <ConsultationFormsDialog isOpen={formsOpen} onClose={() => setFormsOpen(false)} facultyName={userName || ''} entries={savedAnyDate} outcomes={outcomesAnyDate}
-              startPeriod={savedRange.from || savedRange.to ? savedPeriod : undefined}
+              startPeriod={!isThisMonth(savedPeriod) && (savedRange.from || savedRange.to) ? savedPeriod : undefined}
               note={logNarrowed ? 'Only saved consultations that match the filters on this page are included.' : ''} />
           </Box>
         )}

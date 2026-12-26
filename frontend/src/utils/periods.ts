@@ -31,6 +31,11 @@ export interface PeriodRange {
 // A period of this kind around today (Manila).
 export const newPeriod = (kind: PeriodKind = 'all'): Period => ({ kind, anchor: manilaToday(), customFrom: '', customTo: '' });
 
+// The Consultation Log and History start on the current month, and Refresh goes back to it (CCIS Sync 13 follow-up).
+export const thisMonth = (): Period => newPeriod('month');
+// Still the month of today: nothing for Refresh to undo.
+export const isThisMonth = (p: Period): boolean => p.kind === 'month' && p.anchor.slice(0, 7) === manilaToday().slice(0, 7);
+
 export const PERIOD_KINDS:{ kind: PeriodKind; label: string }[] = [
   { kind: 'all', label: 'All dates' },
   { kind: 'week', label: 'Week' },
