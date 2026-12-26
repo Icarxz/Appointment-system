@@ -1998,7 +1998,9 @@ router.get('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
   try {
     if (!isObjectIdHex(req.params.id)) return res.status(404).json({ error: 'Appointment not found.' });
     const apt = await Appointment.findById(req.params.id).populate('facultyId', 'name').lean();
-    if (!apt || !canViewAppointment(req.user, apt)) return res.status(404).json({ error: 'Appointment not found.' });
+    // A side the Admin hid from this person's History stays closed here too (CCIS Sync 12). The Admin and the Dean see every record.
+    const viewer = ['STUDENT', 'FACULTY'].includes(req.user.role) ? await User.findById(req.user.userId).select('hiddenConsultationSides').lean() : null;
+    if (!apt || !canViewAppointment(req.user, apt, viewer && viewer.hiddenConsultationSides)) return res.status(404).json({ error: 'Appointment not found.' });
     // Who approved it and when, from the saved history. Appointments older than the history have no such event: null.
     const approved = await HistoryEvent.findOne({
       userId: apt.facultyId?._id || apt.studentId, eventType: 'APPOINTMENT_STATUS_CHANGED', 'details.appointmentId': apt._id, 'details.toStatus': 'APPROVED',
