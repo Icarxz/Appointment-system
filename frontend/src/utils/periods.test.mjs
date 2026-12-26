@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PERIOD_KINDS, periodRange, shiftPeriod, canShift, termOn, semesterList } from './periods.ts';
+import { PERIOD_KINDS, periodRange, shiftPeriod, canShift, termOn, semesterList, thisMonth, isThisMonth } from './periods.ts';
+import { manilaToday } from './weekUtils.ts';
 
 // Shape of GET /api/terms/calendar
 const calendar = [
@@ -131,4 +132,14 @@ test('academic year: steps one year at a time', () => {
 
 test('the period choices include Academic year, after Semester', () => {
   assert.deepEqual(PERIOD_KINDS.map((k) => k.label), ['All dates', 'Week', 'Month', 'Year', 'Semester', 'Academic year', 'Custom']);
+});
+
+test('the Consultation Log and History start on this month; another month or kind is a change Refresh undoes', () => {
+  const start = thisMonth();
+  assert.equal(start.kind, 'month');
+  assert.equal(start.anchor, manilaToday());
+  assert.equal(isThisMonth(start), true);
+  assert.equal(isThisMonth(shiftPeriod(start, -1, [])), false);
+  assert.equal(isThisMonth({ ...start, kind: 'all' }), false);
+  assert.equal(isThisMonth({ ...start, kind: 'week' }), false);
 });

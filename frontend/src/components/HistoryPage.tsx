@@ -15,7 +15,7 @@ import {
 import { authFetch } from './authFetch';
 import { formatDate, formatLength, formatTimeRange } from './dateUtils';
 import { statusColor, appointmentStatusLabel, statusFilterLabel } from './appointmentStatus';
-import { newPeriod, periodRange } from '../utils/periods.ts';
+import { periodRange, thisMonth } from '../utils/periods.ts';
 import { fetchAllPages } from '../utils/fetchAllPages.ts';
 import { historyTabs, statusWindow } from '../utils/historyTabs.ts';
 import type { HistoryTab } from '../utils/historyTabs.ts';
@@ -177,7 +177,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   const consultationsPath = subject ? `/api/history/users/${subject._id}/consultations` : '/api/history/consultations';
   const personName = subject ? subject.name : localStorage.getItem('userName') || '';
   const { calendar, failed: calendarFailed } = useTermCalendar();
-  const [period, setPeriod] = useState(() => newPeriod('all'));
+  const [period, setPeriod] = useState(thisMonth);
   const [consultations, setConsultations] = useState<ConsultationResponse | null>(null);
   const [personalHistory, setPersonalHistory] = useState<PersonalHistory | null>(null);
   const [status, setStatus] = useState('');
