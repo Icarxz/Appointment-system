@@ -8,10 +8,11 @@ test('counts each month by the scheduled date, across a year change, with Total 
   const out = monthlyCounts([
     r('2026-12-30', 'COMPLETED'), r('2026-12-31', 'MISSED (STUDENT)'), r('2027-01-02', 'CANCELLED BY FACULTY'),
     r('2027-01-05', 'COMPLETED'), r('2027-01-06', 'MISSED (FACULTY)'), r('2027-01-07', 'CANCELLED BY STUDENT'),
+    r('2027-01-08', 'CANCELLED (FACULTY ON LEAVE)'),
   ]);
   assert.deepEqual(out.rows.map((x) => [x.label, x.completed, x.missed, x.cancelled, x.total]),
-    [['December 2026', 1, 1, 0, 2], ['January 2027', 1, 1, 2, 4]]);
-  assert.deepEqual(out.total, { completed: 2, missed: 2, cancelled: 2, total: 6 });
+    [['December 2026', 1, 1, 0, 2], ['January 2027', 1, 1, 3, 5]]);
+  assert.deepEqual(out.total, { completed: 2, missed: 2, cancelled: 3, total: 7 });
 });
 
 test('pending, approved and rejected requests are not consultations yet', () => {

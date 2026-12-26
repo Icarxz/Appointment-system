@@ -29,7 +29,7 @@ test('the faculty member gets their missed and cancelled consultations with only
   const { status, body } = await get(FACULTY, FACULTY, 'FACULTY');
   assert.equal(status, 200);
   assert.deepEqual(body, [{ date: '2026-10-01', status: 'MISSED (STUDENT)', reason: 'Thesis Consultation', studentName: 'Test Student', studentSection: 'BS INFO 3A', studentId: { gender: 'Female' } }]);
-  assert.deepEqual(lastFilter.status.$in.sort(), ['CANCELLED BY FACULTY', 'CANCELLED BY STUDENT', 'MISSED (FACULTY)', 'MISSED (STUDENT)']);
+  assert.deepEqual(lastFilter.status.$in.sort(), ['CANCELLED (FACULTY ON LEAVE)', 'CANCELLED BY FACULTY', 'CANCELLED BY STUDENT', 'MISSED (FACULTY)', 'MISSED (STUDENT)']);
   assert.equal(lastFilter.facultyId, FACULTY);
 });
 

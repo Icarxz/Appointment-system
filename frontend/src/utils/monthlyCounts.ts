@@ -10,6 +10,7 @@ const BUCKET: Record<string, 'completed' | 'missed' | 'cancelled'> = {
   COMPLETED: 'completed',
   'MISSED (STUDENT)': 'missed', 'MISSED (FACULTY)': 'missed',
   'CANCELLED BY STUDENT': 'cancelled', 'CANCELLED BY FACULTY': 'cancelled',
+  'CANCELLED (FACULTY ON LEAVE)': 'cancelled', // an older status, still on some records (reportMetrics counts it too)
 };
 export const COUNTED_STATUSES = Object.keys(BUCKET);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

@@ -42,10 +42,11 @@ test('the count per month: Completed, Missed, Cancelled and Total, across a year
   const rows = [
     { date: '2026-12-30', status: 'COMPLETED' }, { date: '2026-12-31', status: 'MISSED (FACULTY)' },
     { date: '2027-02-02', status: 'CANCELLED BY STUDENT' }, { date: '2027-02-03', status: 'PENDING' }, { date: '2027-02-04', status: 'REJECTED' },
+    { date: '2027-02-05', status: 'CANCELLED (FACULTY ON LEAVE)' },
   ];
   const out = monthlyCounts(rows, { from: '2026-12-01', to: '2027-02-28' });
   assert.deepEqual(out.rows.map((r) => [r.label, r.completed, r.missed, r.cancelled, r.total]),
-    [['December 2026', 1, 1, 0, 2], ['January 2027', 0, 0, 0, 0], ['February 2027', 0, 0, 1, 1]]);
-  assert.deepEqual(out.total, { completed: 1, missed: 1, cancelled: 1, total: 3 });
+    [['December 2026', 1, 1, 0, 2], ['January 2027', 0, 0, 0, 0], ['February 2027', 0, 0, 2, 2]]);
+  assert.deepEqual(out.total, { completed: 1, missed: 1, cancelled: 2, total: 4 });
   assert.deepEqual(monthlyCounts([]).rows, []);
 });

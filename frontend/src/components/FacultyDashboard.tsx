@@ -456,6 +456,8 @@ const saveConsultLogChanges = async (apt: any) => {
     if (!userId) return;
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/status`), (rows: any[]) => setMyCurrent(rows.find((f) => f._id === userId) || null));
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/appointments/me/${userId}`), setMyAppointments);
+    // CCIS Sync 13: a cancel or a missed mark changes the count per month on the Consultation Log page.
+    refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-outcomes/${userId}`), setLogOutcomes);
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/my-schedule/${userId}?date=${shownMonday}`), setMySchedule);
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/consultation-hours/${userId}?date=${shownMonday}`), setMyConsultHours);
     refreshList(authFetch(`${import.meta.env.VITE_API_URL}/api/faculty/notices/mine`), setMyNotices);

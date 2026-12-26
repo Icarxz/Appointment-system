@@ -7,6 +7,7 @@ const BUCKET = {
   COMPLETED: 'completed',
   'MISSED (STUDENT)': 'missed', 'MISSED (FACULTY)': 'missed',
   'CANCELLED BY STUDENT': 'cancelled', 'CANCELLED BY FACULTY': 'cancelled',
+  'CANCELLED (FACULTY ON LEAVE)': 'cancelled', // an older status, still on some records (reportMetrics counts it too)
 };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
