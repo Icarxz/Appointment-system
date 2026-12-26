@@ -163,7 +163,7 @@ test('accept is refused when the student has another request at the new time', a
   await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
   const r = await call(S1, 'POST', `/appointment/${A1}/reschedule/accept`);
   assert.equal(r.status, 409);
-  assert.match(r.body.error, /another consultation appointment or request at this time/);
+  assert.match(r.body.error, /another consultation appointment or request at the new time offered/);
   assert.equal(doc(A1).time, '14:00');
 });
 
@@ -195,8 +195,8 @@ test('cancel after declining closes it as Offer declined; the faculty member is 
   sent.length = 0;
   const r = await call(S1, 'POST', `/appointment/${A1}/reschedule/cancel`, {});
   assert.equal(r.status, 200);
-  assert.deepEqual([doc(A1).status, doc(A1).cancelReason], ['OFFER DECLINED', 'The student declined the new time and cancelled.']);
-  assert.match(sent[0].message, /^Ana Sample declined the new time and cancelled the consultation appointment on .+ at 2:00 PM\.$/);
+  assert.deepEqual([doc(A1).status, doc(A1).cancelReason], ['OFFER DECLINED', 'The student declined the offered time and cancelled.']);
+  assert.match(sent[0].message, /^Ana Sample declined the offered time and cancelled the consultation appointment on .+ at 2:00 PM\.$/);
   assert.equal(history.at(-1).toStatus, 'OFFER DECLINED');
 });
 
@@ -248,7 +248,7 @@ test('review fixes: no request body; the 1-hour cancel cutoff; an expired offer 
   await call(S1, 'POST', `/appointment/${A1}/reschedule/decline`);
   const bare = await fetch(`${base}/appointment/${A1}/reschedule/cancel`, { method: 'POST', headers: { authorization: token(S1) } });
   assert.equal(bare.status, 200); // no body: the default reason is used
-  assert.equal(doc(A1).cancelReason, 'The student declined the new time and cancelled.');
+  assert.equal(doc(A1).cancelReason, 'The student declined the offered time and cancelled.');
 
   const soon = new Date(Date.now() + 40 * 6e4 + 8 * 36e5).toISOString(); // starts in 40 minutes
   store = [aptRow(A2, S1, { date: soon.slice(0, 10), time: soon.slice(11, 16), reschedule: { state: 'DECLINED', key: A3, date: D, time: '16:00', duration: 60 } })];

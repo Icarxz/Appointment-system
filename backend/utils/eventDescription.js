@@ -129,7 +129,7 @@ function describeEvent(event = {}) {
       switch (details.action) {
         case 'OFFERED': return `New time offered: ${next} (the appointment is on ${old}).`;
         case 'ACCEPTED': return `The student accepted the new time. Appointment moved from ${old} to ${next}.`;
-        case 'DECLINED': return `The student declined the new time (${next}). The appointment stays on ${old}.`;
+        case 'DECLINED': return `The student declined the offered time (${next}). The appointment stays on ${old}.`;
         case 'CHOSEN': return `The student chose another time. Appointment moved from ${old} to ${next}.`;
         case 'LAPSED': return `The new time (${next}) was not answered in time. The appointment stays on ${old}.`;
         default: return 'Appointment time changed.';

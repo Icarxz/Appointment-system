@@ -42,8 +42,8 @@ const MSG = {
   notFree: 'That time is not free. Please choose one of the times shown.',
   noOffer: 'There is no new time to answer for this consultation appointment.',
   lapsed: 'The time to answer has passed. Your consultation appointment stays at its old time.',
-  takenSince: 'This time is no longer free. Please decline, then choose another time.',
-  clash: 'You already have another consultation appointment or request at this time. Please decline, then choose another time.',
+  takenSince: 'The new time offered is no longer free. Please decline it, then choose another time.',
+  clash: 'You already have another consultation appointment or request at the new time offered. Please decline it, then choose another time.',
   noChoice: 'This consultation appointment is not waiting for you to choose another time.',
   tooLateToMove: 'It is too late to move this consultation appointment: it starts in less than 1 hour.',
   tooLateToCancel: 'Approved appointments can only be cancelled up to 1 hour before the scheduled time.',
@@ -217,13 +217,13 @@ router.post('/appointment/:id/reschedule/decline', requireAuth(['STUDENT']), asy
       ...appendActor(req), details: { action: 'DECLINED', fromDate: apt.date, fromTime: apt.time, toDate: offer.date, toTime: offer.time },
     }));
     await tell(() => notify(apt.facultyId, {
-      type: 'APPOINTMENT_UPDATE', title: 'New time declined', appointmentId: apt._id,
+      type: 'APPOINTMENT_UPDATE', title: 'Offered time declined', appointmentId: apt._id,
       message: R.messages.declined({ studentName: apt.studentName, original: at(apt), offered: at(offer) }),
     }));
-    res.json({ message: 'New time declined. Choose another time or cancel the consultation.', appointment: declined });
+    res.json({ message: 'Offered time declined. Choose another time or cancel the consultation.', appointment: declined });
   } catch (error) {
     console.error('Reschedule decline error:', error.message);
-    res.status(500).json({ error: 'Server error declining the new time.' });
+    res.status(500).json({ error: 'Server error declining the offered time.' });
   }
 });
 

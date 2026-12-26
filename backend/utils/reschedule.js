@@ -19,7 +19,7 @@ const OPEN = 'OPEN';         // offered, waiting for the student
 const DECLINED = 'DECLINED'; // the student declined: the old time stays until they choose another time or cancel
 const OFFER_DECLINED = 'OFFER DECLINED';
 const REASON_MAX = 300;
-const DEFAULT_CANCEL_REASON = 'The student declined the new time and cancelled.';
+const DEFAULT_CANCEL_REASON = 'The student declined the offered time and cancelled.';
 
 const startMs = (date, time) => manilaDate(date, time).getTime();
 
@@ -128,7 +128,7 @@ const messages = {
   chosen: ({ studentName, original, chosen }) =>
     `${studentName} chose another time. The consultation appointment moved from ${when(original)} to ${when(chosen)}.`,
   cancelled: ({ studentName, original }) =>
-    `${studentName} declined the new time and cancelled the consultation appointment on ${when(original)}.`,
+    `${studentName} declined the offered time and cancelled the consultation appointment on ${when(original)}.`,
   lapsedStudent: ({ facultyName, original, offered }) =>
     `The new time ${facultyName} offered (${when(offered)}) was not answered in time. Your consultation appointment stays on ${when(original)}.`,
   lapsedFaculty: ({ studentName, original, offered }) =>
