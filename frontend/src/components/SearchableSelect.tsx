@@ -30,6 +30,9 @@ interface Props {
   portal?: boolean;
 }
 
+// Inside a modal or drawer the list is not moved to the end of the page: Chakra marks everything outside an open
+// dialog aria-hidden, so a list drawn there could not be reached by a screen reader. It stays in place instead and is
+// positioned "fixed", so a scrolling dialog body still cannot cut it off.
 const MaybePortal = ({ on, children }: { on: boolean; children: React.ReactNode }) => (on ? <Portal>{children}</Portal> : <>{children}</>);
 
 export default function SearchableSelect({
@@ -37,8 +40,9 @@ export default function SearchableSelect({
   maxW = '100%', size = 'md', isDisabled = false, ariaLabel, searchable = true, clearable = true, portal = false,
 }: Props) {
   const { isOpen, onOpen, onClose } = useDisclosure();
+  const [inDialog, setInDialog] = useState(false);
   const [query, setQuery] = useState('');
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [triggerW, setTriggerW] = useState(0);
   const f = useFieldStyle();
   const selected = options.find(option => option.value === value);
@@ -51,13 +55,19 @@ export default function SearchableSelect({
   // The list is as wide as the field, but never narrower than 300px (a half-width filter on a phone would wrap long labels onto 4 lines)
   // and never wider than the screen. Measured when it opens, so it follows the field's real width.
   useLayoutEffect(() => { if (isOpen && triggerRef.current) setTriggerW(Math.round(triggerRef.current.getBoundingClientRect().width)); }, [isOpen]);
+  // Whether the field sits in a dialog is settled when the field is first drawn, before any open, so the first open
+  // already mounts the list in its final place (focus moves into it; it is measured and flipped).
+  const setTrigger = (el: HTMLButtonElement | null) => {
+    triggerRef.current = el;
+    if (el) { const dialog = Boolean(el.closest('.chakra-modal__content')); if (dialog !== inDialog) setInDialog(dialog); }
+  };
 
   return (
-    <Popover isOpen={isOpen} onOpen={onOpen} onClose={close} placement="bottom-start" isLazy>
+    <Popover isOpen={isOpen} onOpen={onOpen} onClose={close} placement="bottom-start" isLazy strategy={portal && inDialog ? 'fixed' : 'absolute'}>
       <PopoverTrigger>
         {/* Looks like a themed <Select>/<Input>: same background, border, radius, height, hover and focus ring. */}
         <Button
-          ref={triggerRef} type="button" variant="outline" size={size} w={maxW} maxW="100%" flexShrink={0}
+          ref={setTrigger} type="button" variant="outline" size={size} w={maxW} maxW="100%" flexShrink={0}
           justifyContent="space-between" fontWeight="normal"
           bg={f.bg} color={f.text} borderColor={f.border} boxShadow="0 1px 1px rgba(15, 34, 64, 0.04)"
           _hover={{ bg: f.bg, borderColor: f.hover }}
@@ -69,7 +79,7 @@ export default function SearchableSelect({
           <Text noOfLines={1} textAlign="left">{selected?.label || placeholder}</Text>
         </Button>
       </PopoverTrigger>
-      <MaybePortal on={portal}>
+      <MaybePortal on={portal && !inDialog}>
       <PopoverContent w={`max(${triggerW}px, min(300px, calc(100vw - 32px)))`} maxW="calc(100vw - 32px)" zIndex={1500} bg={f.bg} color={f.text} borderColor={f.border}>
         <PopoverBody p={2}>
           {searchable && <HStack mb={2}>
