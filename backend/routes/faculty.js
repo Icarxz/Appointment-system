@@ -1142,7 +1142,8 @@ router.get('/announcements/:section', requireAuth(ALL_ROLES), async (req, res) =
 // the same to a student. opts.includeVacant: true adds the vacant hours (Mon-Fri, 8 AM-5 PM): the open times a faculty
 // member may offer when they reschedule (brief 17). Requests already placed in a vacant hour stay valid.
 // opts.partTime (Doc 3 Q5): only the faculty member's class days are requestable; the last slot of each is marked lastOfDay.
-async function loadSlots(facultyId, flaggedDate = '', { partTime = false, includeVacant = false } = {}) {
+// exclude: appointment ids left out (CCIS Sync 17: the consultation being moved does not block the times around it).
+async function loadSlots(facultyId, flaggedDate = '', { partTime = false, includeVacant = false, exclude = [] } = {}) {
   const today = manilaNow().dateStr;
   const horizon = addDays(today, 28);
   const [dated, appointments, blockers] = await Promise.all([
@@ -1150,7 +1151,7 @@ async function loadSlots(facultyId, flaggedDate = '', { partTime = false, includ
     // CCIS Sync 17: also the approved ones whose open new-time offer holds a time in these weeks (withHeld below).
     Appointment.find({ facultyId, status: { $in: ['PENDING', 'APPROVED'] }, $or: [
       { date: { $gte: today, $lt: horizon } }, { 'reschedule.state': 'OPEN', 'reschedule.date': { $gte: today, $lt: horizon } },
-    ] }).lean().then(rows => withHeld(rows)),
+    ] }).lean().then(rows => withHeld(rows.filter(a => !exclude.includes(String(a._id))))),
     // A meeting or leave the faculty posted closes those hours to new bookings (existing bookings are left alone).
     FacultyStatusEntry.find({ facultyId, type: { $in: BOOKING_BLOCKING }, endAt: { $gt: new Date() } }).lean(),
   ]);

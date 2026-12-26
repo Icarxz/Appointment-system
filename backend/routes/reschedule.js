@@ -13,6 +13,7 @@ const { entriesOn } = require('../utils/scheduleResolver');
 const { transition, CHANGED_MESSAGE } = require('../utils/statusTransition');
 const { BOOKING_BLOCKING, blocksBooking } = require('../utils/facultyStatus');
 const { checkWeeklyLimit, limitMessage, weekBounds, COUNTED_STATUSES } = require('../utils/weeklyLimit');
+const { CANCEL_CUTOFF_HOURS } = require('../utils/appointmentTime');
 const R = require('../utils/reschedule');
 const faculty = require('./faculty'); // loadSlots, isPartTime
 
@@ -23,11 +24,19 @@ const at = (a) => ({ date: a.date, time: a.time });
 const isId = (id) => mongoose.isValidObjectId(id);
 // A moved consultation starts over: its reminders and its "Did this take place?" prompt are sent again for the new time.
 const MOVED_RESETS = { reminderSent: false, studentReminderSent: false, outcomePromptSent: false };
+// History lines and notices come after the change is saved: one that fails is logged, never undoes it or stops the others.
+const tell = async (step) => { try { await step(); } catch (error) { console.error('Reschedule notice failed:', error.message); } };
+// A group's key is its first student's _id. When that student moves away, the others at the old time get a new key, so
+// a student joining the old session is never matched with the moved appointment (join route: { $or: [groupId, _id] }).
+async function releaseGroupKey(apt) {
+  if (!apt.groupId || String(apt.groupId) !== String(apt._id)) return;
+  await Appointment.updateMany({ groupId: apt.groupId, _id: { $ne: apt._id } }, { $set: { groupId: new mongoose.Types.ObjectId() } });
+}
 
 const NOT_FOUND = 'Appointment not found.';
 const MSG = {
   notApproved: 'Only an approved consultation appointment can be given a new time.',
-  tooLate: 'It is too late to offer a new time: the student needs at least 1 hour to answer. You can still cancel the consultation appointment.',
+  tooLate: `It is too late to offer this new time: the student would have less than ${R.MIN_ANSWER_MINUTES} minutes to answer. Choose a later time, or cancel the consultation appointment.`,
   alreadyOffered: 'A new time was already offered for this consultation appointment. Wait for the student to answer.',
   noReason: 'Please enter a reason.',
   notFree: 'That time is not free. Please choose one of the times shown.',
@@ -36,7 +45,8 @@ const MSG = {
   takenSince: 'This time is no longer free. Please decline, then choose another time.',
   clash: 'You already have another consultation appointment or request at this time. Please decline, then choose another time.',
   noChoice: 'This consultation appointment is not waiting for you to choose another time.',
-  started: 'This consultation appointment has already started.',
+  tooLateToMove: 'It is too late to move this consultation appointment: it starts in less than 1 hour.',
+  tooLateToCancel: 'Approved appointments can only be cancelled up to 1 hour before the scheduled time.',
 };
 
 // Leave and meetings the faculty posted close those hours (as for new requests): the whole length must be clear.
@@ -47,16 +57,26 @@ const blockedBy = (entries) => (date, time, duration) => {
 
 // The times this consultation can move to. The faculty member may offer consultation, added and vacant hours; the
 // student may choose only consultation and added hours (CCIS Sync 15), and a part-time faculty member's class days.
-async function timesFor(apt, { byStudent }) {
+// session: the appointments that move (the student, or a group's approved students); they do not block the times.
+// The faculty member is offered only times that leave the student enough time to answer.
+async function timesFor(apt, { byStudent, session = [apt] }) {
   const owner = await User.findById(apt.facultyId).select('role flaggedDate employmentType weeklyRequestLimit name');
   if (!owner) return { owner: null, times: [] };
   const { slots, forDate, appointments, blockers } = await faculty.loadSlots(owner._id, owner.flaggedDate, {
-    partTime: byStudent && faculty.isPartTime(owner), includeVacant: !byStudent,
+    partTime: byStudent && faculty.isPartTime(owner), includeVacant: !byStudent, exclude: session.map(a => String(a._id)),
   });
   const approved = appointments.filter(a => a.status === 'APPROVED');
-  const times = R.choicesFor({ apt, slots, forDate, appointments: approved, consultOnly: byStudent, blocked: blockedBy(blockers) });
+  const times = R.choicesFor({ apt, slots, forDate, appointments: approved, consultOnly: byStudent, blocked: blockedBy(blockers) })
+    .filter(t => byStudent || R.leavesTimeToAnswer(at(apt), t));
   return { owner, times };
 }
+// The approved students of this consultation's session (a group shares the date, time and group key).
+const sessionOf = async (apt) => {
+  const members = apt.groupId
+    ? await Appointment.find({ groupId: apt.groupId, facultyId: apt.facultyId, status: 'APPROVED', date: apt.date, time: apt.time })
+    : [apt];
+  return members.some(m => String(m._id) === String(apt._id)) ? members : [...members, apt];
+};
 
 // The faculty member's own approved consultation (FACULTY or DEAN), or the student's own one.
 const ownAsFaculty = (req) => (isId(req.params.id) ? Appointment.findOne({ _id: req.params.id, facultyId: req.user.userId }) : null);
@@ -70,7 +90,7 @@ router.get('/appointment/:id/reschedule/times', requireAuth(['FACULTY', 'DEAN', 
     if (!apt) return res.status(404).json({ error: NOT_FOUND });
     if (apt.status !== 'APPROVED') return res.status(409).json({ error: MSG.notApproved });
     if (byStudent && !R.awaitsChoice(apt)) return res.status(409).json({ error: MSG.noChoice });
-    const { times } = await timesFor(apt, { byStudent });
+    const { times } = await timesFor(apt, { byStudent, session: byStudent ? [apt] : await sessionOf(apt) });
     res.json({ duration: Number(apt.duration) || 60, times });
   } catch (error) {
     res.status(500).json({ error: 'Server error loading the times.' });
@@ -83,27 +103,31 @@ router.post('/appointment/:id/reschedule', requireAuth(['FACULTY', 'DEAN']), asy
     const apt = await ownAsFaculty(req);
     if (!apt) return res.status(404).json({ error: NOT_FOUND });
     if (apt.status !== 'APPROVED') return res.status(409).json({ error: MSG.notApproved });
-    if (hoursUntil(apt.date, apt.time) <= R.OFFER_ANSWER_HOURS) return res.status(409).json({ error: MSG.tooLate });
-    const reason = R.cleanReason(req.body.reason);
+    const body = req.body || {};
+    const reason = R.cleanReason(body.reason);
     if (!reason) return res.status(400).json({ error: MSG.noReason });
+    // The earliest the student could answer by is 1 hour before the old start; less than the minimum left: too late.
+    if (!R.leavesTimeToAnswer(at(apt), at(apt))) return res.status(409).json({ error: MSG.tooLate });
 
-    const members = apt.groupId
-      ? await Appointment.find({ groupId: apt.groupId, facultyId: apt.facultyId, status: 'APPROVED', date: apt.date, time: apt.time })
-      : [apt];
-    if (!members.some(m => String(m._id) === String(apt._id))) members.push(apt);
+    const members = await sessionOf(apt);
     if (members.some(m => R.isOfferOpen(m))) return res.status(409).json({ error: MSG.alreadyOffered });
 
-    const { owner, times } = await timesFor(apt, { byStudent: false });
-    const pick = times.find(t => t.date === req.body.date && t.time === req.body.time);
-    if (!owner || !pick) return res.status(409).json({ error: MSG.notFree });
+    const { owner, times } = await timesFor(apt, { byStudent: false, session: members });
+    const wanted = { date: body.date, time: body.time };
+    const pick = times.find(t => t.date === wanted.date && t.time === wanted.time);
+    if (!owner || !pick) {
+      const tooSoon = typeof wanted.date === 'string' && typeof wanted.time === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(wanted.date)
+        && /^\d{2}:\d{2}$/.test(wanted.time) && !R.leavesTimeToAnswer(at(apt), wanted);
+      return res.status(409).json({ error: tooSoon ? MSG.tooLate : MSG.notFree });
+    }
     const expiresAt = R.offerDeadline(at(apt), pick);
-    if (expiresAt.getTime() <= Date.now()) return res.status(409).json({ error: MSG.tooLate });
 
     const key = new mongoose.Types.ObjectId();
     const offer = { state: R.OPEN, key, date: pick.date, time: pick.time, duration: pick.duration, reason, by: req.user.userId, offeredAt: new Date(), expiresAt };
     const ids = members.map(m => m._id);
     const written = await Appointment.updateMany(
-      { _id: { $in: ids }, status: 'APPROVED', 'reschedule.state': { $ne: R.OPEN } },
+      // an earlier offer that ran out but is not cleared yet by the lapse job does not stand in the way
+      { _id: { $in: ids }, status: 'APPROVED', $or: [{ 'reschedule.state': { $ne: R.OPEN } }, { 'reschedule.expiresAt': { $lte: new Date() } }] },
       { $set: { reschedule: offer } },
     );
     if ((written.modifiedCount ?? written.nModified ?? ids.length) < ids.length) {
@@ -113,10 +137,10 @@ router.post('/appointment/:id/reschedule', requireAuth(['FACULTY', 'DEAN']), asy
 
     const message = R.messages.offered({ facultyName: owner.name || 'Your faculty member', original: at(apt), offered: pick, reason, deadline: expiresAt });
     for (const m of members) {
-      await appendAppointmentHistory(m, 'APPOINTMENT_RESCHEDULED', {
+      await tell(() => appendAppointmentHistory(m, 'APPOINTMENT_RESCHEDULED', {
         ...appendActor(req), details: { action: 'OFFERED', fromDate: m.date, fromTime: m.time, toDate: pick.date, toTime: pick.time },
-      });
-      await notify(await resolveStudentId(m), { type: 'APPOINTMENT_UPDATE', title: 'New time offered', message, appointmentId: m._id });
+      }));
+      await tell(async () => notify(await resolveStudentId(m), { type: 'APPOINTMENT_UPDATE', title: 'New time offered', message, appointmentId: m._id }));
     }
     res.json({ message: 'New time offered. The student is asked to accept or decline.', offer, students: members.length });
   } catch (error) {
@@ -136,12 +160,14 @@ router.post('/appointment/:id/reschedule/accept', requireAuth(['STUDENT']), asyn
     const target = { date: offer.date, time: offer.time, duration: Number(offer.duration) || 60 };
 
     // Still free for the faculty member? Leave out this offer's own hold and its other students (moved or not yet).
-    const [day, rows, blockers, mine] = await Promise.all([
+    const [day, rows, blockers, mine, owner] = await Promise.all([
       entriesOn(apt.facultyId, target.date),
       Appointment.find({ facultyId: apt.facultyId, status: 'APPROVED', $or: [{ date: target.date }, { 'reschedule.state': R.OPEN, 'reschedule.date': target.date }] }).lean(),
       FacultyStatusEntry.find({ facultyId: apt.facultyId, type: { $in: BOOKING_BLOCKING }, endAt: { $gt: new Date() } }).lean(),
       Appointment.find({ studentId: req.user.userId, status: { $in: ['PENDING', 'APPROVED'] }, date: target.date }).lean(),
+      User.findById(apt.facultyId).select('flaggedDate').lean(),
     ]);
+    if (owner && owner.flaggedDate === target.date) return res.status(409).json({ error: MSG.takenSince }); // out of office that day
     const others = R.withHeld(rows, { exceptKey: offer.key })
       .filter(a => a.date === target.date && String(a._id) !== String(apt._id) && String(a.groupId || '') !== String(offer.key)
         && String((a.reschedule && a.reschedule.key) || '') !== String(offer.key));
@@ -159,13 +185,14 @@ router.post('/appointment/:id/reschedule/accept', requireAuth(['STUDENT']), asyn
       { new: true },
     );
     if (!moved) return res.status(409).json({ error: CHANGED_MESSAGE });
-    await appendAppointmentHistory(moved, 'APPOINTMENT_RESCHEDULED', {
+    await tell(() => releaseGroupKey(apt));
+    await tell(() => appendAppointmentHistory(moved, 'APPOINTMENT_RESCHEDULED', {
       ...appendActor(req), details: { action: 'ACCEPTED', fromDate: apt.date, fromTime: apt.time, toDate: moved.date, toTime: moved.time },
-    });
-    await notify(apt.facultyId, {
+    }));
+    await tell(() => notify(apt.facultyId, {
       type: 'APPOINTMENT_UPDATE', title: 'New time accepted', appointmentId: apt._id,
       message: R.messages.accepted({ studentName: apt.studentName, original: at(apt), offered: at(moved) }),
-    });
+    }));
     res.json({ message: 'New time accepted.', appointment: moved });
   } catch (error) {
     console.error('Reschedule accept error:', error.message);
@@ -186,13 +213,13 @@ router.post('/appointment/:id/reschedule/decline', requireAuth(['STUDENT']), asy
       { new: true },
     );
     if (!declined) return res.status(409).json({ error: CHANGED_MESSAGE });
-    await appendAppointmentHistory(declined, 'APPOINTMENT_RESCHEDULED', {
+    await tell(() => appendAppointmentHistory(declined, 'APPOINTMENT_RESCHEDULED', {
       ...appendActor(req), details: { action: 'DECLINED', fromDate: apt.date, fromTime: apt.time, toDate: offer.date, toTime: offer.time },
-    });
-    await notify(apt.facultyId, {
+    }));
+    await tell(() => notify(apt.facultyId, {
       type: 'APPOINTMENT_UPDATE', title: 'New time declined', appointmentId: apt._id,
       message: R.messages.declined({ studentName: apt.studentName, original: at(apt), offered: at(offer) }),
-    });
+    }));
     res.json({ message: 'New time declined. Choose another time or cancel the consultation.', appointment: declined });
   } catch (error) {
     console.error('Reschedule decline error:', error.message);
@@ -207,9 +234,10 @@ router.post('/appointment/:id/reschedule/choose', requireAuth(['STUDENT']), asyn
     const apt = await ownAsStudent(req);
     if (!apt) return res.status(404).json({ error: NOT_FOUND });
     if (!R.awaitsChoice(apt)) return res.status(409).json({ error: MSG.noChoice });
-    if (hoursUntil(apt.date, apt.time) <= 0) return res.status(409).json({ error: MSG.started });
+    if (hoursUntil(apt.date, apt.time) < CANCEL_CUTOFF_HOURS) return res.status(409).json({ error: MSG.tooLateToMove });
+    const body = req.body || {};
     const { owner, times } = await timesFor(apt, { byStudent: true });
-    const pick = times.find(t => t.date === req.body.date && t.time === req.body.time);
+    const pick = times.find(t => t.date === body.date && t.time === body.time);
     if (!owner || !pick) return res.status(409).json({ error: MSG.notFree });
 
     const mine = await Appointment.find({ studentId: req.user.userId, status: { $in: ['PENDING', 'APPROVED'] }, date: pick.date }).lean();
@@ -229,13 +257,14 @@ router.post('/appointment/:id/reschedule/choose', requireAuth(['STUDENT']), asyn
       { new: true },
     );
     if (!moved) return res.status(409).json({ error: CHANGED_MESSAGE });
-    await appendAppointmentHistory(moved, 'APPOINTMENT_RESCHEDULED', {
+    await tell(() => releaseGroupKey(apt));
+    await tell(() => appendAppointmentHistory(moved, 'APPOINTMENT_RESCHEDULED', {
       ...appendActor(req), details: { action: 'CHOSEN', fromDate: apt.date, fromTime: apt.time, toDate: moved.date, toTime: moved.time },
-    });
-    await notify(apt.facultyId, {
+    }));
+    await tell(() => notify(apt.facultyId, {
       type: 'APPOINTMENT_UPDATE', title: 'Consultation appointment moved', appointmentId: apt._id,
       message: R.messages.chosen({ studentName: apt.studentName, original: at(apt), chosen: at(moved) }),
-    });
+    }));
     res.json({ message: 'Consultation appointment moved.', appointment: moved });
   } catch (error) {
     console.error('Reschedule choose error:', error.message);
@@ -249,18 +278,18 @@ router.post('/appointment/:id/reschedule/cancel', requireAuth(['STUDENT']), asyn
     const apt = await ownAsStudent(req);
     if (!apt) return res.status(404).json({ error: NOT_FOUND });
     if (!R.awaitsChoice(apt) && !R.isOfferOpen(apt)) return res.status(409).json({ error: MSG.noChoice });
-    if (hoursUntil(apt.date, apt.time) <= 0) return res.status(409).json({ error: MSG.started });
-    const reason = R.cleanReason(req.body.reason) || R.DEFAULT_CANCEL_REASON;
+    if (hoursUntil(apt.date, apt.time) < CANCEL_CUTOFF_HOURS) return res.status(409).json({ error: MSG.tooLateToCancel });
+    const reason = R.cleanReason((req.body || {}).reason) || R.DEFAULT_CANCEL_REASON;
     const closed = await transition(Appointment, apt._id, 'APPROVED', { status: R.OFFER_DECLINED, cancelReason: reason },
       { 'reschedule.state': { $in: [R.OPEN, R.DECLINED] } });
     if (!closed) return res.status(409).json({ error: CHANGED_MESSAGE });
-    await appendAppointmentHistory(closed, 'APPOINTMENT_STATUS_CHANGED', {
+    await tell(() => appendAppointmentHistory(closed, 'APPOINTMENT_STATUS_CHANGED', {
       ...appendActor(req), details: { fromStatus: 'APPROVED', toStatus: R.OFFER_DECLINED },
-    });
-    await notify(apt.facultyId, {
+    }));
+    await tell(() => notify(apt.facultyId, {
       type: 'APPOINTMENT_UPDATE', title: 'Consultation appointment cancelled', appointmentId: apt._id,
       message: R.messages.cancelled({ studentName: apt.studentName, original: at(apt) }),
-    });
+    }));
     res.json({ message: 'Consultation appointment cancelled.', appointment: closed });
   } catch (error) {
     console.error('Reschedule cancel error:', error.message);

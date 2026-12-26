@@ -213,7 +213,8 @@ test('a group: every student gets the offer and answers alone; those who accept 
   assert.equal((await call(S2, 'POST', `/appointment/${A2}/reschedule/accept`)).status, 200); // the first one's move does not block it
   assert.equal((await call(S3, 'POST', `/appointment/${A3}/reschedule/decline`)).status, 200);
   assert.deepEqual([A1, A2].map(id => [doc(id).time, String(doc(id).groupId)]), [['16:00', key], ['16:00', key]]);
-  assert.deepEqual([doc(A3).time, String(doc(A3).groupId)], ['14:00', A1]); // keeps the old time until they choose or cancel
+  assert.equal(doc(A3).time, '14:00'); // keeps the old time until they choose or cancel
+  assert.ok(![A1, key].includes(String(doc(A3).groupId))); // the first student moved away: the old session got a new key
 });
 
 test('unanswered: the offer lapses, the consultation keeps its time, both are told; a late answer is refused', async () => {
@@ -238,5 +239,64 @@ test('too late to offer: less than 1 hour before the start', async () => {
   store = [aptRow(A1, S1, { date: soon.slice(0, 10), time: soon.slice(11, 16) })];
   const r = await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
   assert.equal(r.status, 409);
-  assert.match(r.body.error, /^It is too late to offer a new time/);
+  assert.match(r.body.error, /^It is too late to offer this new time/);
+});
+
+test('review fixes: no request body; the 1-hour cancel cutoff; an expired offer not cleared yet; the out-of-office day', async () => {
+  store = [aptRow(A1, S1)];
+  await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
+  await call(S1, 'POST', `/appointment/${A1}/reschedule/decline`);
+  const bare = await fetch(`${base}/appointment/${A1}/reschedule/cancel`, { method: 'POST', headers: { authorization: token(S1) } });
+  assert.equal(bare.status, 200); // no body: the default reason is used
+  assert.equal(doc(A1).cancelReason, 'The student declined the new time and cancelled.');
+
+  const soon = new Date(Date.now() + 40 * 6e4 + 8 * 36e5).toISOString(); // starts in 40 minutes
+  store = [aptRow(A2, S1, { date: soon.slice(0, 10), time: soon.slice(11, 16), reschedule: { state: 'DECLINED', key: A3, date: D, time: '16:00', duration: 60 } })];
+  const late = await call(S1, 'POST', `/appointment/${A2}/reschedule/cancel`, {});
+  assert.equal(late.status, 409);
+  assert.equal(late.body.error, 'Approved appointments can only be cancelled up to 1 hour before the scheduled time.');
+  assert.equal((await call(S1, 'POST', `/appointment/${A2}/reschedule/choose`, { date: D, time: '15:00' })).status, 409);
+
+  store = [aptRow(A1, S1, { reschedule: { state: 'OPEN', key: A3, date: D, time: '16:00', duration: 60, expiresAt: new Date(Date.now() - 1000) } })];
+  const again = await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '15:00', reason: 'Another emergency' });
+  assert.equal(again.status, 200, JSON.stringify(again.body)); // the lapse job has not run yet: no false "updated by someone else"
+  assert.equal(doc(A1).reschedule.time, '15:00');
+
+  people[FAC].flaggedDate = D;
+  try {
+    const accept = await call(S1, 'POST', `/appointment/${A1}/reschedule/accept`);
+    assert.equal(accept.status, 409);
+    assert.equal(doc(A1).time, '14:00');
+  } finally { delete people[FAC].flaggedDate; }
+});
+
+test('review fixes: the student needs at least 30 minutes to answer; the consultation does not block times around itself', async () => {
+  // starts in 100 minutes: the answer would be due in 40 minutes, so an offer is still possible
+  const t = new Date(Date.now() + 100 * 6e4 + 8 * 36e5).toISOString();
+  store = [aptRow(A1, S1, { date: t.slice(0, 10), time: t.slice(11, 16) })];
+  const ok = await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  // starts in 80 minutes: due in 20 minutes, too little
+  const u = new Date(Date.now() + 80 * 6e4 + 8 * 36e5).toISOString();
+  store = [aptRow(A1, S1, { date: u.slice(0, 10), time: u.slice(11, 16) })];
+  const r = await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /less than 30 minutes to answer/);
+
+  // a 2-hour consultation at 1:00-3:00 PM may move one hour later, to 2:00-4:00 PM (it overlaps only itself)
+  store = [aptRow(A1, S1, { time: '13:00', duration: 120 })];
+  const times = await call(FAC, 'GET', `/appointment/${A1}/reschedule/times`);
+  assert.ok(times.body.times.some(x => x.date === D && x.time === '14:00'), JSON.stringify(times.body.times.filter(x => x.date === D)));
+  assert.equal(times.body.duration, 120);
+});
+
+test('review fixes: when the first student of a group moves, the others at the old time get a new group key', async () => {
+  store = [aptRow(A1, S1, { groupId: A1 }), aptRow(A2, S2, { groupId: A1 })];
+  await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
+  assert.equal((await call(S1, 'POST', `/appointment/${A1}/reschedule/accept`)).status, 200);
+  assert.notEqual(String(doc(A2).groupId), A1); // no longer the moved appointment's _id
+  assert.equal(doc(A2).time, '14:00');
+  assert.equal(doc(A2).reschedule.state, 'OPEN'); // still has the offer to answer
+  assert.equal((await call(S2, 'POST', `/appointment/${A2}/reschedule/accept`)).status, 200);
+  assert.equal(String(doc(A2).groupId), String(doc(A1).groupId)); // together again at the new time
 });

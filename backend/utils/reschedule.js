@@ -13,6 +13,8 @@ const { availableWindow, insideConsultHours, dayOfWeekOf } = require('./slots');
 const { timeToMinutes } = require('./timeMath');
 
 const OFFER_ANSWER_HOURS = 1;
+// The least time the student must have to answer, or the offer is refused (my default; not decided by the owner yet).
+const MIN_ANSWER_MINUTES = 30;
 const OPEN = 'OPEN';         // offered, waiting for the student
 const DECLINED = 'DECLINED'; // the student declined: the old time stays until they choose another time or cancel
 const OFFER_DECLINED = 'OFFER DECLINED';
@@ -25,6 +27,8 @@ const startMs = (date, time) => manilaDate(date, time).getTime();
 function offerDeadline(original, offered) {
   return new Date(Math.min(startMs(original.date, original.time), startMs(offered.date, offered.time)) - OFFER_ANSWER_HOURS * 36e5);
 }
+// Would the student still have MIN_ANSWER_MINUTES to answer this offer?
+const leavesTimeToAnswer = (original, offered, nowMs = Date.now()) => offerDeadline(original, offered).getTime() - nowMs >= MIN_ANSWER_MINUTES * 6e4;
 
 const offerOf = (apt) => (apt && apt.reschedule && apt.reschedule.state ? apt.reschedule : null);
 
@@ -132,7 +136,7 @@ const messages = {
 };
 
 module.exports = {
-  OFFER_ANSWER_HOURS, OPEN, DECLINED, OFFER_DECLINED, REASON_MAX, DEFAULT_CANCEL_REASON,
-  offerDeadline, isOfferOpen, awaitsChoice, hasLapsed, heldTimes, withHeld, fitsAt, choicesFor, studentClash,
+  OFFER_ANSWER_HOURS, MIN_ANSWER_MINUTES, OPEN, DECLINED, OFFER_DECLINED, REASON_MAX, DEFAULT_CANCEL_REASON,
+  offerDeadline, leavesTimeToAnswer, isOfferOpen, awaitsChoice, hasLapsed, heldTimes, withHeld, fitsAt, choicesFor, studentClash,
   cleanReason, messages,
 };

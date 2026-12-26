@@ -28,17 +28,22 @@ async function lapseRescheduleOffers(now = new Date()) {
     lapsed += 1;
     const original = { date: apt.date, time: apt.time };
     const offered = { date: offer.date, time: offer.time };
-    await appendAppointmentHistory(cleared, 'APPOINTMENT_RESCHEDULED', {
-      actorRole: 'SYSTEM', details: { action: 'LAPSED', fromDate: apt.date, fromTime: apt.time, toDate: offer.date, toTime: offer.time },
-    });
-    await notify(await resolveStudentId(apt), {
-      type: 'APPOINTMENT_UPDATE', title: 'New time not answered', appointmentId: apt._id,
-      message: messages.lapsedStudent({ facultyName: await facultyName(apt.facultyId), original, offered }),
-    });
-    await notify(apt.facultyId, {
-      type: 'APPOINTMENT_UPDATE', title: 'New time not answered', appointmentId: apt._id,
-      message: messages.lapsedFaculty({ studentName: apt.studentName, original, offered }),
-    });
+    // The offer is already cleared: a failed history line or notice is logged and the next offers still run.
+    try {
+      await appendAppointmentHistory(cleared, 'APPOINTMENT_RESCHEDULED', {
+        actorRole: 'SYSTEM', details: { action: 'LAPSED', fromDate: apt.date, fromTime: apt.time, toDate: offer.date, toTime: offer.time },
+      });
+    } catch (error) { console.error('Reschedule lapse history failed:', error.message); }
+    try {
+      await notify(await resolveStudentId(apt), {
+        type: 'APPOINTMENT_UPDATE', title: 'New time not answered', appointmentId: apt._id,
+        message: messages.lapsedStudent({ facultyName: await facultyName(apt.facultyId), original, offered }),
+      });
+      await notify(apt.facultyId, {
+        type: 'APPOINTMENT_UPDATE', title: 'New time not answered', appointmentId: apt._id,
+        message: messages.lapsedFaculty({ studentName: apt.studentName, original, offered }),
+      });
+    } catch (error) { console.error('Reschedule lapse notice failed:', error.message); }
   }
   return lapsed;
 }
