@@ -1134,10 +1134,13 @@ router.get('/announcements/:section', requireAuth(ALL_ROLES), async (req, res) =
 });
 
 // Bookable slots for one faculty member over the next 4 weeks: hourly pieces of the official and added consultation
-// hours, plus vacant hours (Mon-Fri, 8 AM-5 PM). `busy` lists the class and approved-appointment times (no names)
-// so the calendar can show why a cell is not bookable.
+// hours. `busy` lists the class and approved-appointment times (no names) so the calendar can show why a cell is not bookable.
+// CCIS Sync 15 (panelist request, owner Dec 26 2026): students request only in consultation hours (official and added),
+// never in the faculty member's vacant time. This reverses part of Doc 3 Q3, where every open hour, vacant ones too, looked
+// the same to a student. opts.includeVacant: true adds the vacant hours (Mon-Fri, 8 AM-5 PM): the open times a faculty
+// member may offer when they reschedule (brief 17). Requests already placed in a vacant hour stay valid.
 // opts.partTime (Doc 3 Q5): only the faculty member's class days are requestable; the last slot of each is marked lastOfDay.
-async function loadSlots(facultyId, flaggedDate = '', { partTime = false } = {}) {
+async function loadSlots(facultyId, flaggedDate = '', { partTime = false, includeVacant = false } = {}) {
   const today = manilaNow().dateStr;
   const horizon = addDays(today, 28);
   const [dated, appointments, blockers] = await Promise.all([
@@ -1149,7 +1152,7 @@ async function loadSlots(facultyId, flaggedDate = '', { partTime = false } = {})
   // Doc 4: every day uses the schedule tab in use on that date (resolveActiveSet).
   const cache = new Map();
   const forDate = (d) => { if (!cache.has(d)) cache.set(d, dated.forDate(d)); return cache.get(d); };
-  let slots = dropBlockedSlots(buildSlots({ appointments, today, nowMs: Date.now(), weeks: 4, leadHours: BOOKING_LEAD_HOURS, flaggedDate, forDate }), blockers);
+  let slots = dropBlockedSlots(buildSlots({ appointments, today, nowMs: Date.now(), weeks: 4, leadHours: BOOKING_LEAD_HOURS, flaggedDate, forDate, includeVacant }), blockers);
   if (partTime) slots = partTimeSlots(slots, (d) => forDate(d).classes);
   // A Saturday / Sunday is shown only when it has bookable added hours (Doc 3 Q4).
   const weekendDates = new Set(slots.filter(s => [0, 6].includes(dayOfWeekOf(s.date))).map(s => s.date));
@@ -1313,8 +1316,8 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     const { facultyId, date, time, studentName, studentSection, reason } = req.body;
     const studentId = req.user.userId; // from the verified login token, not the request body
 
-    // The request must match a real, open slot (consultation hours or a vacant hour, Mon-Fri 8 AM-5 PM): this covers
-    // the 1-hour lead time, operating hours, classes, approved appointments and the faculty's
+    // The request must match a real, open slot in the consultation hours (official or added; never a vacant hour, CCIS
+    // Sync 15): this covers the 1-hour lead time, operating hours, classes, approved appointments and the faculty's
     // out-of-office date. The duration comes from the slot, not from the student.
     const faculty = await User.findOne(consultableFilter({ _id: facultyId })).select('name role flaggedDate accountStatus weeklyRequestLimit employmentType');
     if (!faculty || ['RESTRICTED', 'ARCHIVED'].includes(faculty.accountStatus)) {

@@ -6,8 +6,9 @@ import type { Busy, SessionInfo, Slot } from '../utils/weekGrid';
 
 // The student's weekly booking calendar: Monday to Friday x hour (plus a Saturday / Sunday with added hours). Click an
 // open cell to request that hour (the parent opens a confirm panel). Class, booked and past hours are shown but cannot be
-// clicked. Doc 3 Q3: students do not see which open hours are the faculty member's consultation hours; every open hour
-// looks the same (the consultation-hours indicator is for the owner only).
+// clicked. CCIS Sync 15 (panelist request, owner Dec 26 2026): the server offers only the consultation hours (official and
+// added), never the faculty member's vacant time; this replaces Doc 3 Q3, where vacant hours were open too. Official and
+// added hours still look the same to a student.
 // Not the read-only master schedule (WeeklyCalendar.tsx); this one is for booking.
 
 const hourLabel = (h: number) => `${((h + 11) % 12) + 1} ${h >= 12 ? 'PM' : 'AM'}`;

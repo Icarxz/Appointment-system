@@ -287,7 +287,7 @@ export default function ClassGridEditor({ facultyId, facultyName }: Props) {
           ))}
         </Flex>
       </Box>
-      {!loading && blocks.length === 0 && <Text fontSize="xs" color={muted} mt={2}>No classes yet. Faculty can still be booked in vacant hours (Mon to Fri, 8 AM to 5 PM).</Text>}
+      {!loading && blocks.length === 0 && <Text fontSize="xs" color={muted} mt={2}>No classes yet.</Text>}
 
       <Modal isOpen={!!draft} onClose={() => { if (!saving) setDraft(null); }} isCentered>
         <ModalOverlay />

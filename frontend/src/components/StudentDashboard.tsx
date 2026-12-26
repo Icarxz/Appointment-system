@@ -190,6 +190,9 @@ export default function StudentDashboard() {
   const thisMonday = mondayOf(todayIso);
   const maxWeekOffset = weeksBetween(thisMonday, mondayOf(addDaysIso(todayIso, 27)));
   const weekStart = addDaysIso(thisMonday, weekOffset * 7);
+  // CCIS Sync 15: only consultation hours (official and added) can be requested, so a week may have none at all.
+  const weekEnd = addDaysIso(weekStart, 6);
+  const nothingThisWeek = !slots.some(s => s.date >= weekStart && s.date <= weekEnd);
 
   const slotKey = (sl: any) => `${sl.date}|${sl.start}`;
   const slotLabel = (sl: any) => `${formatDatePreview(sl.date)} · ${formatTime(sl.start)} – ${formatTime(sl.end)}`;
@@ -599,7 +602,7 @@ export default function StudentDashboard() {
                   <Text fontSize="sm" color={mutedText}>Loading schedule...</Text>
                 )}
                 {selectedFaculty && !scheduleLoading && slots.length === 0 && (
-                  <Text fontSize="sm" color={mutedText}>No open hours in the next 4 weeks.</Text>
+                  <Text fontSize="sm" color={mutedText}>This faculty member has no consultation hours in the next 4 weeks.</Text>
                 )}
                 {selectedFaculty && !scheduleLoading && slots.length > 0 && (
                   <VStack align="stretch" spacing={4}>
@@ -610,6 +613,9 @@ export default function StudentDashboard() {
                     </Flex>
                     {movedNote && (
                       <Text fontSize="xs" color={mutedText} textAlign="center">Nothing is left to request in the current week, so the calendar moved to the first week with open hours.</Text>
+                    )}
+                    {nothingThisWeek && (
+                      <Text fontSize="sm" color={mutedText} textAlign="center" role="status">This faculty member has no consultation hours this week.</Text>
                     )}
                     {partTime && (
                       <Text fontSize="xs" color={mutedText} textAlign="center">This faculty member is part-time, so you can only request on the days they have classes.</Text>
