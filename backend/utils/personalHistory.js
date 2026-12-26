@@ -4,9 +4,11 @@ const { ACTIVITY_GROUPS } = require('./eventGroups');
 const { endTimeOf } = require('./timeMath');
 const { changeLines, staffDetails } = require('./scheduleChanges');
 
-const personalAppointmentFilter = (userId) => ({
-  $or: [{ studentId: userId }, { facultyId: userId }],
-});
+const { sideFilter } = require('./consultationSides');
+
+// Every consultation the person was in, as the student or as the faculty member. CCIS Sync 12: { side, hidden } narrow it
+// to one side, or leave out the side the Admin hid from the person's own History.
+const personalAppointmentFilter = (userId, options) => sideFilter(userId, options);
 
 // Log ins and log outs are for the Admin's System Activity page only, never part of a personal history.
 const personalHistoryFilter = (userId) => ({ userId, eventType: { $nin: ACTIVITY_GROUPS.LOGIN } });

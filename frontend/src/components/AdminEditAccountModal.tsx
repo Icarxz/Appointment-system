@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  Box, Button, FormControl, FormHelperText, FormLabel, HStack, Input, Modal, ModalBody, ModalCloseButton, ModalContent, ModalHeader, ModalOverlay,
+  Box, Button, Checkbox, FormControl, FormHelperText, FormLabel, HStack, Input, Modal, ModalBody, ModalCloseButton, ModalContent, ModalHeader, ModalOverlay,
   SimpleGrid, Text, useColorModeValue, useToast,
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
@@ -17,6 +17,7 @@ import ConfirmAction from './ConfirmAction';
 import type { ConfirmConfig } from './ConfirmAction';
 import { roleChangeText } from '../utils/roleChange.ts';
 import type { OpenAppointments } from '../utils/roleChange.ts';
+import { keepEarlierChoice } from '../utils/consultationRoles.ts';
 
 // Admin > Faculty / Students > Edit. Name, gender, role, the School ID or Employee ID, and then for a student the program, year and
 // section, for faculty the position, program and employment type, for a Dean the position and program (a Dean has no employment type).
@@ -68,6 +69,8 @@ export default function AdminEditAccountModal({ user, onClose, onSaved }: Props)
   const [tried, setTried] = useState(false);          // Save was pressed: show what is missing
   const [saving, setSaving] = useState(false);
   const [confirmRole, setConfirmRole] = useState<ConfirmConfig | null>(null); // the question before a role change
+  // CCIS Sync 12: "Keep their earlier consultation records visible", ticked by default, read when the change is confirmed.
+  const keepEarlier = useRef(true);
 
   // Start from the account's saved details each time a different account is opened
   useEffect(() => {
@@ -117,22 +120,31 @@ export default function AdminEditAccountModal({ user, onClose, onSaved }: Props)
 
   const askRoleChange = (open: OpenAppointments) => {
     const ask = roleChangeText({ name: user.name, fromRole: user.role, toRole: role, open });
+    const keep = keepEarlierChoice(user.role, role);
+    keepEarlier.current = true;
     setConfirmRole({
-      title: ask.title, confirmLabel: ask.confirmLabel, run: () => save(open.pending + open.approved),
+      title: ask.title, confirmLabel: ask.confirmLabel, run: () => save(open.pending + open.approved, keep ? keepEarlier.current : undefined),
       body: <>
         <Text fontWeight="semibold" mb={2}>{ask.count}</Text>
         {ask.effect && <Text mb={2}>{ask.effect}</Text>}
         <Text>{ask.logOut}</Text>
+        {keep && (
+          <Box mt={3}>
+            <Checkbox defaultChecked onChange={(e) => { keepEarlier.current = e.target.checked; }}>{keep.label}</Checkbox>
+            <Text fontSize="xs" color="gray.500" mt={1} ml={6}>{keep.help}</Text>
+          </Box>
+        )}
       </>,
     });
   };
 
   // A role change is sent twice: the server answers the first one with the number of open appointments, and the second one
   // carries the number the Admin confirmed. If more came in meanwhile, the server asks again.
-  const save = async (confirmedOpenAppointments?: number) => {
+  const save = async (confirmedOpenAppointments?: number, keepEarlierRecords?: boolean) => {
     if (missing.length) { setTried(true); return; }
-    const body: Record<string, string | number> = {};
+    const body: Record<string, string | number | boolean> = {};
     if (confirmedOpenAppointments !== undefined) body.confirmedOpenAppointments = confirmedOpenAppointments;
+    if (keepEarlierRecords !== undefined) body.keepEarlierRecords = keepEarlierRecords;
     if (nameChanged) body.name = nameClean;
     if (genderChanged) body.gender = gender;
     if (idChanged) body.idValue = idDraft;

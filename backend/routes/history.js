@@ -12,6 +12,7 @@ const StatusHistory = require('../models/StatusHistory');
 const FacultyStatusEntry = require('../models/FacultyStatusEntry');
 const { statusTimeline } = require('../utils/statusTimeline');
 const { personalAppointmentFilter, personalHistoryFilter, personalHistoryCsv, filterPersonalHistory, historyForSelf, historyForStaff } = require('../utils/personalHistory');
+const { SIDES } = require('../utils/consultationSides');
 const { isValidDateString, matchesTermFilter, termForDate } = require('../utils/termCalendar');
 const { buildCsv } = require('../utils/csvExport');
 const { endTimeOf } = require('../utils/timeMath');
@@ -47,8 +48,12 @@ function consultationFilters(query) {
     return { error: 'Academic year must look like 2025-2026.' };
   }
   if (term.length > 60) return { error: 'Term filter is too long.' };
+  // CCIS Sync 12: As student (STUDENT) or As employee (FACULTY); empty = both.
+  const side = query.side === undefined ? '' : String(query.side).trim().toUpperCase();
+  if (side && !SIDES.includes(side)) return { error: 'Side must be STUDENT or FACULTY.' };
   return {
     dates,
+    side,
     academicYear,
     term,
     status: query.status === undefined ? '' : String(query.status).trim().toUpperCase(),
@@ -56,25 +61,36 @@ function consultationFilters(query) {
   };
 }
 
-async function loadConsultations(userId, query) {
+// The person's own view leaves out a side the Admin hid at a role change (CCIS Sync 12); the Admin's view never does.
+async function hiddenSidesOf(userId) {
+  const user = await User.findById(userId).select('hiddenConsultationSides').lean();
+  return (user && user.hiddenConsultationSides) || [];
+}
+
+async function loadConsultations(userId, query, { own = true } = {}) {
   const filters = consultationFilters(query);
   if (filters.error) return filters;
-  const appointmentFilter = personalAppointmentFilter(userId);
+  const chosen = await hiddenSidesOf(userId);
+  const hidden = own ? chosen : [];
+  const appointmentFilter = personalAppointmentFilter(userId, { side: filters.side, hidden });
   if (filters.dates.from || filters.dates.to) {
     appointmentFilter.date = {
       ...(filters.dates.from ? { $gte: filters.dates.from } : {}),
       ...(filters.dates.to ? { $lte: filters.dates.to } : {}),
     };
   }
-  const [terms, reasons, appointments] = await Promise.all([
+  const [terms, reasons, appointments, asStudent, asFaculty] = await Promise.all([
     Term.find().select('academicYear name startDate endDate').lean(),
     // The Purpose choices come from the whole history, so the chosen one stays in the list when the period changes.
-    Appointment.distinct('reason', personalAppointmentFilter(userId)),
+    Appointment.distinct('reason', personalAppointmentFilter(userId, { side: filters.side, hidden })),
     Appointment.find(appointmentFilter)
       .select('studentId facultyId studentName studentSection date time requestedTime duration reason status autoRejected cancelReason missReason missedAt missedBy casePresented interventionTaken remarks completedAt createdAt updatedAt')
       .populate('facultyId', 'name role')
       .populate('studentId', 'name role')
       .sort({ date: -1, time: -1, createdAt: -1 }).lean(),
+    // How many records each side has over the whole history, so the screen knows whether to offer the switch.
+    Appointment.countDocuments(personalAppointmentFilter(userId, { side: 'STUDENT', hidden })),
+    Appointment.countDocuments(personalAppointmentFilter(userId, { side: 'FACULTY', hidden })),
   ]);
   const termFiltered = appointments.map((appointment) => {
     const isStudent = String(appointment.studentId && appointment.studentId._id || appointment.studentId) === String(userId);
@@ -99,7 +115,7 @@ async function loadConsultations(userId, query) {
     ? termFiltered.filter((appointment) => appointment.status === filters.status)
     : termFiltered;
   const academicYears = [...new Set(termFiltered.map((appointment) => appointment.academicYear).filter(Boolean))].sort().reverse();
-  return { records, statusCounts, academicYears, purposes: purposeOptions(reasons) };
+  return { records, statusCounts, academicYears, purposes: purposeOptions(reasons), sides: { STUDENT: asStudent, FACULTY: asFaculty }, hidden: chosen };
 }
 
 async function resolveUserIds(value) {
@@ -183,7 +199,7 @@ async function loadActivity(query, pagination) {
   return { rows: events.map((event) => activityRow(event, byId)), total };
 }
 
-async function loadPersonalHistory(userId) {
+async function loadPersonalHistory(userId, { own = true } = {}) {
   // Doc 4: the schedule shown is the tab in use this week (resolveActiveSet), plus every "This week only" entry.
   const today = manilaNow().dateStr;
   const semesterRows = (async () => {
@@ -199,7 +215,7 @@ async function loadPersonalHistory(userId) {
     ];
   })();
   const [user, appointments, events, [classes, consultationHours, addedHours], imports, statuses, statusEntries] = await Promise.all([
-    User.findById(userId).select('activatedAt').lean(),
+    User.findById(userId).select('activatedAt hiddenConsultationSides').lean(),
     Appointment.find(personalAppointmentFilter(userId))
       .select('studentId facultyId studentName studentSection date time duration reason status casePresented interventionTaken remarks completedAt appeal createdAt updatedAt')
       .populate('facultyId', 'name')
@@ -212,12 +228,13 @@ async function loadPersonalHistory(userId) {
     FacultyStatusEntry.find({ facultyId: userId }).select('type reason reasonOther makeUpInfo startAt endAt isNotice createdAt').lean(),
   ]);
   if (!user) return null;
+  const hidden = own ? user.hiddenConsultationSides || [] : [];
   const personalAppointments = appointments.map(appointment => ({
     ...appointment,
     historyRole: String(appointment.studentId && appointment.studentId._id || appointment.studentId) === String(userId)
       ? 'STUDENT'
       : 'FACULTY',
-  }));
+  })).filter(appointment => !hidden.includes(appointment.historyRole));
   return {
     activatedAt: user.activatedAt,
     appointments: personalAppointments,
@@ -247,7 +264,7 @@ async function sendHistory(req, res) {
       if (!history) return res.status(404).json({ error: 'User not found.' });
       return res.json(historyForSelf(history));
     }
-    const [user, history] = await Promise.all([User.findById(userId).select('name email role').lean(), loadPersonalHistory(userId)]);
+    const [user, history] = await Promise.all([User.findById(userId).select('name email role').lean(), loadPersonalHistory(userId, { own })]);
     if (!user || !history) return res.status(404).json({ error: 'User not found.' });
     res.json({ user: { _id: String(user._id), name: user.name, email: user.email, role: user.role }, ...historyForStaff(history) });
   } catch (error) {
@@ -261,7 +278,7 @@ async function sendHistoryCsv(req, res) {
   try {
     const dates = parseDateRange(req.query);
     if (dates.error) return res.status(400).json({ error: dates.error });
-    const history = await loadPersonalHistory(userId);
+    const history = await loadPersonalHistory(userId, { own });
     if (!history) return res.status(404).json({ error: 'User not found.' });
     const shown = own ? historyForSelf(history) : historyForStaff(history);
     res.setHeader('Content-Disposition', `attachment; filename="${own ? 'my-history' : 'user-history'}.csv"`);
@@ -311,7 +328,7 @@ router.get('/schedule-week', requireAuth(ALL_ROLES), async (req, res) => {
 async function sendConsultationsCsv(req, res) {
   try {
     const { userId, own } = viewOf(req);
-    const result = await loadConsultations(userId, req.query);
+    const result = await loadConsultations(userId, req.query, { own });
     if (result.error) return res.status(400).json({ error: result.error });
     const rows = result.records.map((appointment) => [
       appointment.date, appointment.time, endTimeOf(appointment.time, appointment.duration), appointment.duration || 60,
@@ -336,7 +353,8 @@ async function sendConsultations(req, res) {
   try {
     const pagination = parsePagination(req.query, 20, 100);
     if (pagination.error) return res.status(400).json({ error: pagination.error });
-    const result = await loadConsultations(viewOf(req).userId, req.query);
+    const { userId, own } = viewOf(req);
+    const result = await loadConsultations(userId, req.query, { own });
     if (result.error) return res.status(400).json({ error: result.error });
     const start = pagination.skip;
     res.json({
@@ -348,6 +366,9 @@ async function sendConsultations(req, res) {
       statusCounts: result.statusCounts,
       academicYears: result.academicYears,
       purposes: result.purposes,
+      sides: result.sides,
+      // Only the Admin is told which side this person no longer sees in their own History.
+      ...(own ? {} : { hiddenSides: result.hidden }),
     });
   } catch (error) {
     console.error('Consultation history load failed:', error.message);

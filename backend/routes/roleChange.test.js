@@ -149,3 +149,37 @@ test('a role change remembers the cohort or the position it overwrites', async (
   assert.equal(back.status, 200);
   assert.deepEqual([person.programPosition, person.lastStudentCohort, person.schoolId, person.program], ['Librarian', 'BS COMSCI 2B', '2023-S00001', 'BLIS']);
 });
+
+// CCIS Sync 12: "Keep their earlier consultation records visible", ticked by default, only between Student and Faculty or Dean.
+const toFaculty = (extra) => patch({ role: 'FACULTY', programPosition: 'Faculty', confirmedOpenAppointments: 0, ...extra });
+const asStudent = () => Object.assign(person, { role: 'STUDENT', programPosition: 'BS INFO 3A' });
+
+test('a student who becomes faculty keeps the student records by default, and the event says so', async () => {
+  asStudent();
+  assert.equal((await toFaculty()).status, 200);
+  assert.equal(person.hiddenConsultationSides, undefined);
+  assert.equal(events.find((e) => e.eventType === 'ROLE_CHANGED').details.keepEarlierRecords, true);
+});
+
+test('unticked, the student records are hidden from the person, the event records it, and the field is not a profile change', async () => {
+  asStudent();
+  assert.equal((await toFaculty({ keepEarlierRecords: false })).status, 200);
+  assert.deepEqual(person.hiddenConsultationSides, ['STUDENT']);
+  const changed = events.find((e) => e.eventType === 'ROLE_CHANGED');
+  assert.equal(changed.details.keepEarlierRecords, false);
+  assert.ok(!JSON.stringify(events.filter((e) => e.eventType !== 'ROLE_CHANGED')).includes('keepEarlierRecords'));
+});
+
+test('Faculty to Dean has no choice: nothing is recorded and an earlier choice stays', async () => {
+  person.hiddenConsultationSides = ['STUDENT'];
+  assert.equal((await patch({ role: 'DEAN', confirmedOpenAppointments: 0, keepEarlierRecords: true })).status, 200);
+  assert.deepEqual(person.hiddenConsultationSides, ['STUDENT']);
+  assert.equal('keepEarlierRecords' in events.find((e) => e.eventType === 'ROLE_CHANGED').details, false);
+});
+
+test('the choice must be true or false, and a refused question changes nothing', async () => {
+  asStudent();
+  assert.equal((await toFaculty({ keepEarlierRecords: 'no' })).status, 400);
+  assert.equal((await patch({ role: 'FACULTY', programPosition: 'Faculty', keepEarlierRecords: false })).status, 409);
+  assert.deepEqual([saved, person.hiddenConsultationSides], [0, undefined]);
+});
