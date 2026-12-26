@@ -22,7 +22,8 @@ const people = {
 let theirClasses, created;
 const User = require('../models/User');
 User.findById = (id) => query(people[String(id)] || null);
-User.findOne = (f) => query(people[String(f._id)] && people[String(f._id)].role === f.role ? people[String(f._id)] : null);
+const roleMatches = (role, want) => (want && want.$in ? want.$in.includes(role) : role === want);
+User.findOne = (f) => query(people[String(f._id)] && roleMatches(people[String(f._id)].role, f.role) ? people[String(f._id)] : null);
 // The route asks for the other enabled Faculty and Dean accounts.
 User.find = (f) => query(Object.values(people).filter((p) => p._id !== String(f._id.$ne) && f.role.$in.includes(p.role) && !f.accountStatus.$nin.includes(p.accountStatus)));
 const ScheduleSet = require('../models/ScheduleSet');
