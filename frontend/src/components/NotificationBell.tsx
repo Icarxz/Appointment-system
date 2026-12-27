@@ -8,6 +8,7 @@ import { BellIcon } from '@chakra-ui/icons';
 import moment from 'moment';
 import { authFetch } from './authFetch';
 import { isSafeAppLink, linkMatchesRole } from '../utils/deepLink';
+import { splitConsultationDate } from '../utils/requestDates';
 
 const API = import.meta.env.VITE_API_URL;
 const POLL_MS = 10000;
@@ -192,7 +193,11 @@ export default function NotificationBell({ navText, navBg, compact = false }: Pr
                       <Box mt="6px" w="8px" h="8px" borderRadius="50%" flexShrink={0} bg={n.read ? 'transparent' : '#2563eb'} />
                       <Box minW={0}>
                         <Text fontSize="13px" fontWeight={n.read ? 500 : 700}>{n.title}</Text>
-                        <Text fontSize="12px" color={mutedColor} mt="2px">{n.message}</Text>
+                        <Text fontSize="12px" color={mutedColor} mt="2px">{(() => {
+                          // CCIS Sync 18: the consultation date of a request or approval notice in bold
+                          const part = splitConsultationDate(n.message);
+                          return part ? <>{part.before}<Text as="span" fontWeight={700}>{part.date}</Text>{part.after}</> : n.message;
+                        })()}</Text>
                         <Text fontSize="11px" color={mutedColor} mt="4px">
                           {moment(n.createdAt).fromNow()}
                           {targetOf(n) && <Text as="span" color="#2563eb" fontWeight={600}> · View details</Text>}

@@ -38,3 +38,15 @@ export const requestedOnText = (createdAt?: string | Date | null): string => {
 /** A day ("YYYY-MM-DD", already in Manila time) as a list heading: "Requested on Jan 8, 2027". */
 export const requestedOnHeading = (day?: string | null): string =>
   isDay(day) ? `${REQUESTED_ON} ${new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}` : '';
+
+// The "Consultation date: Tue, Jan 12, 2027, 9:00 AM" part of a notice (written by consultationDateLine in
+// backend/utils/notify.js; the email uses the same pattern in backend/utils/mailer.js).
+const CONSULTATION_DATE_PATTERN = /Consultation date: [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M/;
+
+/** Splits a notice around its consultation date so the bell can show that part in bold. null when there is none. */
+export const splitConsultationDate = (message?: string | null): { before: string; date: string; after: string } | null => {
+  const text = String(message || '');
+  const m = CONSULTATION_DATE_PATTERN.exec(text);
+  if (!m) return null;
+  return { before: text.slice(0, m.index), date: m[0], after: text.slice(m.index + m[0].length) };
+};
