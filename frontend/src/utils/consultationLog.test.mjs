@@ -50,3 +50,8 @@ test('the count per month: Completed, Missed, Cancelled and Total, across a year
   assert.deepEqual(out.total, { completed: 1, missed: 1, cancelled: 2, total: 4 });
   assert.deepEqual(monthlyCounts([]).rows, []);
 });
+
+test('CCIS Sync 17: an offer declined is not counted in the log (same rule as the server)', () => {
+  const out = monthlyCounts([{ date: '2026-12-09', status: 'OFFER DECLINED' }, { date: '2026-12-10', status: 'COMPLETED' }]);
+  assert.deepEqual(out.total, { completed: 1, missed: 0, cancelled: 0, total: 1 });
+});

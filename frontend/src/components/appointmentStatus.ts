@@ -8,6 +8,7 @@ const LABELS: Record<string, string> = {
   'CANCELLED BY STUDENT': 'Cancelled by Student',
   'CANCELLED BY FACULTY': 'Cancelled by Faculty',
   'CANCELLED (FACULTY ON LEAVE)': 'Cancelled (Faculty on Leave)',
+  'OFFER DECLINED': 'Offer declined', // CCIS Sync 17: the student declined a new time the faculty member offered, and cancelled
   'MISSED (STUDENT)': 'Missed by Student',
   'MISSED (FACULTY)': 'Missed by Faculty',
 };
@@ -152,6 +153,7 @@ export const reasonLine = (apt: { status: string; cancelReason?: string; missRea
   const s = apt.status;
   if (role === 'STUDENT' && apt.cancelReason && (s === 'REJECTED' || s === 'CANCELLED BY FACULTY' || s === 'CANCELLED (FACULTY ON LEAVE)')) return `Reason from faculty member: ${apt.cancelReason}`;
   if (role === 'FACULTY' && apt.cancelReason && s === 'CANCELLED BY STUDENT') return `Reason from student: ${apt.cancelReason}`;
+  if (apt.cancelReason && s === 'OFFER DECLINED') return `Reason: ${apt.cancelReason}`; // CCIS Sync 17: both sides see it
   if (apt.missReason && s === 'MISSED (STUDENT)' && role === 'STUDENT') return `Reason from faculty member: ${apt.missReason}`;
   if (apt.missReason && s === 'MISSED (FACULTY)') {
     if (apt.missedBy === 'SYSTEM') return `Reason: ${apt.missReason}`;

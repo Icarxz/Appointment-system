@@ -9,7 +9,7 @@ export interface GroupOptions {
 
 interface Member { _id: string; status: string; groupId?: string; studentName?: string }
 
-const LEFT = ['REJECTED', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY'];
+const LEFT = ['REJECTED', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY', 'OFFER DECLINED'];
 
 /** The other students of this appointment's group session; one who still waits for an answer is marked. */
 export function groupMates(apt: Member, all: Member[]): string[] {

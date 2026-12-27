@@ -23,6 +23,8 @@ interface ReportData {
   outcomes: {
     requests: number; pending: number; submitted: number; other: number; completed: number; upcoming: number; declined: number; expired: number; missedStudent: number; missedFaculty: number;
     cancelledStudent: number; cancelledFaculty: number;
+    /** CCIS Sync 17: counted against neither side (missing from older servers). */
+    offerDeclined?: number;
   };
   weekly: LV[];
   weeklyCreated: LV[];
@@ -49,7 +51,7 @@ interface ReportData {
 const TILE_COLUMNS = 'minmax(0, 1fr)';
 const pctText = (n: number | null) => (n === null ? '—' : `${n}%`);
 const ROLE_NAMES: Record<string, string> = { STUDENT: 'Students', FACULTY: 'Faculty', DEAN: 'Dean', ADMIN: 'Admins' };
-const OUTCOME_COLORS = { completed: '#16a34a', upcoming: '#2563eb', declined: '#dc2626', expired: '#ca8a04', missedStudent: '#f08a3c', missedFaculty: '#e11d48', cancelledStudent: '#94a3b8', cancelledFaculty: '#64748b' };
+const OUTCOME_COLORS = { completed: '#16a34a', upcoming: '#2563eb', declined: '#dc2626', expired: '#ca8a04', missedStudent: '#f08a3c', missedFaculty: '#e11d48', cancelledStudent: '#94a3b8', cancelledFaculty: '#64748b', offerDeclined: '#a78bfa' };
 
 // The Reports & Analytics page shared by Admin and Dean. Admin also gets an "Account health" tab.
 // onShown: the CSV address of the report on the screen, for the buttons in the Welcome bar (see usePeriodReport).
@@ -140,6 +142,7 @@ export default function AnalyticsReport({ onShown }: { onShown?: (csvPath: strin
             { label: 'Expired (no response)', value: o.expired, color: OUTCOME_COLORS.expired },
             { label: 'Missed', value: o.missedStudent + o.missedFaculty, color: OUTCOME_COLORS.missedStudent },
             { label: 'Cancelled', value: o.cancelledStudent + o.cancelledFaculty, color: OUTCOME_COLORS.cancelledFaculty },
+            ...((o.offerDeclined || 0) > 0 ? [{ label: 'Offer declined', value: o.offerDeclined || 0, color: OUTCOME_COLORS.offerDeclined }] : []),
             ...(o.other > 0 ? [{ label: 'Other / older status', value: o.other, color: '#a1a1aa' }] : []),
           ]} />
         </ChartCard>

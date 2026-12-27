@@ -29,3 +29,8 @@ test('nothing to count gives no rows; a bad date is skipped', () => {
   assert.deepEqual(monthlyCounts([]), { rows: [], total: { completed: 0, missed: 0, cancelled: 0, total: 0 } });
   assert.deepEqual(monthlyCounts([r('', 'COMPLETED'), r('2026-13', 'COMPLETED'), null]).rows, []);
 });
+
+test('CCIS Sync 17: an offer declined is not a consultation that took place, so the log leaves it out', () => {
+  const out = monthlyCounts([r('2026-12-09', 'OFFER DECLINED'), r('2026-12-10', 'COMPLETED')]);
+  assert.deepEqual(out.total, { completed: 1, missed: 0, cancelled: 0, total: 1 });
+});

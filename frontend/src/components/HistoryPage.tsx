@@ -262,7 +262,7 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
   // The calendar dialog: this week (and earlier weeks as they stood), one change, or one import's contents.
   const [calendarView, setCalendarView] = useState<CalendarView | null>(null);
   const ownId = subject ? subject._id : localStorage.getItem('userId') || ''; // whose schedule the calendar shows
-  const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY'])].sort();
+  const statusOptions = [...new Set([...Object.keys(statusCounts), 'PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'MISSED (STUDENT)', 'MISSED (FACULTY)', 'CANCELLED BY STUDENT', 'CANCELLED BY FACULTY', 'OFFER DECLINED'])].sort();
   // Statuses and notices are in the Schedule group too; they have their own tab (statusLog), so they are left out here.
   const allEvents = personalHistory?.events || [];
   const datedEvents = allEvents.filter((event) => inRange(manilaDay(event.occurredAt), from, to));

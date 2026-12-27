@@ -20,7 +20,7 @@ interface Data {
   drilldown: { requests: Drilldown; completed: Drilldown; approved: Drilldown; missed: Drilldown; cancelled: Drilldown };
   outcomes: {
     requests: number; pending: number; other: number; completed: number; upcoming: number; declined: number; expired: number; studentNoShows: number; missedByFaculty: number;
-    cancelledByStudent: number; cancelledByFaculty: number; completionRate: number | null; missedRate: number | null; approvalRate: number | null;
+    cancelledByStudent: number; cancelledByFaculty: number; offerDeclined?: number; completionRate: number | null; missedRate: number | null; approvalRate: number | null;
   };
   weekly: LV[];
   weeklyCreated: LV[];
@@ -38,6 +38,7 @@ const OUTCOME_COLORS = {
   cancelledStudent: '#0D9488',// teal
   missedFaculty: '#E11D48',   // rose
   cancelledFaculty: '#64748B',// slate
+  offerDeclined: '#A78BFA',   // light violet (CCIS Sync 17)
   expired: '#7C3AED',         // violet
   declined: '#DC2626',        // red
   upcoming: '#2563EB',        // blue
@@ -121,6 +122,7 @@ export default function FacultyAnalytics({ onShown }: { onShown?: (csvPath: stri
             { label: 'Rejected by me', value: o.declined, color: OUTCOME_COLORS.declined },
             { label: 'Expired (no response)', value: o.expired, color: OUTCOME_COLORS.expired },
             { label: 'Upcoming', value: o.upcoming, color: OUTCOME_COLORS.upcoming },
+            ...((o.offerDeclined || 0) > 0 ? [{ label: 'Offer declined', value: o.offerDeclined || 0, color: OUTCOME_COLORS.offerDeclined }] : []),
             ...(o.other > 0 ? [{ label: 'Other / older status', value: o.other, color: OUTCOME_COLORS.other }] : []),
           ]} />
         </ChartCard>

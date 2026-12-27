@@ -101,6 +101,7 @@ function describeEvent(event = {}) {
       }
       if (status === 'CANCELLED BY STUDENT') return 'Appointment cancelled by the student.';
       if (status === 'CANCELLED BY FACULTY') return 'Appointment cancelled by the faculty member.';
+      if (status === 'OFFER DECLINED') return 'The student declined the offered time.';
       if (status.startsWith('MISSED')) {
         return event.actorRole === 'SYSTEM'
           ? 'Appointment automatically marked as missed by the system.'
