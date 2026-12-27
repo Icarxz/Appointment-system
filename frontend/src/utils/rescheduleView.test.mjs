@@ -17,10 +17,10 @@ test('the owner (Faculty or Dean) may reschedule an approved consultation; nobod
   assert.deepEqual(rescheduleView(apt(), student, NOW), { kind: 'none' }); // the student cannot offer
 });
 
-test('too close to the start: no Reschedule button (the student would have under 30 minutes)', () => {
+test('too close to the start: no Reschedule button (the student would have under 1 hour)', () => {
   const start = new Date('2026-12-09T14:30:00+08:00').getTime();
-  assert.equal(rescheduleView(apt(), faculty, start - 91 * 6e4).kind, 'canOffer');
-  assert.equal(rescheduleView(apt(), faculty, start - 89 * 6e4).kind, 'none');
+  assert.equal(rescheduleView(apt(), faculty, start - 121 * 6e4).kind, 'canOffer');
+  assert.equal(rescheduleView(apt(), faculty, start - 119 * 6e4).kind, 'none');
   assert.equal(rescheduleView(apt(), faculty, start + 1).kind, 'none');
 });
 

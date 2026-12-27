@@ -14,9 +14,9 @@ export interface RescheduleApt {
   groupOffer?: RescheduleOffer | null;
 }
 
-/** Same limits as the server: answer by 1 hour before the earlier start; the student needs 30 minutes to answer. */
+/** Same limits as the server: answer by 1 hour before the earlier start; the student needs 1 hour to answer. */
 export const OFFER_ANSWER_HOURS = 1;
-export const MIN_ANSWER_MINUTES = 30;
+export const MIN_ANSWER_MINUTES = 60;
 const CHOOSE_CUTOFF_HOURS = 1; // choose and cancel close 1 hour before the start, like a normal cancel
 
 export type RescheduleView =
@@ -58,7 +58,7 @@ export function rescheduleView(apt: RescheduleApt, viewer: { id: string; role: s
     if (group && group.date && group.time && group.expiresAt && new Date(group.expiresAt).getTime() > nowMs) {
       return { kind: 'waiting', offered: shortWhen(group.date, group.time), by: deadlineText(group.expiresAt, apt.date) };
     }
-    // The earliest answer deadline is 1 hour before the start: show the button only while 30 minutes are left before it.
+    // The earliest answer deadline is 1 hour before the start: show the button only while 1 hour is left before it.
     if (untilStart < (OFFER_ANSWER_HOURS * 60 + MIN_ANSWER_MINUTES) * 6e4) return { kind: 'none' };
     return { kind: 'canOffer', declined: offer?.state === 'DECLINED' };
   }
