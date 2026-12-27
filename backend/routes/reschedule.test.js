@@ -270,18 +270,18 @@ test('review fixes: no request body; the 1-hour cancel cutoff; an expired offer 
   } finally { delete people[FAC].flaggedDate; }
 });
 
-test('review fixes: the student needs at least 30 minutes to answer; the consultation does not block times around itself', async () => {
-  // starts in 100 minutes: the answer would be due in 40 minutes, so an offer is still possible
-  const t = new Date(Date.now() + 100 * 6e4 + 8 * 36e5).toISOString();
+test('review fixes: the student needs at least 1 hour to answer; the consultation does not block times around itself', async () => {
+  // starts in 130 minutes: the answer would be due in 70 minutes, so an offer is still possible
+  const t = new Date(Date.now() + 130 * 6e4 + 8 * 36e5).toISOString();
   store = [aptRow(A1, S1, { date: t.slice(0, 10), time: t.slice(11, 16) })];
   const ok = await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
-  // starts in 80 minutes: due in 20 minutes, too little
-  const u = new Date(Date.now() + 80 * 6e4 + 8 * 36e5).toISOString();
+  // starts in 110 minutes: due in 50 minutes, too little
+  const u = new Date(Date.now() + 110 * 6e4 + 8 * 36e5).toISOString();
   store = [aptRow(A1, S1, { date: u.slice(0, 10), time: u.slice(11, 16) })];
   const r = await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
   assert.equal(r.status, 409);
-  assert.match(r.body.error, /less than 30 minutes to answer/);
+  assert.match(r.body.error, /less than 1 hour to answer/);
 
   // a 2-hour consultation at 1:00-3:00 PM may move one hour later, to 2:00-4:00 PM (it overlaps only itself)
   store = [aptRow(A1, S1, { time: '13:00', duration: 120 })];

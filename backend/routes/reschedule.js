@@ -36,7 +36,7 @@ async function releaseGroupKey(apt) {
 const NOT_FOUND = 'Appointment not found.';
 const MSG = {
   notApproved: 'Only an approved consultation appointment can be given a new time.',
-  tooLate: `It is too late to offer this new time: the student would have less than ${R.MIN_ANSWER_MINUTES} minutes to answer. Choose a later time, or cancel the consultation appointment.`,
+  tooLate: `It is too late to offer this new time: the student would have less than 1 hour to answer. Choose a later time, or cancel the consultation appointment.`,
   alreadyOffered: 'A new time was already offered for this consultation appointment. Wait for the student to answer.',
   noReason: 'Please enter a reason.',
   notFree: 'That time is not free. Please choose one of the times shown.',

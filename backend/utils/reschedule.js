@@ -13,8 +13,8 @@ const { availableWindow, insideConsultHours, dayOfWeekOf } = require('./slots');
 const { timeToMinutes } = require('./timeMath');
 
 const OFFER_ANSWER_HOURS = 1;
-// The least time the student must have to answer, or the offer is refused (my default; not decided by the owner yet).
-const MIN_ANSWER_MINUTES = 30;
+// The least time the student must have to answer, or the offer is refused (owner, Dec 27: 1 hour).
+const MIN_ANSWER_MINUTES = 60;
 const OPEN = 'OPEN';         // offered, waiting for the student
 const DECLINED = 'DECLINED'; // the student declined: the old time stays until they choose another time or cancel
 const OFFER_DECLINED = 'OFFER DECLINED';
