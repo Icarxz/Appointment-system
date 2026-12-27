@@ -4,7 +4,7 @@ import {
   Badge, Box, Button, Flex, Grid, Heading, HStack, IconButton, Menu, MenuButton, MenuItem, MenuList, Text,
 } from '@chakra-ui/react';
 import { RepeatIcon } from '@chakra-ui/icons';
-import { formatLength, formatTimeRange } from './dateUtils';
+import { ConsultationDate, RequestedOn } from './RequestDates';
 import AppealControls from './AppealControls';
 import { statusColor, appointmentStatusLabel, statusFilterLabel, isBeforeCutoff, hasStarted, canMarkMissedNow, canCorrectMissNow, reasonLine, CANCEL_CUTOFF_HOURS } from './appointmentStatus';
 import { useNavPalette } from '../utils/uiTokens';
@@ -21,6 +21,7 @@ import type { Filters, ListItem, NextAction } from '../utils/requestList';
 import { groupMates } from '../utils/groupMates';
 import { TERMS } from '../utils/terms';
 import { rescheduleNote, rescheduleView } from '../utils/rescheduleView';
+import { requestedOnHeading } from '../utils/requestDates';
 
 // The request list of the student ("My Requests") and of the faculty member ("Appointment Requests"): filters (person,
 // reason, status, what I can do next), newest first, grouped under the date, 10 per page. Every row has the same
@@ -29,7 +30,6 @@ import { rescheduleNote, rescheduleView } from '../utils/rescheduleView';
 // (start, length, Approve, Reject), which the dashboard supplies.
 
 const PAGE_SIZE = 10;
-const dayHeading = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const canCancelNow = (a: ListItem) => isBeforeCutoff(a.date, a.time);
 
 const ACTION_OPTIONS: Record<'STUDENT' | 'FACULTY', NextAction[]> = { // the Admin list has no actions, so no Action filter
@@ -100,7 +100,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
 
   const field = (label: string, value: ReactNode, span = false) => (
     <Box minW={0} gridColumn={span ? { base: '1 / -1', [oneLine]: 'auto' } : undefined}>
-      <Text fontSize="sm" fontWeight="700" color={C.text}>{label}</Text>
+      <Text fontSize="xs" color={C.textMid}>{label}</Text>
       {value}
     </Box>
   );
@@ -123,11 +123,10 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
             ? '9.75rem minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(150px, 1.2fr) max-content'
             : '9.75rem minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(150px, 1.3fr) max-content' }}
         >
-          {field('Time', (
+          {field(TERMS.consultationDate, (
             <>
-              <Text fontSize="sm" color={C.text} whiteSpace={{ [oneLine]: 'nowrap' }}>{formatTimeRange(apt.time, apt.duration)}</Text>
-              <Text fontSize="xs" color={C.textMid}>{formatLength(apt.duration)}</Text>
-              <Text fontSize="xs" color={C.textMid}>{dayHeading(apt.date)}</Text>
+              <ConsultationDate date={apt.date} time={apt.time} duration={apt.duration} length color={C.text} />
+              <Box mt={1}><RequestedOn createdAt={apt.createdAt} /></Box>
             </>
           ))}
           {isAdmin && field('Student', (
@@ -152,7 +151,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
               {cancelClosed && <Text fontSize="xs" color={C.textMid} mt={1}>Cancellation closed (less than {CANCEL_CUTOFF_HOURS} hour before).</Text>}
               {role === 'FACULTY' && canCorrectMissNow(apt) && <Text fontSize="xs" color={C.textMid} mt={1}>If it did take place, complete it in your Consultation Log within 24 hours of the mark to correct it.</Text>}
               {!isAdmin && reasonLine(apt, role) && <Text fontSize="xs" color={C.textMid} mt={1}>{reasonLine(apt, role)}</Text>}
-              {!isAdmin && rescheduleNote(rescheduleView(apt, viewer)) && <Text fontSize="xs" fontWeight="600" color={C.text} mt={1}>{rescheduleNote(rescheduleView(apt, viewer))}</Text>}
+              {!isAdmin && rescheduleNote(rescheduleView(apt, viewer)) && <Text fontSize="xs" color={C.text} mt={1}>{rescheduleNote(rescheduleView(apt, viewer))}</Text>}
               {!isAdmin && <AppealControls apt={apt} role={role as 'STUDENT' | 'FACULTY'} onChanged={onChanged} />}
             </Box>
           ), true)}
@@ -220,7 +219,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
 
       {groups.map(g => (
         <Box key={g.key} mb={5}>
-          <Heading as="h3" size="sm" color={C.text} mb={2}>{g.day ? `Requested ${dayHeading(g.day)}` : 'Earlier requests'}</Heading>
+          <Heading as="h3" fontSize="sm" fontWeight="400" color={C.textMid} mb={2}>{g.day ? requestedOnHeading(g.day) : 'Earlier requests'}</Heading>
           <Flex direction="column" gap={2}>{g.items.map(row)}</Flex>
         </Box>
       ))}

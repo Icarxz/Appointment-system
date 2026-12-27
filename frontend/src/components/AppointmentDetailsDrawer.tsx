@@ -5,7 +5,9 @@ import {
 } from '@chakra-ui/react';
 import type { ReactNode } from 'react';
 import { authFetch } from './authFetch';
-import { formatDate, formatDateTime, formatLength, formatTime, formatTimeRange } from './dateUtils';
+import { formatDateTime, formatLength, formatTime } from './dateUtils';
+import { ConsultationDate, RequestedOn } from './RequestDates';
+import { TERMS } from '../utils/terms';
 import { statusColor, statusLabel, REASON_TIME_TAKEN } from './appointmentStatus';
 import { friendlyError, responseError } from '../utils/friendlyError';
 import RescheduleSection from './RescheduleSection';
@@ -79,7 +81,13 @@ export default function AppointmentDetailsDrawer({ aptId, onClose, onChanged }: 
               </Field>
               <Field label="Faculty"><Text>{apt.facultyId?.name || 'Unknown'}</Text></Field>
               <Field label="Student"><Text>{apt.studentName}{apt.studentSection ? ` (${apt.studentSection})` : ''}</Text></Field>
-              {apt.createdAt && <Field label="Requested on"><Text>{formatDateTime(apt.createdAt)}</Text></Field>}
+              {/* CCIS Sync 18: the consultation date first and in bold; when the request was sent under it, plain and small. */}
+              <Field label={TERMS.consultationDate}>
+                <ConsultationDate date={apt.date} time={apt.time} duration={apt.duration} />
+                {apt.requestedTime && apt.requestedTime !== apt.time && <Text fontSize="xs" color={muted}>Requested for {formatTime(apt.requestedTime)}; the faculty member approved this time instead.</Text>}
+                <Text fontSize="xs" color={muted}>{formatLength(apt.duration)} (Philippine time){apt.groupId ? ' · Group session' : ''}</Text>
+              </Field>
+              {apt.createdAt && <Field label={TERMS.requestedOn}><RequestedOn createdAt={apt.createdAt} label={false} /></Field>}
               {/* Only when the approval is on record: appointments older than the history do not have one. */}
               {apt.approval && (
                 <Field label="Approved by">
@@ -87,11 +95,6 @@ export default function AppointmentDetailsDrawer({ aptId, onClose, onChanged }: 
                   <Text fontSize="xs" color={muted}>{formatDateTime(apt.approval.at)}</Text>
                 </Field>
               )}
-              <Field label="When">
-                <Text>{formatDate(apt.date)}, {formatTimeRange(apt.time, apt.duration)}</Text>
-                {apt.requestedTime && apt.requestedTime !== apt.time && <Text fontSize="xs" color={muted}>Requested for {formatTime(apt.requestedTime)}; the faculty member approved this time instead.</Text>}
-                <Text fontSize="xs" color={muted}>{formatLength(apt.duration)} (Philippine time){apt.groupId ? ' · Group session' : ''}</Text>
-              </Field>
               <RescheduleSection apt={apt} onChanged={() => { setReload((n) => n + 1); onChanged?.(); }} />
               <Field label="Purpose"><Text whiteSpace="pre-wrap">{apt.reason}</Text></Field>
 

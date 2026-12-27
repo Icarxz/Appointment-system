@@ -65,7 +65,7 @@ const DONE = [
   'LandingPage.tsx', 'GoogleSignInButton.tsx', 'VerifyEmail.tsx', 'ErrorBoundary.tsx', 'OnboardingModal.tsx',
   'StudentDashboard.tsx', 'BookingConfirmModal.tsx', 'GroupSessionModal.tsx', 'ApproveTogetherModal.tsx', 'WeeklyBookingCalendar.tsx', 'RequestList.tsx',
   'AppointmentDetailsDrawer.tsx', 'AppealControls.tsx', 'AppealDialog.tsx', 'BulkCancelModal.tsx', 'CancelReasonPicker.tsx', 'appointmentStatus.ts',
-  'RescheduleSection.tsx', '../utils/rescheduleView.ts',
+  'RescheduleSection.tsx', '../utils/rescheduleView.ts', 'RequestDates.tsx', '../utils/requestDates.ts',
 ].map((f) => `../components/${f}`).concat('./friendlyError.ts');
 
 test('no banned word is shown by the files already done', () => {
