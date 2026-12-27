@@ -73,6 +73,18 @@ test('a send goes out with the sender name, recipient, subject, html and a plain
   assert.ok(m.text.includes('Your request was approved.') && m.text.includes(`https://consult.example.edu/student-dashboard?page=requests&apt=${ID}`));
 }));
 
+// CCIS Sync 18: the consultation date of a request or approval notice is bold in the email (plain in the text copy).
+test('the consultation date is bold in the email, plain in the text copy', () => withEnv(OK_ENV, async () => {
+  const t = fake(); mailer._setTransportForTests(t);
+  const message = 'Your consultation appointment request to Prof Sample was approved. Consultation date: Tue, Jan 12, 2027, 9:00 AM.';
+  await mailer.sendNotificationEmail('student@antiquespride.edu.ph', { title: 'Request approved', message, link: `/student-dashboard?page=requests&apt=${ID}` });
+  const m = t.calls[0];
+  assert.ok(m.html.includes('was approved. <b>Consultation date: Tue, Jan 12, 2027, 9:00 AM</b>.'), m.html);
+  assert.ok(m.text.includes(message));
+  await mailer.sendNotificationEmail('student@antiquespride.edu.ph', { title: 'Cancelled', message: 'Cancelled on Dec 9, 2026 at 2:30 PM <b>.' });
+  assert.ok(!t.calls[1].html.includes('<b>Consultation') && t.calls[1].html.includes('&lt;b&gt;')); // other notices: no bold, still escaped
+}));
+
 // The events in the handoff, with the titles the app really uses. Every one is the same email shape.
 const SCENARIOS = [
   ['request created (to faculty)', 'APPOINTMENT_REQUEST', 'New consultation appointment request'],

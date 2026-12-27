@@ -10,7 +10,7 @@ const Appointment = require('../models/Appointment');
 const Announcement = require('../models/Announcement');
 const CalendarNote = require('../models/CalendarNote');
 const Notification = require('../models/Notification');
-const { notify, notifyRole, resolveStudentId, fmtDate, fmtTime } = require('../utils/notify');
+const { notify, notifyRole, resolveStudentId, fmtDate, fmtTime, consultationDateLine } = require('../utils/notify');
 const StatusHistory = require('../models/StatusHistory');
 const crypto = require('crypto'); // Built-in Node.js module for secure hashes
 const ConsultationHours = require('../models/ConsultationHours');
@@ -300,8 +300,8 @@ router.put('/appointment/:id', requireAuth(ALL_ROLES), async (req, res) => {
           type: 'APPOINTMENT_UPDATE',
           title: movedFrom ? 'Request approved at a different time' : `Request ${verb}`,
           message: movedFrom
-            ? `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} for ${fmtDate(targetApt.date)} at ${fmtTime(movedFrom)} was approved at a different time: ${fmtTime(targetApt.time)} (${targetApt.duration} minutes). If that time does not work for you, you can cancel up to ${CANCEL_CUTOFF_HOURS} hour before.`
-            : `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} for ${when} was ${verb}.${status === 'REJECTED' && reason ? ` Reason: ${reason}` : ''}`,
+            ? `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} was approved at a different time. ${consultationDateLine(targetApt.date, targetApt.time)} (${targetApt.duration} minutes) instead of ${fmtTime(movedFrom)}. If that time does not work for you, you can cancel up to ${CANCEL_CUTOFF_HOURS} hour before.`
+            : `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} was ${verb}. ${consultationDateLine(targetApt.date, targetApt.time)}.${status === 'REJECTED' && reason ? ` Reason: ${reason}` : ''}`,
           appointmentId: targetApt._id,
         });
       }
@@ -392,9 +392,9 @@ router.post('/appointments/approve-together', requireAuth(['FACULTY', 'DEAN']), 
       await notify(await resolveStudentId(apt), {
         type: 'APPOINTMENT_UPDATE',
         title: plan.moved ? 'Request approved at a different time' : 'Request approved',
-        message: `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} for ${fmtDate(first.date)} at ${fmtTime(first.time)} was ${how}${plan.moved
-          ? ` at a different time: ${fmtTime(plan.time)} (${plan.duration} minutes). If that time does not work for you, you can cancel up to ${CANCEL_CUTOFF_HOURS} hour before.`
-          : '.'}`,
+        message: `Your consultation appointment request to ${faculty ? faculty.name : 'the faculty member'} was ${how}${plan.moved
+          ? ` at a different time. ${consultationDateLine(first.date, plan.time)} (${plan.duration} minutes) instead of ${fmtTime(first.time)}. If that time does not work for you, you can cancel up to ${CANCEL_CUTOFF_HOURS} hour before.`
+          : `. ${consultationDateLine(first.date, first.time)}.`}`,
         appointmentId: apt._id,
       });
     }
@@ -1420,7 +1420,8 @@ router.post('/appointment', requireAuth(['STUDENT']), async (req, res) => {
     await notify(facultyId, {
       type: 'APPOINTMENT_REQUEST',
       title: 'New consultation appointment request',
-      message: `${studentName} (${studentSection}) requested ${fmtDate(date)} at ${fmtTime(time)}. Purpose: ${String(reason).slice(0, 100)}`,
+      // From the saved request: a student joining a group session gets the session's date, time and Purpose.
+      message: `${studentName} (${studentSection}) requested a consultation appointment. ${consultationDateLine(newAppointment.date, newAppointment.time)}. Purpose: ${String(newAppointment.reason).slice(0, 100)}`,
       appointmentId: newAppointment._id,
     });
 

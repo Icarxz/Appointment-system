@@ -211,6 +211,10 @@ async function sendApprovedEmail(to, { verifyLink, loginLink }) {
 }
 
 const esc = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// CCIS Sync 18: "Consultation date: Tue, Jan 12, 2027, 9:00 AM" (written by consultationDateLine in utils/notify.js) in bold,
+// as in the bell. Runs on the escaped text: the pattern has no character esc() changes.
+const CONSULTATION_DATE_PATTERN = /Consultation date: [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M/;
+const boldConsultationDate = (html) => html.replace(CONSULTATION_DATE_PATTERN, (m) => `<b>${m}</b>`);
 
 // A plain email copy of an in-app notification (approved, declined, cancelled, reminder, appeal...).
 async function sendNotificationEmail(to, { title, message, link }) {
@@ -221,7 +225,7 @@ async function sendNotificationEmail(to, { title, message, link }) {
     // A plain-text version next to the HTML helps mail apps and spam filters.
     text: `${title}\n\n${message}\n\n${link ? 'View in CCIS Sync' : 'Open CCIS Sync'}: ${appUrl}\n\nYou are receiving this because it is also in your CCIS Sync notifications.\n`,
     html: `<p><b>${esc(title)}</b></p>
-           <p>${esc(message)}</p>
+           <p>${boldConsultationDate(esc(message))}</p>
            <p><a href="${esc(appUrl)}">${link ? 'View in CCIS Sync' : 'Open CCIS Sync'}</a></p>
            <p style="color:#888;font-size:12px">You are receiving this because it is also in your CCIS Sync notifications.</p>`
   });

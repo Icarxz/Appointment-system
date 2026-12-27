@@ -29,3 +29,16 @@ test('requested on: Manila time with the hour, even late at night UTC', () => {
   assert.equal(requestedOnHeading('2027-01-08'), 'Requested on Jan 8, 2027');
   assert.equal(requestedOnHeading(''), '');
 });
+
+test('the bell finds the consultation date in a notice, and nothing else', async () => {
+  const { splitConsultationDate } = await import('./requestDates.ts');
+  const msg = 'Ana Sample (BS TEST 1A) requested a consultation appointment. Consultation date: Tue, Jan 12, 2027, 9:00 AM. Purpose: Thesis';
+  assert.deepEqual(splitConsultationDate(msg), {
+    before: 'Ana Sample (BS TEST 1A) requested a consultation appointment. ',
+    date: 'Consultation date: Tue, Jan 12, 2027, 9:00 AM',
+    after: '. Purpose: Thesis',
+  });
+  assert.equal(splitConsultationDate('Your consultation appointment on Dec 9, 2026 at 2:30 PM was cancelled.'), null); // older wording
+  assert.equal(splitConsultationDate(''), null);
+  assert.equal(splitConsultationDate(undefined), null);
+});

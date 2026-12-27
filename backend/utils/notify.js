@@ -63,4 +63,12 @@ const fmtTime = (t) => {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 };
 
-module.exports = { notify, notifyRole, resolveStudentId, fmtDate, fmtTime };
+// CCIS Sync 18 (owner, Dec 27, 2026): request and approval notices name the day of the consultation with the same label
+// as the screens, "Consultation date: Tue, Jan 12, 2027, 9:00 AM". The bell (frontend/src/utils/requestDates.ts) and the email
+// (utils/mailer.js) find this part and show it in bold.
+const CONSULTATION_DATE = 'Consultation date';
+const consultationDay = (d) =>
+  new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const consultationDateLine = (date, time) => `${CONSULTATION_DATE}: ${consultationDay(date)}, ${fmtTime(time)}`;
+
+module.exports = { notify, notifyRole, resolveStudentId, fmtDate, fmtTime, consultationDay, consultationDateLine };
