@@ -8,6 +8,7 @@ import { authFetch } from './authFetch';
 import { formatDate, formatDateTime, formatLength, formatTime, formatTimeRange } from './dateUtils';
 import { statusColor, statusLabel, REASON_TIME_TAKEN } from './appointmentStatus';
 import { friendlyError, responseError } from '../utils/friendlyError';
+import RescheduleSection from './RescheduleSection';
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -24,13 +25,17 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 interface Props {
   aptId: string | null; // the ?apt= value from a notification link; null keeps the drawer closed
   onClose: () => void;
+  /** Called after a new time is offered or answered here, so the page behind can show it at once. */
+  onChanged?: () => void;
 }
 
-// Read-only details of ONE appointment, opened from a mailbox notification (or an emailed link).
+// Details of ONE appointment, opened from a mailbox notification (or an emailed link), the weekly grid or a list.
+// Read-only, except the new time for an approved consultation (CCIS Sync 17, RescheduleSection).
 // The server decides who may see it: students their own, faculty theirs, Dean and Admin all.
-export default function AppointmentDetailsDrawer({ aptId, onClose }: Props) {
+export default function AppointmentDetailsDrawer({ aptId, onClose, onChanged }: Props) {
   const muted = useColorModeValue('#64748b', '#8fa6c4');
   const [result, setResult] = useState<{ id: string; apt: any; error: string } | null>(null);
+  const [reload, setReload] = useState(0); // CCIS Sync 17: read it again after a new time is offered or answered
 
   useEffect(() => {
     if (!aptId) return;
@@ -46,7 +51,7 @@ export default function AppointmentDetailsDrawer({ aptId, onClose }: Props) {
       .catch((error) => ({ id, apt: null, error: friendlyError(error, 'Could not load appointment details. Please try again.') }))
       .then((r) => { if (!cancelled) setResult(r); });
     return () => { cancelled = true; };
-  }, [aptId]);
+  }, [aptId, reload]);
 
   // Only trust a result that belongs to the appointment currently asked for
   const loaded = result && result.id === aptId ? result : null;
@@ -87,6 +92,7 @@ export default function AppointmentDetailsDrawer({ aptId, onClose }: Props) {
                 {apt.requestedTime && apt.requestedTime !== apt.time && <Text fontSize="xs" color={muted}>Requested for {formatTime(apt.requestedTime)}; the faculty member approved this time instead.</Text>}
                 <Text fontSize="xs" color={muted}>{formatLength(apt.duration)} (Philippine time){apt.groupId ? ' · Group session' : ''}</Text>
               </Field>
+              <RescheduleSection apt={apt} onChanged={() => { setReload((n) => n + 1); onChanged?.(); }} />
               <Field label="Purpose"><Text whiteSpace="pre-wrap">{apt.reason}</Text></Field>
 
               {apt.appeal?.reason && (
@@ -104,7 +110,7 @@ export default function AppointmentDetailsDrawer({ aptId, onClose }: Props) {
                 </>
               )}
 
-              <Text fontSize="xs" color={muted}>This is a read-only summary. Approve, cancel or save the consultation from the page behind this panel.</Text>
+              <Text fontSize="xs" color={muted}>Approve, cancel or save the consultation from the page behind this panel.</Text>
             </VStack>
           )}
         </DrawerBody>

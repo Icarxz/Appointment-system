@@ -764,7 +764,7 @@ export default function StudentDashboard() {
         onClose={() => setViewSession(null)}
         onJoin={(groupId) => viewSession && handleAppointmentSubmit({ preventDefault: () => {} } as React.FormEvent, groupId, { date: viewSession.date, time: viewSession.time })}
       />
-      <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} />
+      <AppointmentDetailsDrawer aptId={credentialReviewRequired ? null : detailsId ?? aptId} onClose={() => { setDetailsId(null); closeApt(); }} onChanged={fetchData} />
       <FacultyScheduleModal faculty={masterFaculty} isOpen={isMasterOpen} onClose={onMasterClose} />
       <Modal isOpen={isSummaryOpen} onClose={onSummaryClose} isCentered>
         <ModalOverlay />

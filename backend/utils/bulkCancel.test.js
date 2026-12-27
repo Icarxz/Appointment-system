@@ -26,3 +26,14 @@ test('faculty: approved is cancelled (1 hour rule); pending is declined until th
   assert.strictEqual(fac(apt({ status: 'PENDING', time: '07:00' })).ok, false); // already started
   assert.strictEqual(fac(apt(), 'f2').ok, false);
 });
+
+test('CCIS Sync 17: a student who cancels while a new time is offered (open or declined) closes it as Offer declined', () => {
+  const nowMs = new Date('2026-12-07T08:00:00+08:00').getTime();
+  const apt = (reschedule) => ({ studentId: 's1', status: 'APPROVED', date: '2026-12-09', time: '14:00', reschedule });
+  const decide = (a) => bulkCancelDecision({ role: 'STUDENT', userId: 's1', apt: a, nowMs }).newStatus;
+  assert.equal(decide(apt({ state: 'OPEN', expiresAt: '2026-12-09T05:00:00.000Z' })), 'OFFER DECLINED');
+  assert.equal(decide(apt({ state: 'DECLINED' })), 'OFFER DECLINED');
+  assert.equal(decide(apt({ state: 'OPEN', expiresAt: '2026-12-06T00:00:00.000Z' })), 'CANCELLED BY STUDENT'); // lapsed: an ordinary cancel
+  assert.equal(decide(apt(undefined)), 'CANCELLED BY STUDENT');
+  assert.equal(decide({ ...apt({ state: 'DECLINED' }), status: 'PENDING' }), 'CANCELLED BY STUDENT');
+});

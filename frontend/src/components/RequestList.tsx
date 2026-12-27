@@ -20,6 +20,7 @@ import {
 import type { Filters, ListItem, NextAction } from '../utils/requestList';
 import { groupMates } from '../utils/groupMates';
 import { TERMS } from '../utils/terms';
+import { rescheduleNote, rescheduleView } from '../utils/rescheduleView';
 
 // The request list of the student ("My Requests") and of the faculty member ("Appointment Requests"): filters (person,
 // reason, status, what I can do next), newest first, grouped under the date, 10 per page. Every row has the same
@@ -67,6 +68,8 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
   useEffect(() => { setPage(1); }, [filters, sortDir, gender, from, to]);
 
   const isStudent = role === 'STUDENT';
+  // CCIS Sync 17: a new time offered for an approved consultation is shown in the Status column (answered in View Details)
+  const viewer = { id: localStorage.getItem('userId') || '', role: localStorage.getItem('userRole') || '' };
   const isAdmin = role === 'ADMIN';
   // A row goes on one line only where all its columns fit; the Admin's has one more. Below that it is a two-column card.
   const oneLine = isAdmin ? 'xl' : 'lg';
@@ -149,6 +152,7 @@ export default function RequestList({ role, requests, onViewDetails, onCancel, o
               {cancelClosed && <Text fontSize="xs" color={C.textMid} mt={1}>Cancellation closed (less than {CANCEL_CUTOFF_HOURS} hour before).</Text>}
               {role === 'FACULTY' && canCorrectMissNow(apt) && <Text fontSize="xs" color={C.textMid} mt={1}>If it did take place, complete it in your Consultation Log within 24 hours of the mark to correct it.</Text>}
               {!isAdmin && reasonLine(apt, role) && <Text fontSize="xs" color={C.textMid} mt={1}>{reasonLine(apt, role)}</Text>}
+              {!isAdmin && rescheduleNote(rescheduleView(apt, viewer)) && <Text fontSize="xs" fontWeight="600" color={C.text} mt={1}>{rescheduleNote(rescheduleView(apt, viewer))}</Text>}
               {!isAdmin && <AppealControls apt={apt} role={role as 'STUDENT' | 'FACULTY'} onChanged={onChanged} />}
             </Box>
           ), true)}

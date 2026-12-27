@@ -317,3 +317,17 @@ test('review fixes: when the first student of a group moves, the others at the o
   assert.equal((await call(S2, 'POST', `/appointment/${A2}/reschedule/accept`)).status, 200);
   assert.equal(String(doc(A2).groupId), String(doc(A1).groupId)); // together again at the new time
 });
+
+test('the details of a group student who declined tell the faculty member that another offer is still open', async () => {
+  store = [aptRow(A1, S1, { groupId: A1 }), aptRow(A2, S2, { groupId: A1 })];
+  await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
+  await call(S1, 'POST', `/appointment/${A1}/reschedule/decline`);
+  Appointment.findById = (id) => { const d = store.find(x => String(x._id) === String(id)); const v = d && { ...clone(d), facultyId: { _id: d.facultyId, name: 'Prof Sample' } }; const q = query(v); q.populate = () => q; return q; };
+  require('../models/HistoryEvent').findOne = () => { const q = query(null); q.populate = () => q; return q; };
+  const r = await call(FAC, 'GET', `/appointment/${A1}`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.reschedule.state, 'DECLINED');
+  assert.deepEqual([r.body.groupOffer.date, r.body.groupOffer.time], [D, '16:00']);
+  const s = await call(S1, 'GET', `/appointment/${A1}`);
+  assert.equal(s.body.groupOffer, undefined); // only for the faculty member
+});
