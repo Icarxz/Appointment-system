@@ -131,6 +131,9 @@ const messages = {
     `${studentName} declined the offered time and cancelled the consultation appointment on ${when(original)}.`,
   lapsedStudent: ({ facultyName, original, offered }) =>
     `The new time ${facultyName} offered (${when(offered)}) was not answered in time. Your consultation appointment stays on ${when(original)}.`,
+  // To a student whose request to join the group session is still waiting (owner, Dec 27: tell them, option b).
+  pendingJoiner: ({ facultyName, original, offered }) =>
+    `${facultyName} offered the students of the group session on ${when(original)} a new time (${when(offered)}). Your request to join is still for ${when(original)}.`,
   lapsedFaculty: ({ studentName, original, offered }) =>
     `${studentName} did not answer the new time you offered (${when(offered)}) in time. The consultation appointment stays on ${when(original)}.`,
 };

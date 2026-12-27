@@ -290,6 +290,23 @@ test('review fixes: the student needs at least 1 hour to answer; the consultatio
   assert.equal(times.body.duration, 120);
 });
 
+test('a student still waiting to join the group session is told; the request stays at the old time', async () => {
+  store = [aptRow(A1, S1, { groupId: A1 }), aptRow(A2, S2, { groupId: A1, status: 'PENDING' }), aptRow(A3, S3, { status: 'PENDING' })];
+  const r = await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.students, 1); // only the approved student gets the offer
+  assert.deepEqual(sent.map(s => [s.to, s.title]), [[S1, 'New time offered'], [S2, 'Group session: new time offered']]); // not S3: another request
+  assert.match(sent[1].message, /^Prof Sample offered the students of the group session on .+ at 2:00 PM a new time \(.+ at 4:00 PM\)\. Your request to join is still for .+ at 2:00 PM\.$/);
+  assert.equal(String(sent[1].appointmentId), A2);
+  assert.equal(doc(A2).time, '14:00');
+  assert.equal(doc(A2).reschedule, undefined);
+
+  sent.length = 0; // a consultation that is not a group session: nobody else is told
+  store = [aptRow(A1, S1), aptRow(A3, S3, { status: 'PENDING' })];
+  await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });
+  assert.deepEqual(sent.map(s => s.to), [S1]);
+});
+
 test('review fixes: when the first student of a group moves, the others at the old time get a new group key', async () => {
   store = [aptRow(A1, S1, { groupId: A1 }), aptRow(A2, S2, { groupId: A1 })];
   await call(FAC, 'POST', `/appointment/${A1}/reschedule`, { date: D, time: '16:00', reason: 'Family emergency' });

@@ -142,6 +142,16 @@ router.post('/appointment/:id/reschedule', requireAuth(['FACULTY', 'DEAN']), asy
       }));
       await tell(async () => notify(await resolveStudentId(m), { type: 'APPOINTMENT_UPDATE', title: 'New time offered', message, appointmentId: m._id }));
     }
+    // Students still waiting to join the session do not get the offer; their request stays at the old time and they are told.
+    if (apt.groupId) {
+      await tell(async () => {
+        const waiting = await Appointment.find({ groupId: apt.groupId, facultyId: apt.facultyId, status: 'PENDING', date: apt.date, time: apt.time });
+        const note = R.messages.pendingJoiner({ facultyName: owner.name || 'Your faculty member', original: at(apt), offered: pick });
+        for (const w of waiting) {
+          await tell(async () => notify(await resolveStudentId(w), { type: 'APPOINTMENT_UPDATE', title: 'Group session: new time offered', message: note, appointmentId: w._id }));
+        }
+      });
+    }
     res.json({ message: 'New time offered. The student is asked to accept or decline.', offer, students: members.length });
   } catch (error) {
     console.error('Reschedule offer error:', error.message);
