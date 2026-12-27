@@ -15,6 +15,10 @@ export const TERMS = {
   admin: 'System Administrator',
   /** The field a student fills in. */
   purpose: 'Purpose',
+  /** The two dates of a request (panelist request, CCIS Sync 18; owner, Dec 27, 2026). The consultation date is the day the
+   *  consultation takes place (always bold); "Requested on" is when the student sent the request (plain, smaller). */
+  consultationDate: 'Consultation date',
+  requestedOn: 'Requested on',
   /** The one word for logging in (owner, Dec 10: "Log in", never "Sign in"). */
   logIn: 'Log in',
   /** Landing page section that lists what the student does (was "How it Works"). */

@@ -14,6 +14,7 @@ import {
 } from '@chakra-ui/react';
 import { authFetch } from './authFetch';
 import { formatDate, formatLength, formatTimeRange } from './dateUtils';
+import { TERMS } from '../utils/terms';
 import { statusColor, appointmentStatusLabel, statusFilterLabel } from './appointmentStatus';
 import { periodRange, thisMonth } from '../utils/periods.ts';
 import { fetchAllPages } from '../utils/fetchAllPages.ts';
@@ -381,11 +382,11 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
           {printRows.truncated && <Text fontSize="sm" mb={2}>Only the first {printRows.items.length} consultations are printed. Download the CSV for the full list.</Text>}
           {printRows.items.length ? (
             <Table size="sm">
-              <Thead><Tr><Th>Date</Th><Th>Time</Th><Th>With</Th><Th>Purpose</Th><Th>Status</Th></Tr></Thead>
+              <Thead><Tr><Th>{TERMS.consultationDate}</Th><Th>Time</Th><Th>With</Th><Th>Purpose</Th><Th>Status</Th></Tr></Thead>
               <Tbody>
                 {printRows.items.map((appointment) => (
                   <Tr key={appointment._id}>
-                    <Td>{displayDate(appointment.date)}</Td>
+                    <Td fontWeight="700">{displayDate(appointment.date)}</Td>
                     <Td>{formatTimeRange(appointment.time, appointment.duration)} ({formatLength(appointment.duration)})</Td>
                     <Td>{appointmentPerson(appointment) || 'unknown'}</Td>
                     <Td>{appointment.reason}</Td>
@@ -434,15 +435,18 @@ export default function HistoryPage({ subject, onBack, embedded = false }: Props
                   onClick={() => setDetailsId(appointment._id)}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailsId(appointment._id); } }}>
                 <Flex justify="space-between" align="start" gap={2} flexWrap="wrap">
-                  <Heading size="sm" color={heading}>{displayDate(appointment.date)}</Heading>
+                  <Box>
+                    <Text fontSize="xs" color={muted}>{TERMS.consultationDate}</Text>
+                    <Heading size="sm" color={heading}>{displayDate(appointment.date)}</Heading>
+                  </Box>
                   <HStack spacing={2} flexWrap="wrap">
                     <Badge colorScheme={statusColor(appointment.status)}>{appointmentStatusLabel(appointment)}</Badge>
                     {earlierRole && !side && <Badge colorScheme="purple">as {appointment.historyRole === 'STUDENT' ? 'Student' : 'Faculty'}</Badge>}
                   </HStack>
                 </Flex>
-                <Text mt={2}>{formatTimeRange(appointment.time, appointment.duration)} · {formatLength(appointment.duration)}</Text>
+                <Text mt={1} fontWeight="700">{formatTimeRange(appointment.time, appointment.duration)} <Text as="span" fontWeight="400" color={muted}>· {formatLength(appointment.duration)}</Text></Text>
                 <Text color={muted} mt={1}>With {person || 'unknown'}</Text>
-                {appointment.reason && <Text mt={2}><b>Purpose:</b> {appointment.reason}</Text>}
+                {appointment.reason && <Text mt={2}>Purpose: {appointment.reason}</Text>}
                 {appointment.academicYear && appointment.term && <Text fontSize="sm" color={muted}>{appointment.term} · {appointment.academicYear}</Text>}
                 {!!notes.length && <Text fontSize="sm" mt={2} whiteSpace="pre-wrap">{notes.join(' · ')}</Text>}
                 <Text fontSize="xs" color={muted} mt={2}>Click to view details</Text>

@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { formatDate, formatLength, formatTimeRange } from './dateUtils';
+import { formatDate } from './dateUtils';
+import { TERMS } from '../utils/terms';
+import { ConsultationDate, RequestedOn } from './RequestDates';
 import NoticeCalendarPicker from './NoticeCalendarPicker';
 import type { PickedWhen } from './NoticeCalendarPicker';
 import BroadcastBanner from './BroadcastBanner';
@@ -373,7 +375,7 @@ const saveConsultLogChanges = async (apt: any) => {
   const signOffGroups = groupByDay(pendingSignOff, requestedDayOf, a => a.createdAt || '', logSort);
   const savedGroups = groupByDay(savedLog, savedDayOf, a => a.completedAt || '', logSort);
   const dayRow = (day: string, verb: string, none: string) => (
-    <Tr><Td colSpan={7} py={2} fontWeight="700" fontSize="sm" bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.100' }} color={textColor}>{day ? `${verb} ${dayHeading(day)}` : none}</Td></Tr>
+    <Tr><Td colSpan={7} py={2} fontSize="sm" bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.100' }} color={mutedText}>{day ? `${verb} ${dayHeading(day)}` : none}</Td></Tr>
   );
 
   const weekDates = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
@@ -1393,7 +1395,7 @@ const saveConsultLogChanges = async (apt: any) => {
                       <Th color={mutedText}>Student / Advisee</Th>
                       <Th color={mutedText}>Gender</Th>
                       <Th color={mutedText}>Course and Year</Th>
-                      <Th color={mutedText}>Date</Th>
+                      <Th color={mutedText}>{TERMS.consultationDate}</Th>
                       <Th color={mutedText}>Case Presented</Th>
                       <Th color={mutedText}>Intervention / Action Taken</Th>
                       <Th color={mutedText}>Action</Th>
@@ -1404,7 +1406,7 @@ const saveConsultLogChanges = async (apt: any) => {
                       <Tr><Td colSpan={7} color={mutedText} py={5} textAlign="center">No consultations to complete.</Td></Tr>
                     ) : signOffGroups.map(g => (
                       <React.Fragment key={g.day || 'older'}>
-                      {dayRow(g.day, 'Requested', 'Earlier requests')}
+                      {dayRow(g.day, TERMS.requestedOn, 'Earlier requests')}
                       {g.rows.map(apt => (
                         <Tr key={apt._id}>
                           <Td minW="190px" color={textColor}>
@@ -1413,9 +1415,8 @@ const saveConsultLogChanges = async (apt: any) => {
                           <Td minW="95px"><GenderBadge gender={apt.studentId?.gender} /></Td>
                           <Td color={textColor} minW="130px">{apt.studentSection || '—'}</Td>
                           <Td color={textColor} minW="110px">
-                            {formatDate(apt.date)}
-                            <Text fontSize="xs" color={mutedText} whiteSpace="nowrap">{formatTimeRange(apt.time, apt.duration)}</Text>
-                            <Text fontSize="xs" color={mutedText}>{formatLength(apt.duration)}</Text>
+                            <ConsultationDate date={apt.date} time={apt.time} duration={apt.duration} length />
+                            <RequestedOn createdAt={apt.createdAt} />
                             {!hasStarted(apt.date, apt.time) && <Badge mt={1} colorScheme="blue">Upcoming</Badge>}
                             {canCorrectMissNow(apt) && <Badge mt={1} colorScheme="orange" whiteSpace="normal">Marked missed</Badge>}
                           </Td>
@@ -1500,7 +1501,7 @@ const saveConsultLogChanges = async (apt: any) => {
                       <Th color={mutedText}>Student / Advisee</Th>
                       <Th color={mutedText}>Gender</Th>
                       <Th color={mutedText}>Course and Year</Th>
-                      <Th color={mutedText}>Date</Th>
+                      <Th color={mutedText}>{TERMS.consultationDate}</Th>
                       <Th color={mutedText}>Case Presented</Th>
                       <Th color={mutedText}>Intervention / Action Taken</Th>
                       <Th color={mutedText}>Action</Th>
@@ -1518,9 +1519,7 @@ const saveConsultLogChanges = async (apt: any) => {
                         <Td minW="95px"><GenderBadge gender={apt.studentId?.gender} /></Td>
                         <Td minW="130px" color={textColor}>{apt.studentSection || '—'}</Td>
                         <Td minW="110px" color={textColor}>
-                          {formatDate(apt.date)}
-                          <Text fontSize="xs" color={mutedText} whiteSpace="nowrap">{formatTimeRange(apt.time, apt.duration)}</Text>
-                          <Text fontSize="xs" color={mutedText}>{formatLength(apt.duration)}</Text>
+                          <ConsultationDate date={apt.date} time={apt.time} duration={apt.duration} length />
                         </Td>
                         <Td minW="210px">
                           <Text fontSize="sm" color={textColor} whiteSpace="pre-wrap" overflowWrap="anywhere">{apt.casePresented || apt.reason || '—'}</Text>

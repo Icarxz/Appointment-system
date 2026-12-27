@@ -1,5 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
-import { formatDate, formatDateTime, formatLength, formatTimeRange } from './dateUtils';
+import { formatDate, formatDateTime } from './dateUtils';
+import { ConsultationDate } from './RequestDates';
+import { TERMS } from '../utils/terms';
 import {
   Box, Heading, Table, Thead, Tbody, Tr, Th, Td,
   Badge, Text, Button as ChakraButton, Flex, Input, useColorModeValue
@@ -268,7 +270,7 @@ export default function DeanDashboard() {
               <Table variant="simple" size="md">
                 <Thead>
                   <Tr>
-                    <Th color={C.textMid} whiteSpace="nowrap">Consultation Date</Th>
+                    <Th color={C.textMid} whiteSpace="nowrap">{TERMS.consultationDate}</Th>
                     <Th
                       color={C.textMid} cursor="pointer" userSelect="none" whiteSpace="nowrap"
                       onClick={() => setRecordsSort(s => s === 'desc' ? 'asc' : 'desc')}
@@ -289,9 +291,7 @@ export default function DeanDashboard() {
                   {filteredRecords.map((r: any) => (
                     <Tr key={r._id} _hover={{ bg: hoverBg }}>
                       <Td color={C.text} whiteSpace="nowrap">
-                        {r.date ? formatDate(r.date) : ''}
-                        <Text fontSize="sm">{formatTimeRange(r.time, r.duration)}</Text>
-                        <Text fontSize="xs" color={C.textMid}>{formatLength(r.duration)}</Text>
+                        <ConsultationDate date={r.date} time={r.time} duration={r.duration} length />
                         <ChakraButton className="no-print" size="xs" variant="outline" mt={2} onClick={() => setDetailsId(r._id)}>View Details</ChakraButton>
                       </Td>
                       <Td color={C.text} whiteSpace="nowrap">{r.completedAt ? formatDate(r.completedAt) : ''}</Td>

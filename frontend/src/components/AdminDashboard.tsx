@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { cohortConfig, FACULTY_POSITIONS } from '../data/cohortConfig';
 import { PROGRAM_OPTIONS, facultyProgram, programOfPosition } from '../utils/programs';
 import { GENDER_OPTIONS, matchesGender, parseCohort, GenderBadge, PersonCell, FilterField, FilterPanel } from './PeopleUi';
-import { formatDate, formatLength, formatTimeRange } from './dateUtils';
+import { ConsultationDate } from './RequestDates';
+import { TERMS } from '../utils/terms';
 import { 
   Alert, AlertIcon, Box, Heading, Text, Button as ChakraButton, VStack, Input, FormControl, FormLabel,
   useToast, Select, HStack, Flex, SimpleGrid, useColorModeValue, Table, Thead, Tbody, Tr, Th, Td, Badge,
@@ -1125,7 +1126,7 @@ export default function AdminDashboard() {
             <ScrollTable><Table variant="simple" size="md">
               <Thead>
                 <Tr>
-                  <Th color={mutedText} whiteSpace="nowrap">Consultation Date</Th>
+                  <Th color={mutedText} whiteSpace="nowrap">{TERMS.consultationDate}</Th>
                   <Th color={mutedText}>Student</Th>
                   <Th color={mutedText}>Faculty Member</Th>
                   <Th color={mutedText}>Case Presented</Th>
@@ -1138,13 +1139,11 @@ export default function AdminDashboard() {
                 )}
                 {recordGroups.map(g => (
                   <React.Fragment key={g.day || 'older'}>
-                  <Tr><Td colSpan={5} py={2} fontWeight="700" fontSize="sm" bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.100' }} color={textColor}>{g.day ? `Saved ${dayHeading(g.day)}` : 'Earlier records'}</Td></Tr>
+                  <Tr><Td colSpan={5} py={2} fontSize="sm" bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.100' }} color={mutedText}>{g.day ? `Saved ${dayHeading(g.day)}` : 'Earlier records'}</Td></Tr>
                   {g.rows.map(r => (
                   <Tr key={r._id} _hover={{ bg: hoverBg }}>
                     <Td color={textColor} whiteSpace="nowrap">
-                      {r.date ? formatDate(r.date) : ''}
-                      <Text fontSize="sm">{formatTimeRange(r.time, r.duration)}</Text>
-                      <Text fontSize="xs" color={mutedText}>{formatLength(r.duration)}</Text>
+                      <ConsultationDate date={r.date} time={r.time} duration={r.duration} length />
                       <ChakraButton size="xs" variant="outline" mt={2} onClick={() => setDetailsId(r._id)}>View Details</ChakraButton>
                     </Td>
                     <Td color={textColor}><PersonCell name={r.studentName || 'Unknown'} sub={r.studentSection} /></Td>
