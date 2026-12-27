@@ -23,6 +23,22 @@ const AppointmentSchema = new mongoose.Schema({
   reminderSent: { type: Boolean, default: false }, // has the 1-hour-before reminder already been sent to faculty?
   studentReminderSent: { type: Boolean, default: false }, // ...and to the student (in-app + email)?
 
+  // CCIS Sync 17: a new time the faculty member offered for this approved consultation (utils/reschedule.js).
+  // OPEN: waiting for the student; the new time is held. DECLINED: the student declined and keeps the old time until
+  // they choose another time or cancel. Removed once the consultation moves or the offer lapses.
+  reschedule: {
+    state:      { type: String, enum: ['OPEN', 'DECLINED'] },
+    key:        { type: mongoose.Schema.Types.ObjectId }, // shared by the students of one group who got the same offer
+    date:       { type: String },
+    time:       { type: String },
+    duration:   { type: Number },
+    reason:     { type: String },
+    by:         { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    offeredAt:  { type: Date },
+    expiresAt:  { type: Date },   // 1 hour before the earlier of the old and the new start
+    answeredAt: { type: Date },
+  },
+
   // An appeal after a missed or cancelled consultation: students appeal to the faculty member,
   // faculty appeal to the Dean. Appeals are a record of the reason only (no review). Older appeals may still carry PENDING/ACCEPTED/REJECTED.
   appeal: {
@@ -45,5 +61,6 @@ const AppointmentSchema = new mongoose.Schema({
 
 AppointmentSchema.index({ studentId: 1, createdAt: -1 });
 AppointmentSchema.index({ facultyId: 1, createdAt: -1 });
+AppointmentSchema.index({ 'reschedule.state': 1, 'reschedule.expiresAt': 1 }, { sparse: true }); // the lapse job
 
 module.exports = mongoose.model('Appointment', AppointmentSchema);

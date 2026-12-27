@@ -77,6 +77,7 @@ const { endFromChoice } = require('../utils/statusDuration');
 const { findConflict, conflictMessage } = require('../utils/duplicateRequest');
 const { GROUP_CAP, canJoin, joinOffers, starterOf, seatsTaken, oldestFirst, groupOptionsFor, planGroup } = require('../utils/groupRequest');
 const { requestsOpen } = require('../utils/appointmentTime');
+const { withHeld } = require('../utils/reschedule');
 const { consultableFilter } = require('../utils/consultable');
 const { hoursTotalError } = require('../utils/consultationHoursRule');
 const { checkWeeklyLimit, limitMessage, weekBounds, COUNTED_STATUSES } = require('../utils/weeklyLimit');
@@ -184,8 +185,9 @@ async function approvalPlan(apt, body) {
   const dayOfWeek = dayOfWeekOf(date); // from the date text itself, not the server's timezone
   const [onDate, approvedAppointments] = await Promise.all([
     entriesOn(facultyId, date), // Doc 4: the schedule tab in use on that date
-    Appointment.find({ facultyId, date, status: 'APPROVED', _id: { $ne: apt._id } }),
-  ]);
+    // CCIS Sync 17: a time held by an open new-time offer counts as taken.
+    Appointment.find({ facultyId, status: 'APPROVED', _id: { $ne: apt._id }, $or: [{ date }, { 'reschedule.state': 'OPEN', 'reschedule.date': date }] }),
+  ]).then(([day, rows]) => [day, withHeld(rows).filter(a => a.date === date)]);
   const { official, added } = onDate;
   const dayClasses = onDate.classes.filter(c => Number(c.dayOfWeek) === dayOfWeek);
 
@@ -1140,12 +1142,16 @@ router.get('/announcements/:section', requireAuth(ALL_ROLES), async (req, res) =
 // the same to a student. opts.includeVacant: true adds the vacant hours (Mon-Fri, 8 AM-5 PM): the open times a faculty
 // member may offer when they reschedule (brief 17). Requests already placed in a vacant hour stay valid.
 // opts.partTime (Doc 3 Q5): only the faculty member's class days are requestable; the last slot of each is marked lastOfDay.
-async function loadSlots(facultyId, flaggedDate = '', { partTime = false, includeVacant = false } = {}) {
+// exclude: appointment ids left out (CCIS Sync 17: the consultation being moved does not block the times around it).
+async function loadSlots(facultyId, flaggedDate = '', { partTime = false, includeVacant = false, exclude = [] } = {}) {
   const today = manilaNow().dateStr;
   const horizon = addDays(today, 28);
   const [dated, appointments, blockers] = await Promise.all([
     loadDatedSchedule(facultyId, { from: today, to: horizon }),
-    Appointment.find({ facultyId, status: { $in: ['PENDING', 'APPROVED'] }, date: { $gte: today, $lt: horizon } }).lean(),
+    // CCIS Sync 17: also the approved ones whose open new-time offer holds a time in these weeks (withHeld below).
+    Appointment.find({ facultyId, status: { $in: ['PENDING', 'APPROVED'] }, $or: [
+      { date: { $gte: today, $lt: horizon } }, { 'reschedule.state': 'OPEN', 'reschedule.date': { $gte: today, $lt: horizon } },
+    ] }).lean().then(rows => withHeld(rows.filter(a => !exclude.includes(String(a._id))))),
     // A meeting or leave the faculty posted closes those hours to new bookings (existing bookings are left alone).
     FacultyStatusEntry.find({ facultyId, type: { $in: BOOKING_BLOCKING }, endAt: { $gt: new Date() } }).lean(),
   ]);
@@ -1156,7 +1162,7 @@ async function loadSlots(facultyId, flaggedDate = '', { partTime = false, includ
   if (partTime) slots = partTimeSlots(slots, (d) => forDate(d).classes);
   // A Saturday / Sunday is shown only when it has bookable added hours (Doc 3 Q4).
   const weekendDates = new Set(slots.filter(s => [0, 6].includes(dayOfWeekOf(s.date))).map(s => s.date));
-  return { slots, busy: buildBusy({ appointments, today, weeks: 4, flaggedDate, forDate, weekendDates }) };
+  return { slots, busy: buildBusy({ appointments, today, weeks: 4, flaggedDate, forDate, weekendDates }), forDate, appointments, blockers };
 }
 // A Dean is always treated as full-time (CCIS Sync 10): an employment type kept from an earlier Faculty role never applies to them.
 const isPartTime = (u) => Boolean(u && u.role !== 'DEAN' && u.employmentType === 'Part-time');
@@ -2680,3 +2686,6 @@ router.use((error, req, res, next) => {
 });
 
 module.exports = router;
+// CCIS Sync 17: routes/reschedule.js offers and chooses times from the same open slots.
+module.exports.loadSlots = loadSlots;
+module.exports.isPartTime = isPartTime;
